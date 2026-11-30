@@ -200,12 +200,21 @@ footer{border-top:1px solid var(--line);padding:24px 0;font-size:15px;color:var(
 @media(max-width:340px){.site-header .wrap{padding:0 10px}.nav-row{column-gap:8px}.brand{gap:6px}.brand img{height:30px}.brand span{font-size:15px}.btn-small{padding:6px 8px;font-size:12px}.nav-row nav a{font-size:12px}}
 @media(min-width:421px) and (max-width:560px){.brand span{font-size:18px}}
 /* The flip only plays when you click, so it stays on even with "reduce motion" set. */
-.quick-bar{display:none}
-@media(max-width:860px){
-  body{padding-bottom:72px}
-  .quick-bar{display:flex;gap:8px;position:fixed;left:0;right:0;bottom:0;z-index:60;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:rgba(255,255,255,.97);border-top:1px solid var(--line);box-shadow:0 -4px 16px rgba(0,0,0,.08)}
-  .quick-bar a{flex:1;display:flex;align-items:center;justify-content:center;min-height:46px;padding:0 8px;border-radius:8px;border:2px solid var(--accent);background:#fff;color:var(--accent);font-weight:700;font-size:14px;white-space:nowrap;text-decoration:none}
-  .quick-bar a.qb-primary{background:var(--accent);color:#fff;flex:1.6}
+/* Sticky contact bar along the bottom, on every screen size. */
+body{padding-bottom:72px}
+.quick-bar{display:flex;justify-content:center;gap:8px;position:fixed;left:0;right:0;bottom:0;z-index:60;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:rgba(255,255,255,.97);border-top:1px solid var(--line);box-shadow:0 -4px 16px rgba(0,0,0,.08)}
+.quick-bar a{flex:1;display:flex;align-items:center;justify-content:center;min-height:46px;padding:0 8px;border-radius:8px;border:2px solid var(--accent);background:#fff;color:var(--accent);font-weight:700;font-size:14px;white-space:nowrap;text-decoration:none}
+.quick-bar a.qb-primary{background:var(--accent);color:#fff;flex:1.6}
+.qb-label{display:none}
+/* On laptops the buttons keep a comfortable width, centred, instead of stretching across the screen. */
+@media(min-width:861px){
+  .quick-bar{gap:12px}
+  .quick-bar a{flex:0 1 220px;font-size:15px}
+  .quick-bar a.qb-primary{flex:0 1 260px}
+}
+/* The "Ready to get started?" label only appears once there's room for it beside the buttons. */
+@media(min-width:1000px){
+  .qb-label{display:flex;align-items:center;margin-right:8px;font:400 24px Georgia,Gelasio,serif;color:var(--accent);white-space:nowrap}
 }
 @media(max-width:400px){
   .quick-bar{gap:6px;padding-left:8px;padding-right:8px}
@@ -346,7 +355,7 @@ a:not(.btn):hover{color:var(--magenta)}
 #contact .card .btn{border:2px solid var(--blue-100);background:var(--blue-50);color:var(--accent)}
 .quick-bar a.qb-primary,
 #contact .card:nth-child(2) .btn{border-color:var(--pink-100);background:var(--pink-50);color:var(--magenta)}
-.quick-bar a:nth-child(3),
+.quick-bar a:nth-of-type(3),
 #contact .card:nth-child(3) .btn{border-color:var(--red-100);background:var(--red-50);color:var(--red)}
 .quick-bar a:hover,#contact .card .btn:hover{border-color:currentColor;background:#fff}
 #contact .card:nth-child(3){border-top-color:var(--red)}
