@@ -65,6 +65,7 @@
   <!-- THE BOARD -->
   <div id="app" hidden>
     <canvas id="board" aria-label="Shared whiteboard"></canvas>
+    <canvas id="minimap" class="minimap" aria-label="Map of the page. Tap to go there."></canvas>
 
     <header class="topbar">
       <div class="tb-brand"><img src="Logo%20and%20Color%20Pallet/Logo-shape.png" alt="" width="400" height="437"><span>Classroom</span></div>
@@ -113,6 +114,10 @@
 
     <div id="more-pop" class="pop menu" hidden>
       <button id="grid-btn" type="button" role="menuitemcheckbox" aria-checked="true">Graph paper</button>
+      <button id="side-btn" type="button" role="menuitemcheckbox" aria-checked="false" hidden>Tools on the right side</button>
+      <button id="insert-btn" type="button" class="host-only">Insert a picture or PDF…</button>
+      <button id="rm-btn" type="button" class="host-only" role="menuitemcheckbox" aria-checked="false">reMarkable pen <span id="rm-status" class="menu-note"></span></button>
+      <button id="rm-rotate" type="button" class="host-only sub" hidden>Rotate the reMarkable page</button>
       <button id="pdf-btn" type="button">Save all pages as a PDF</button>
       <button id="save-btn" type="button">Save this page as a picture</button>
       <button id="clear-mine-btn" type="button">Clear my writing</button>
@@ -134,17 +139,6 @@
       <ul id="roster" class="roster"></ul>
       <p id="roster-empty" class="muted">No students yet.</p>
       <button id="bring-all" type="button" class="wide">Bring everyone to my view</button>
-
-      <section id="rm-ctl" class="ctl">
-        <h3>reMarkable</h3>
-        <label class="toggle"><input type="checkbox" id="rm-on"> Write with my reMarkable</label>
-        <p id="rm-state" class="muted rm-state"></p>
-        <div id="rm-actions" class="ctl-actions">
-          <button id="rm-here" type="button">Bring to my view</button>
-          <button id="rm-find" type="button">Find on the board</button>
-          <button id="rm-rotate" type="button">Rotate the page</button>
-        </div>
-      </section>
 
       <section id="ctl" class="ctl" hidden>
         <h3 id="ctl-title"></h3>
@@ -175,6 +169,7 @@
         <button id="ov-btn" type="button" class="btn" hidden></button>
       </div>
     </div>
+    <input id="insert-file" type="file" accept="image/*,application/pdf,.pdf" multiple hidden>
     <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   </div>
 

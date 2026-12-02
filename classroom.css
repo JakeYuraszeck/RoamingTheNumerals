@@ -65,8 +65,26 @@ body.in-app{overflow:hidden;overscroll-behavior:none;-webkit-user-select:none;us
 .pager button:hover:not(:disabled){background:var(--soft)}
 .pager button:disabled{opacity:.35;cursor:default}
 #page-add{border-left:1px solid var(--line)}
-.rm-state{margin:8px 0 0;font-size:14px}
-#rm-actions{grid-template-columns:1fr 1fr 1fr;margin-top:10px}
+.menu-note{margin-left:auto;padding-left:10px;font-size:13px;color:var(--muted)}
+/* mini map of the page, bottom right */
+.minimap{position:fixed;right:max(12px,env(safe-area-inset-right));bottom:max(12px,env(safe-area-inset-bottom));z-index:9;width:136px;height:102px;border:1px solid var(--line);border-radius:8px;background:#fff;box-shadow:0 4px 14px rgba(29,27,46,.14);cursor:pointer;touch-action:none}
+@media(max-width:1100px){.minimap{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 66px)}}
+@media(max-width:700px){.minimap{width:96px;height:72px}}
+@media(min-width:701px){body.panel-open .minimap{right:calc(max(12px,env(safe-area-inset-right)) + 332px)}}
+body.dropping #board{outline:4px dashed var(--accent);outline-offset:-10px}
+/* phones held sideways: tools down the side */
+body[data-tools] .toolbar{top:50%;bottom:auto;left:max(8px,env(safe-area-inset-left));transform:translateY(-50%);display:grid;grid-template-columns:repeat(2,40px);gap:2px;max-width:none;max-height:calc(100vh - 16px);max-height:calc(100dvh - 16px);overflow-x:hidden;overflow-y:auto}
+body[data-tools=right] .toolbar{left:auto;right:max(8px,env(safe-area-inset-right))}
+body[data-tools] .tb-tools{display:contents}
+body[data-tools] .toolbar button{width:40px;height:40px}
+body[data-tools] .tb-sep{grid-column:1/-1;width:auto;height:1px;margin:2px 4px}
+body[data-tools] .locked-note{grid-column:1/-1;flex-direction:column;gap:4px;padding:6px 2px;white-space:normal;text-align:center;font-size:11px;max-width:82px}
+body[data-tools] .pop{top:50%;bottom:auto;transform:translateY(-50%);max-height:calc(100dvh - 16px);overflow:auto}
+body[data-tools=left] .pop{left:calc(max(8px,env(safe-area-inset-left)) + 104px)}
+body[data-tools=right] .pop{left:auto;right:calc(max(8px,env(safe-area-inset-right)) + 104px)}
+body[data-tools] .toast{bottom:max(12px,env(safe-area-inset-bottom))}
+body[data-tools] .minimap{bottom:max(10px,env(safe-area-inset-bottom))}
+body[data-tools=right] .minimap{right:calc(max(8px,env(safe-area-inset-right)) + 104px)}
 @media(max-width:520px){.status #status-text{display:none}.status{padding:9px}.pager span{padding:5px 4px}.pager button{min-width:26px;padding:5px 4px}}
 @media(max-width:520px){.tb-brand span{display:none}.tb-brand{padding:4px 6px}.zoom button{min-width:30px;padding:5px 6px}#zoom-reset{min-width:46px}}
 
@@ -82,7 +100,7 @@ body.in-app{overflow:hidden;overscroll-behavior:none;-webkit-user-select:none;us
 .tb-sep{flex:none;width:1px;height:28px;margin:0 3px;background:var(--line)}
 .style-dot{display:block;flex:none;width:var(--s,12px);height:var(--s,12px);border-radius:50%;background:var(--c,#1d1b2e);box-shadow:0 0 0 2px #fff,0 0 0 3px var(--line)}
 .locked-note{display:flex;align-items:center;gap:10px;padding:0 10px 0 14px;font-size:14px;font-weight:600;white-space:nowrap}
-@media(min-width:1000px){body.panel-open .toolbar,body.panel-open .pop{left:calc(50% - 170px)}}
+@media(min-width:701px){body.panel-open .toolbar,body.panel-open .pop{left:calc((100vw - 332px) / 2)}body.panel-open .toolbar{max-width:calc(100vw - 348px)}}
 @media(max-width:430px){.toolbar button{width:38px}.tb-sep{margin:0 1px}}
 @media(max-width:360px){.toolbar button{width:34px}}
 /* On phones two fingers move the board, so the move tool only takes up room. */
