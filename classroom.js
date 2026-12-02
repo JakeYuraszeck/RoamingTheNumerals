@@ -192,7 +192,7 @@
     ctx.save();
     clipSheet(ctx);
     drawPaper(ctx, paperOf(page.cur), vr, cam.z);
-    drawImages(ctx, vr);
+    drawImages(ctx, vr, true);
     drawStrokes(ctx, vr);
     ctx.restore();
     drawSelection(ctx);
@@ -629,8 +629,9 @@
 
   function onWheel(e) {
     e.preventDefault();
-    if (viewLocked()) return;
     const mouseWheel = e.deltaMode === 1 || (e.deltaX === 0 && Number.isInteger(e.deltaY) && Math.abs(e.deltaY) >= 40);
+    if (imgCrop && role.host && wheelPicture(e, mouseWheel)) return;
+    if (viewLocked()) return;
     if (e.ctrlKey || e.metaKey) zoomAt(e.clientX, e.clientY, cam.z * Math.exp(-e.deltaY * 0.01));   // trackpad pinch
     else if (mouseWheel) zoomAt(e.clientX, e.clientY, cam.z * Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0015)));
     else setCam(cam.x + (e.shiftKey ? e.deltaY : e.deltaX) / cam.z, cam.y + (e.shiftKey ? 0 : e.deltaY) / cam.z, cam.z);
@@ -768,7 +769,7 @@
     }
     return b;
   }
-  function clearSel() { if (sel.ids.size || imgSel) { sel.ids.clear(); imgSel = null; dirty = true; } }
+  function clearSel() { endCrop(); if (sel.ids.size || imgSel) { sel.ids.clear(); imgSel = null; dirty = true; } }
   function polySpan(poly) {
     let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
     for (let i = 0; i + 1 < poly.length; i += 2) { a = Math.min(a, poly[i]); c = Math.max(c, poly[i]); b = Math.min(b, poly[i + 1]); d = Math.max(d, poly[i + 1]); }
@@ -884,89 +885,228 @@
     const pic = im && im.pg === page.cur && !sel.ids.size ? im : null;
     const b = selBox() || (pic ? [pic.x, pic.y, pic.x + pic.w, pic.y + pic.h] : null);
     const btn = $('#sel-del');
+    const drag = [act, rm.act].find(a => a && (a.kind === 'move' || a.kind === 'img'));
+    const crop = !!pic && imgCrop === pic.id;
     if (b) {
       const pad = (pic ? 0 : 6) / cam.z;
+      if (crop) {
+        // The whole page, faint, so you can see what the window leaves out.
+        const e = imgEl(pic);
+        if (e.naturalWidth) {
+          const r = contentRect(pic);
+          c.globalAlpha = 0.25; c.drawImage(e, r.x, r.y, r.w, r.h); c.globalAlpha = 1;
+          c.setLineDash([]); c.lineWidth = 1 / cam.z; c.strokeStyle = 'rgba(49,59,136,.45)';
+          c.strokeRect(r.x, r.y, r.w, r.h);
+        }
+        c.setLineDash([]); c.lineWidth = 2.5 / cam.z; c.strokeStyle = '#313b88';
+      }
       c.strokeRect(b[0] - pad, b[1] - pad, b[2] - b[0] + 2 * pad, b[3] - b[1] + 2 * pad);
       if (pic) {
-        // Corner handles to resize the picture.
+        // Corner handles: resize the picture (or, while cropping, move that corner of the window).
         c.setLineDash([]);
         const hs = 11 / cam.z;
-        c.fillStyle = '#fff';
+        c.fillStyle = crop ? '#313b88' : '#fff';
+        c.strokeStyle = '#313b88';
         c.lineWidth = 2 / cam.z;
         for (const [hx, hy] of [[pic.x, pic.y], [pic.x + pic.w, pic.y], [pic.x + pic.w, pic.y + pic.h], [pic.x, pic.y + pic.h]]) {
           c.fillRect(hx - hs / 2, hy - hs / 2, hs, hs);
           c.strokeRect(hx - hs / 2, hy - hs / 2, hs, hs);
         }
+        if (crop) {
+          const sb = scrollBars(pic);
+          for (const k of ['h', 'v']) {
+            if (!sb[k]) continue;
+            c.fillStyle = 'rgba(29,27,46,.12)'; c.fillRect(...sb[k].track);
+            c.fillStyle = 'rgba(49,59,136,.8)'; c.fillRect(...sb[k].thumb);
+          }
+        }
       }
-      const moving = [act, rm.act].some(a => a && (a.kind === 'move' || a.kind === 'img'));
-      btn.hidden = moving;
+      const moving = !!drag;
+      btn.hidden = moving || !!pic;        // a picture's Delete is on its own bar
       btn.style.left = Math.round((b[2] + pad - cam.x) * cam.z) + 'px';
       btn.style.top = Math.round(Math.max((b[1] - pad - cam.y) * cam.z, 90)) + 'px';
     } else btn.hidden = true;
+    // Dragging a picture onto the middle of another adds it to that one as new pages.
+    const tgt = drag && drag.kind === 'img' && drag.target;
+    if (tgt) {
+      c.setLineDash([]);
+      c.lineWidth = 4 / cam.z;
+      c.strokeStyle = '#2a9d55';
+      c.strokeRect(tgt.x, tgt.y, tgt.w, tgt.h);
+      const fs = 14 / cam.z;
+      c.font = `700 ${fs}px system-ui, sans-serif`;
+      c.fillStyle = '#2a9d55';
+      c.textBaseline = 'bottom';
+      c.fillText('Let go to add it as a page', tgt.x, tgt.y - 6 / cam.z);
+    }
+    placePicBar(pic, !!drag);
     c.setLineDash([]);
   }
 
   // ---------- pictures and PDF pages (the teacher adds them; everyone sees them) ----------
-  const images = new Map();          // id -> { id, by, pg, x, y, w, h, src }
-  const imgEls = new Map();          // id -> loaded <img>
+  // A picture is a window on the board (x, y, w, h). It can hold several pages (a PDF, or photos stacked together)
+  // and shows one at a time. Its view says where the page sits behind the window, so the teacher can crop to part of
+  // a page, and zoom and scroll inside it: { x, y, s } in window widths (the page's top-left corner and its width).
+  // With no view, each page fits inside the window.
+  const images = new Map();          // id -> { id, by, pg, x, y, w, h, srcs, cur, view }
+  const imgEls = new Map();          // 'id#page' -> loaded <img>
   let imgSel = null;                 // the picture the teacher has selected
+  let imgCrop = null, cropStart = null;   // the picture whose window the teacher is choosing, and how it was before
+  const SRC_RE = /^data:image\/(png|jpeg|webp);base64,/;
+  const r4 = v => Math.round(v * 1e4) / 1e4;
+  const cleanView = v => (v && typeof v === 'object'
+    ? { x: clamp(num(v.x), -1e3, 1e3), y: clamp(num(v.y), -1e3, 1e3), s: clamp(num(v.s, 1), 0.01, 100) } : null);
+  const sameSrcs = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
   function mkImage(o) {
-    if (!o || typeof o.src !== 'string' || !/^data:image\/(png|jpeg|webp);base64,/.test(o.src)) return null;
+    if (!o) return null;
+    const srcs = (Array.isArray(o.srcs) ? o.srcs : [o.src]).filter(v => typeof v === 'string' && SRC_RE.test(v)).slice(0, 60);
+    if (!srcs.length) return null;
     return {
       id: String(o.id), by: 'T', pg: clamp(Math.round(num(o.pg)), 0, MAX_PAGES - 1),
-      x: num(o.x), y: num(o.y), w: clamp(num(o.w, 100), 2, 1e5), h: clamp(num(o.h, 100), 2, 1e5), src: o.src,
+      x: num(o.x), y: num(o.y), w: clamp(num(o.w, 100), 2, 1e5), h: clamp(num(o.h, 100), 2, 1e5),
+      srcs, cur: clamp(Math.round(num(o.cur)), 0, srcs.length - 1), view: cleanView(o.view),
     };
   }
-  function imgEl(im) {
-    let e = imgEls.get(im.id);
-    if (!e || e._src !== im.src) {
+  function imgEl(im, i = im.cur) {
+    const key = im.id + '#' + i, src = im.srcs[i];
+    let e = imgEls.get(key);
+    if (!e || e._src !== src) {
       e = new Image();
-      e._src = im.src;
+      e._src = src;
       e.onload = () => { dirty = true; };
-      e.src = im.src;
-      imgEls.set(im.id, e);
+      e.src = src;
+      imgEls.set(key, e);
     }
     return e;
   }
-  function drawImages(c, v) {
+  function dropEls(id) { for (const k of [...imgEls.keys()]) if (k.startsWith(id + '#')) imgEls.delete(k); }
+  // Where the picture's current page sits on the board (it may reach past the window, which hides the rest).
+  function contentRect(im) {
+    const e = imgEl(im), a = e.naturalWidth ? e.naturalHeight / e.naturalWidth : im.h / im.w;
+    if (!im.view) {
+      const w = Math.min(im.w, im.h / a), h = w * a;
+      return { x: im.x + (im.w - w) / 2, y: im.y + (im.h - h) / 2, w, h };
+    }
+    const v = im.view;
+    return { x: im.x + v.x * im.w, y: im.y + v.y * im.w, w: v.s * im.w, h: v.s * im.w * a };
+  }
+  // Put the page at cr, like a scroll view: a page bigger than the window always covers it, a smaller one stays inside.
+  function setContent(im, cr) {
+    const fit = (p, len, a0, alen) => (len >= alen ? clamp(p, a0 + alen - len, a0) : clamp(p, a0, a0 + alen - len));
+    const x = fit(cr.x, cr.w, im.x, im.w), y = fit(cr.y, cr.h, im.y, im.h);
+    im.view = { x: r4((x - im.x) / im.w), y: r4((y - im.y) / im.w), s: r4(cr.w / im.w) };
+  }
+  function drawImages(c, v, badges) {
     for (const im of images.values()) {
       if (im.pg !== page.cur) continue;
       if (v && (im.x > v[2] || im.y > v[3] || im.x + im.w < v[0] || im.y + im.h < v[1])) continue;
       const e = imgEl(im);
-      if (e.complete && e.naturalWidth) c.drawImage(e, im.x, im.y, im.w, im.h);
+      c.save();
+      c.beginPath(); c.rect(im.x, im.y, im.w, im.h); c.clip();
+      if (e.complete && e.naturalWidth) { const r = contentRect(im); c.drawImage(e, r.x, r.y, r.w, r.h); }
       else { c.fillStyle = '#f1f2f7'; c.fillRect(im.x, im.y, im.w, im.h); }
+      c.restore();
+      if (badges && im.srcs.length > 1) drawBadge(c, im);
     }
   }
+  // "2 / 5" in the corner of a picture with several pages, so everyone can tell which page is showing.
+  function drawBadge(c, im) {
+    const z = cam.z, fs = 12 / z, pad = 5 / z, t = `${im.cur + 1} / ${im.srcs.length}`;
+    c.font = `600 ${fs}px system-ui, sans-serif`;
+    const bw = c.measureText(t).width + 2 * pad, bh = fs + 2 * pad;
+    const bx = im.x + im.w - bw - 6 / z, by = im.y + im.h - bh - 6 / z;
+    c.globalAlpha = 0.85;
+    c.fillStyle = '#1d1b2e';
+    c.beginPath();
+    if (c.roundRect) c.roundRect(bx, by, bw, bh, 6 / z); else c.rect(bx, by, bw, bh);
+    c.fill();
+    c.globalAlpha = 1;
+    c.fillStyle = '#fff';
+    c.textBaseline = 'middle';
+    c.fillText(t, bx + pad, by + bh / 2);
+  }
+  // Scroll bars along the right and bottom of a picture whose page is bigger than its window (while cropping).
+  function scrollBars(im) {
+    const cr = contentRect(im), z = cam.z, t = 10 / z, m = 3 / z, out = {};
+    if (cr.w > im.w + 0.5) {
+      const L = im.w - 2 * m - t, tl = Math.min(L, Math.max(24 / z, L * im.w / cr.w)), f = (im.x - cr.x) / (cr.w - im.w);
+      out.h = { track: [im.x + m, im.y + im.h - m - t, L, t], thumb: [im.x + m + (L - tl) * f, im.y + im.h - m - t, tl, t], k: (cr.w - im.w) / Math.max(1e-6, L - tl) };
+    }
+    if (cr.h > im.h + 0.5) {
+      const L = im.h - 2 * m - t, tl = Math.min(L, Math.max(24 / z, L * im.h / cr.h)), f = (im.y - cr.y) / (cr.h - im.h);
+      out.v = { track: [im.x + im.w - m - t, im.y + m, t, L], thumb: [im.x + im.w - m - t, im.y + m + (L - tl) * f, t, tl], k: (cr.h - im.h) / Math.max(1e-6, L - tl) };
+    }
+    return out;
+  }
+  const inBox = (x, y, r, pad = 0) => x >= r[0] - pad && x <= r[0] + r[2] + pad && y >= r[1] - pad && y <= r[1] + r[3] + pad;
   function imageAt(x, y) {
     let hit = null;
     for (const im of images.values()) if (im.pg === page.cur && x >= im.x && x <= im.x + im.w && y >= im.y && y <= im.y + im.h) hit = im;
     return hit;
   }
+  // The picture that a dragged picture would join as new pages: the pointer is over the middle of it.
+  function stackTarget(x, y, except) {
+    let hit = null;
+    for (const im of images.values()) {
+      if (im.id === except || im.pg !== page.cur) continue;
+      if (x >= im.x + im.w * 0.2 && x <= im.x + im.w * 0.8 && y >= im.y + im.h * 0.2 && y <= im.y + im.h * 0.8) hit = im;
+    }
+    return hit;
+  }
   const imgSnap = id => ({ id, im: images.has(id) ? { ...images.get(id) } : null });
+  const geomKey = im => JSON.stringify([im.x, im.y, im.w, im.h, im.view, im.cur]);
+  const CROP_MODES = ['crop', 'pan', 'sbx', 'sby'];
   // On the selected picture, a corner resizes it and anywhere else inside moves it.
+  // While cropping, a corner moves that corner of the window (the page stays put), and dragging inside the window,
+  // or along the scroll bars, scrolls the page behind it.
   function imgGrab(x, y, pad) {
     const im = role.host && imgSel && images.get(imgSel);
     if (!im || im.pg !== page.cur || sel.ids.size) return null;
     const cs = [[im.x, im.y], [im.x + im.w, im.y], [im.x + im.w, im.y + im.h], [im.x, im.y + im.h]];
-    let mode = null, corner = -1;
-    for (let c = 0; c < 4; c++) if (Math.abs(x - cs[c][0]) <= pad && Math.abs(y - cs[c][1]) <= pad) { mode = 'resize'; corner = c; break; }
-    if (!mode && x >= im.x && x <= im.x + im.w && y >= im.y && y <= im.y + im.h) mode = 'move';
-    if (!mode) return null;
-    return { kind: 'img', id: im.id, mode, corner, sx: x, sy: y, r0: { x: im.x, y: im.y, w: im.w, h: im.h }, before: [imgSnap(im.id)], lastSend: 0 };
+    let corner = -1;
+    for (let c = 0; c < 4; c++) if (Math.abs(x - cs[c][0]) <= pad && Math.abs(y - cs[c][1]) <= pad) { corner = c; break; }
+    const inside = x >= im.x && x <= im.x + im.w && y >= im.y && y <= im.y + im.h;
+    const a = { kind: 'img', id: im.id, corner, sx: x, sy: y, r0: { x: im.x, y: im.y, w: im.w, h: im.h }, cr0: contentRect(im),
+      key0: geomKey(im), before: [imgSnap(im.id)], lastSend: 0, target: null };
+    if (imgCrop === im.id) {
+      if (corner >= 0) return Object.assign(a, { mode: 'crop' });
+      const sb = scrollBars(im);
+      if (sb.h && inBox(x, y, sb.h.track, pad / 2)) return Object.assign(a, { mode: 'sbx', sb: sb.h });
+      if (sb.v && inBox(x, y, sb.v.track, pad / 2)) return Object.assign(a, { mode: 'sby', sb: sb.v });
+      return inside ? Object.assign(a, { mode: 'pan' }) : null;
+    }
+    if (corner >= 0) return Object.assign(a, { mode: 'resize' });
+    return inside ? Object.assign(a, { mode: 'move' }) : null;
   }
   function imgDrag(a, x, y) {
     const im = images.get(a.id);
     if (!im) return;
-    const r = a.r0;
-    if (a.mode === 'move') { im.x = r2(r.x + x - a.sx); im.y = r2(r.y + y - a.sy); }
-    else {
+    const r = a.r0, dx = x - a.sx, dy = y - a.sy, c = a.corner;
+    if (a.mode === 'move') {
+      im.x = r2(r.x + dx); im.y = r2(r.y + dy);
+      a.target = stackTarget(x, y, im.id);
+    } else if (a.mode === 'resize') {
       // Resize around the opposite corner, keeping the picture's shape.
-      const c = a.corner, k = r.h / r.w;
+      const k = r.h / r.w;
       const ax = c === 0 || c === 3 ? r.x + r.w : r.x, ay = c === 0 || c === 1 ? r.y + r.h : r.y;
       const w = Math.max(20, Math.abs(x - ax), Math.abs(y - ay) / k);
       im.w = r2(w); im.h = r2(w * k);
       im.x = r2(c === 0 || c === 3 ? ax - w : ax);
       im.y = r2(c === 0 || c === 1 ? ay - w * k : ay);
+    } else if (a.mode === 'crop') {
+      // Move one corner of the window; the page behind it stays where it is.
+      const ax = c === 0 || c === 3 ? r.x + r.w : r.x, ay = c === 0 || c === 1 ? r.y + r.h : r.y;
+      const nx = c === 0 || c === 3 ? Math.min(x, ax - 20) : Math.max(x, ax + 20);
+      const ny = c === 0 || c === 1 ? Math.min(y, ay - 20) : Math.max(y, ay + 20);
+      im.x = r2(Math.min(ax, nx)); im.y = r2(Math.min(ay, ny));
+      im.w = r2(Math.abs(nx - ax)); im.h = r2(Math.abs(ny - ay));
+      setContent(im, a.cr0);
+    } else {
+      const cr = { ...a.cr0 };
+      if (a.mode === 'pan') { cr.x += dx; cr.y += dy; }
+      else if (a.mode === 'sbx') cr.x -= dx * a.sb.k;
+      else cr.y -= dy * a.sb.k;
+      setContent(im, cr);
     }
     dirty = true;
     if (Date.now() - a.lastSend > 40) { a.lastSend = Date.now(); imgNet.geom(im); }
@@ -974,31 +1114,139 @@
   function imgDone(a) {
     const im = images.get(a.id);
     if (!im) return;
+    if (a.mode === 'move' && a.target && images.has(a.target.id)) { stackOnto(a, im, images.get(a.target.id)); return; }
     imgNet.geom(im);
-    const r = a.r0;
-    if (im.x !== r.x || im.y !== r.y || im.w !== r.w) pushUndo({ type: 'imgs', before: a.before, after: [imgSnap(a.id)] });
+    // Cropping counts as one change, saved for undo when the teacher presses Done.
+    if (!CROP_MODES.includes(a.mode) && geomKey(im) !== a.key0) pushUndo({ type: 'imgs', before: a.before, after: [imgSnap(a.id)] });
     saveImages();
+  }
+  // A picture dropped on the middle of another joins it as new pages.
+  function stackOnto(a, im, t) {
+    const before = [a.before[0], imgSnap(t.id)];
+    const n = t.srcs.length;
+    t.srcs = [...t.srcs, ...im.srcs];
+    t.cur = n;
+    images.delete(im.id); dropEls(im.id);
+    imgNet.del([im.id]); imgNet.put(t);
+    imgSel = t.id;
+    pushUndo({ type: 'imgs', before, after: [imgSnap(t.id), { id: im.id, im: null }] });
+    saveImages();
+    dirty = true;
+    toast(`Added as page ${n + 1} of ${t.srcs.length}. Use the arrows above it to turn its pages.`, 4500);
   }
   // Put pictures into the state the snapshots describe ({ id, im }, im = null for "not there").
   function imgApply(list) {
     for (const { id, im } of list) {
       const cur = images.get(id);
       if (!im) {
-        if (cur) { images.delete(id); imgEls.delete(id); imgNet.del([id]); if (imgSel === id) imgSel = null; }
+        if (cur) {
+          images.delete(id); dropEls(id); imgNet.del([id]);
+          if (imgSel === id) imgSel = null;
+          if (imgCrop === id) { imgCrop = null; cropStart = null; }
+        }
         continue;
       }
       const o = { ...im };
       images.set(id, o);
-      if (cur && cur.src === o.src) imgNet.geom(o); else imgNet.put(o);
+      if (cur && sameSrcs(cur.srcs, o.srcs)) imgNet.geom(o); else imgNet.put(o);
     }
     saveImages();
     dirty = true;
   }
   const imgNet = {
     put(im) { if (role.host) hostBroadcast({ t: 'img', img: im }); },
-    geom(im) { if (role.host) hostBroadcast({ t: 'imgset', id: im.id, x: im.x, y: im.y, w: im.w, h: im.h }); },
+    geom(im) { if (role.host) hostBroadcast({ t: 'imgset', id: im.id, x: im.x, y: im.y, w: im.w, h: im.h, cur: im.cur, view: im.view }); },
     del(ids) { if (role.host) hostBroadcast({ t: 'imgdel', ids }); },
   };
+  const picked = () => (imgSel && images.get(imgSel)) || null;
+  function imgTurn(d) {
+    const im = picked();
+    if (!im || im.srcs.length < 2) return;
+    const cur = clamp(im.cur + d, 0, im.srcs.length - 1);
+    if (cur === im.cur) return;
+    im.cur = cur;
+    imgNet.geom(im);
+    saveImages();
+    dirty = true;
+  }
+  function zoomContent(im, f, px, py) {
+    const cr = contentRect(im);
+    const w = clamp(cr.w * f, im.w * 0.1, im.w * 20), k = w / cr.w;
+    setContent(im, { x: px - (px - cr.x) * k, y: py - (py - cr.y) * k, w, h: cr.h * k });
+    imgNet.geom(im);
+    saveImages();
+    dirty = true;
+  }
+  // Wheel or trackpad over the picture being cropped: zoom (wheel, pinch) or scroll (two-finger swipe) its page.
+  function wheelPicture(e, mouseWheel) {
+    const im = images.get(imgCrop);
+    if (!im) return false;
+    const [x, y] = toWorld(e.clientX, e.clientY);
+    if (x < im.x || x > im.x + im.w || y < im.y || y > im.y + im.h) return false;
+    if (e.ctrlKey || e.metaKey || mouseWheel) zoomContent(im, Math.exp(-e.deltaY * (e.ctrlKey || e.metaKey ? 0.01 : e.deltaMode === 1 ? 0.05 : 0.0015)), x, y);
+    else {
+      const cr = contentRect(im);
+      setContent(im, { ...cr, x: cr.x - (e.shiftKey ? e.deltaY : e.deltaX) / cam.z, y: cr.y - (e.shiftKey ? 0 : e.deltaY) / cam.z });
+      imgNet.geom(im); saveImages(); dirty = true;
+    }
+    return true;
+  }
+  // Take the page that is showing out into a picture of its own, beside this one.
+  function imgTakeOut() {
+    const im = picked();
+    if (!im || im.srcs.length < 2) return;
+    endCrop();
+    const before = [imgSnap(im.id)];
+    const e = imgEl(im), k = e.naturalWidth ? e.naturalHeight / e.naturalWidth : im.h / im.w;
+    const out = { id: 'T:' + randCode(8), by: 'T', pg: im.pg, x: r2(im.x + im.w + 24), y: im.y, w: im.w, h: r2(im.w * k), srcs: [im.srcs[im.cur]], cur: 0, view: null };
+    im.srcs = im.srcs.filter((_, i) => i !== im.cur);
+    im.cur = Math.min(im.cur, im.srcs.length - 1);
+    dropEls(im.id);
+    images.set(out.id, out);
+    imgNet.put(im); imgNet.put(out);
+    pushUndo({ type: 'imgs', before: [...before, { id: out.id, im: null }], after: [imgSnap(im.id), imgSnap(out.id)] });
+    imgSel = out.id;
+    saveImages();
+    dirty = true;
+    toast('Took that page out. It is just to the right.', 3000);
+  }
+  function setCrop(on) {
+    if (!on) { endCrop(); return; }
+    const im = picked();
+    if (!im) return;
+    endCrop();
+    imgCrop = im.id;
+    cropStart = imgSnap(im.id);
+    toast('Drag a corner to choose what shows. Drag inside, or along the bars, to scroll. + and − zoom. Press Done when it looks right.', 6000);
+    dirty = true;
+    updateCursor();
+  }
+  function endCrop() {
+    if (!imgCrop) return;
+    const id = imgCrop, start = cropStart, im = images.get(id);
+    imgCrop = null; cropStart = null;
+    if (im && start && start.im && geomKey(im) !== geomKey(start.im)) pushUndo({ type: 'imgs', before: [start], after: [imgSnap(id)] });
+    dirty = true;
+    updateCursor();
+  }
+  // The little bar above the selected picture: its pages, Crop, zoom while cropping, take a page out, delete.
+  function placePicBar(pic, moving) {
+    const bar = $('#pic-bar');
+    if (!pic || !role.host || moving) { bar.hidden = true; return; }
+    bar.hidden = false;
+    const multi = pic.srcs.length > 1, crop = imgCrop === pic.id;
+    $('#pic-pages').hidden = !multi;
+    $('#pic-page').textContent = `${pic.cur + 1} / ${pic.srcs.length}`;
+    $('#pic-prev').disabled = pic.cur === 0;
+    $('#pic-next').disabled = pic.cur >= pic.srcs.length - 1;
+    $('#pic-crop').textContent = crop ? 'Done' : 'Crop';
+    $('#pic-crop').setAttribute('aria-pressed', String(crop));
+    $('#pic-zoom').hidden = !crop;
+    $('#pic-out').hidden = !multi || crop;
+    const r = bar.getBoundingClientRect();
+    bar.style.left = Math.round(clamp((pic.x - cam.x) * cam.z, 8, Math.max(8, W - r.width - 8))) + 'px';
+    bar.style.top = Math.round(Math.max((pic.y - cam.y) * cam.z - r.height - 10, 60)) + 'px';
+  }
   // Pictures are too big for localStorage, so the teacher's browser keeps them in IndexedDB.
   let imgSaveT;
   function saveImages() {
@@ -1091,12 +1339,13 @@
     if (act && act.kind === 'pan') c = 'grabbing';
     else if (act && act.kind === 'box') c = act.mode === 'move' ? 'grabbing' : (act.corner % 2 ? 'nesw-resize' : 'nwse-resize');
     else if (hit) c = hit.mode === 'move' ? 'grab' : (hit.corner % 2 ? 'nesw-resize' : 'nwse-resize');
-    else if (act && (act.kind === 'move' || act.kind === 'img')) c = act.mode === 'resize' ? (act.corner % 2 ? 'nesw-resize' : 'nwse-resize') : 'grabbing';
+    else if (act && (act.kind === 'move' || act.kind === 'img')) c = act.mode === 'resize' || act.mode === 'crop' ? (act.corner % 2 ? 'nesw-resize' : 'nwse-resize') : 'grabbing';
     else if (spaceDown || me.tool === 'hand') c = viewLocked() ? 'default' : 'grab';
     else if (me.tool === 'select') {
       const [hx, hy] = hover ? toWorld(hover.x, hover.y) : [NaN, NaN];
       const g = hover && imgGrab(hx, hy, 12 / cam.z);
-      c = g ? (g.mode === 'move' ? 'move' : (g.corner % 2 ? 'nesw-resize' : 'nwse-resize')) : hover && inSel(hx, hy, 4 / cam.z) ? 'move' : 'default';
+      c = g ? (g.mode === 'move' ? 'move' : g.mode === 'pan' ? 'grab' : g.mode === 'sbx' || g.mode === 'sby' ? 'default' : (g.corner % 2 ? 'nesw-resize' : 'nwse-resize'))
+        : hover && inSel(hx, hy, 4 / cam.z) ? 'move' : 'default';
     }
     else if (me.tool === 'eraser' || me.tool === 'laser') c = 'none';
     else c = 'crosshair';
@@ -1132,6 +1381,14 @@
     $('#fs-btn').hidden = isStandalone();
     for (const ev of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(ev, updateFsBtn);
     $('#sel-del').addEventListener('click', deleteSel);
+    $('#pic-bar').addEventListener('pointerdown', e => e.stopPropagation());
+    $('#pic-prev').addEventListener('click', () => imgTurn(-1));
+    $('#pic-next').addEventListener('click', () => imgTurn(1));
+    $('#pic-crop').addEventListener('click', () => setCrop(!(imgCrop && imgCrop === imgSel)));
+    $('#pic-zin').addEventListener('click', () => { const im = picked(); if (im) zoomContent(im, 1.25, im.x + im.w / 2, im.y + im.h / 2); });
+    $('#pic-zout').addEventListener('click', () => { const im = picked(); if (im) zoomContent(im, 1 / 1.25, im.x + im.w / 2, im.y + im.h / 2); });
+    $('#pic-out').addEventListener('click', imgTakeOut);
+    $('#pic-del').addEventListener('click', deleteSel);
     $('#save-btn').addEventListener('click', () => { closePops(); exportPNG(); });
     $('#clear-btn').addEventListener('click', () => { closePops(); clearBoard(); });
     $('#zoom-in').addEventListener('click', () => { if (!viewLocked()) zoomAt(W / 2, H / 2, cam.z * 1.25); });
@@ -1365,7 +1622,8 @@
         if (!jpg) continue;
         const n = stream(`/Type /XObject /Subtype /Image /Width ${jpg.w} /Height ${jpg.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode`, jpg.bytes);
         xo.push(`/Im${n} ${n} 0 R`);
-        ops.push(`q ${f(im.w)} 0 0 ${f(-im.h)} ${f(im.x)} ${f(im.y + im.h)} cm /Im${n} Do Q`);
+        const r = contentRect(im);
+        ops.push(`q ${f(im.x)} ${f(im.y)} ${f(im.w)} ${f(im.h)} re W n ${f(r.w)} 0 0 ${f(-r.h)} ${f(r.x)} ${f(r.y + r.h)} cm /Im${n} Do Q`);
       }
       for (const pass of ['hl', 'pen']) {
         for (const s of list) {
@@ -2456,32 +2714,39 @@
   async function insertFiles(files, at) {
     const list = [...files].filter(f => /^image\//.test(f.type) || isPdf(f));
     if (!list.length) { toast('You can add pictures and PDFs.'); return; }
-    const pics = [];
+    // Each PDF becomes one picture holding its pages; photos added together stack into one picture too.
+    const groups = [];
+    let photos = null;
     for (const f of list) {
-      try { pics.push(...(isPdf(f) ? await pdfPictures(f) : [await filePicture(f)])); }
-      catch { toast(`Couldn't open ${f.name || 'that file'}. Try a PNG, JPEG or PDF.`, 5000); }
+      try {
+        if (isPdf(f)) { const pages = await pdfPictures(f); if (pages.length) groups.push(pages); }
+        else { const p = await filePicture(f); if (!photos) groups.push(photos = []); photos.push(p); }
+      } catch { toast(`Couldn't open ${f.name || 'that file'}. Try a PNG, JPEG or PDF.`, 5000); }
     }
-    if (!pics.length) return;
-    // About as big as it looks at 100% on screen, but no bigger than most of the view. PDF pages stack downwards.
+    if (!groups.length) return;
+    // About as big as it looks at 100% on screen, but no bigger than most of the view. Several pictures sit side by side.
     const tv = visibleView(), gap = 16 / cam.z;
-    const x = at ? at[0] : tv.x + tv.w * 0.08;
-    let y = at ? at[1] : tv.y + tv.h * 0.06;
+    let x = at ? at[0] : tv.x + tv.w * 0.08;
+    const y = at ? at[1] : tv.y + tv.h * 0.06;
     const added = [];
-    for (const p of pics) {
-      const k = p.h / p.w;
-      const w = Math.min(p.w / cam.z, tv.w * 0.6, pics.length > 1 ? Infinity : tv.h * 0.8 / k);
-      const im = { id: 'T:' + randCode(8), by: 'T', pg: page.cur, x: r2(x), y: r2(y), w: r2(w), h: r2(w * k), src: p.src };
+    for (const g of groups) {
+      const p = g[0], k = p.h / p.w;
+      const w = Math.min(p.w / cam.z, tv.w * 0.6, tv.h * 0.8 / k);
+      const im = { id: 'T:' + randCode(8), by: 'T', pg: page.cur, x: r2(x), y: r2(y), w: r2(w), h: r2(w * k), srcs: g.map(q => q.src), cur: 0, view: null };
       images.set(im.id, im);
       imgNet.put(im);
       added.push(im.id);
-      y += im.h + gap;
+      x += im.w + gap;
     }
+    const pages = groups.reduce((n, g) => n + g.length, 0);
     pushUndo({ type: 'imgs', before: added.map(id => ({ id, im: null })), after: added.map(imgSnap) });
     saveImages();
     setTool('select');
     imgSel = added[0];
     dirty = true;
-    toast(added.length === 1 ? 'Added. Drag it to move it, or drag a corner to resize it.' : `Added ${added.length} pages. Tap one with the Select tool to move or resize it.`, 5000);
+    toast(pages > added.length
+      ? 'Added. Use the arrows above it to turn its pages, and Crop to choose what shows.'
+      : 'Added. Drag it to move it, drag a corner to resize it, or press Crop to choose what shows.', 5000);
   }
   function loadImg(src) {
     return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
@@ -2868,10 +3133,14 @@
       case 'img': { const im = mkImage(m.img); if (im) images.set(im.id, im); break; }
       case 'imgset': {
         const im = images.get(m.id);
-        if (im) { im.x = num(m.x); im.y = num(m.y); im.w = clamp(num(m.w, im.w), 2, 1e5); im.h = clamp(num(m.h, im.h), 2, 1e5); }
+        if (im) {
+          im.x = num(m.x); im.y = num(m.y); im.w = clamp(num(m.w, im.w), 2, 1e5); im.h = clamp(num(m.h, im.h), 2, 1e5);
+          im.cur = clamp(Math.round(num(m.cur, im.cur)), 0, im.srcs.length - 1);
+          im.view = cleanView(m.view);
+        }
         break;
       }
-      case 'imgdel': for (const id of m.ids || []) { images.delete(id); imgEls.delete(id); } break;
+      case 'imgdel': for (const id of m.ids || []) { images.delete(id); dropEls(id); } break;
       case 'page': {
         const was = page.cur;
         changePage(num(m.cur), num(m.count, 1), m.paper);

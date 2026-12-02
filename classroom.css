@@ -203,3 +203,13 @@ body.dropping #board{outline:4px dashed var(--accent);outline-offset:-10px}
 .st-follow[aria-checked=true] .sw{background:var(--accent)}
 .st-follow[aria-checked=true] .sw::after{left:16px}
 .follow-all{margin-top:6px}
+/* the bar above a selected picture */
+.pic-bar{position:fixed;z-index:9;display:flex;align-items:center;gap:2px;padding:4px;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 4px 14px rgba(29,27,46,.16);white-space:nowrap}
+.pic-bar button{min-width:34px;height:34px;padding:0 10px;border:0;border-radius:8px;background:none;font:inherit;font-size:14px;font-weight:700;color:var(--ink);cursor:pointer}
+.pic-bar button:hover{background:var(--soft)}
+.pic-bar button:disabled{opacity:.3;cursor:default;background:none}
+.pic-bar button[aria-pressed=true]{background:var(--accent);color:#fff}
+.pic-bar #pic-prev,.pic-bar #pic-next,.pic-bar #pic-zin,.pic-bar #pic-zout{padding:0;font-size:20px}
+.pic-group{display:flex;align-items:center;gap:2px;padding-right:4px;margin-right:2px;border-right:1px solid var(--line)}
+.pic-page{min-width:44px;text-align:center;font-size:13px;font-weight:700;color:var(--muted)}
+.pic-bar .pic-del{color:var(--danger)}

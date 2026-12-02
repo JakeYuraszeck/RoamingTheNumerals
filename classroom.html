@@ -89,6 +89,13 @@
 
     <div id="banner" class="banner" role="status" hidden></div>
     <button id="sel-del" type="button" class="sel-del" hidden>Delete</button>
+    <div id="pic-bar" class="pic-bar host-only" role="toolbar" aria-label="Picture" hidden>
+      <span id="pic-pages" class="pic-group"><button id="pic-prev" type="button" aria-label="Previous page of this picture" title="Previous page">‹</button><span id="pic-page" class="pic-page"></span><button id="pic-next" type="button" aria-label="Next page of this picture" title="Next page">›</button></span>
+      <button id="pic-crop" type="button" aria-pressed="false" title="Choose which part of the page shows">Crop</button>
+      <span id="pic-zoom" class="pic-group" hidden><button id="pic-zout" type="button" aria-label="Zoom out inside the picture" title="Zoom out">−</button><button id="pic-zin" type="button" aria-label="Zoom in inside the picture" title="Zoom in">+</button></span>
+      <button id="pic-out" type="button" title="Take this page out into a picture of its own">Take page out</button>
+      <button id="pic-del" type="button" class="pic-del">Delete</button>
+    </div>
 
     <nav id="toolbar" class="toolbar" aria-label="Drawing tools">
       <button id="tb-grip" type="button" class="tb-grip" aria-label="Move the toolbar" title="Drag to move the toolbar. Double-tap to put it back."><svg viewBox="0 0 24 24"><circle cx="9" cy="6" r="1.5"/><circle cx="15" cy="6" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="18" r="1.5"/><circle cx="15" cy="18" r="1.5"/></svg></button>
