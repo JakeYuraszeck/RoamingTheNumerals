@@ -81,7 +81,7 @@
   const lasers = new Map();        // key -> { color, pts: [[x, y, time]] }
   const cam = { x: 0, y: 0, z: 1 };   // world point at the top-left of the screen, and zoom
   const me = { tool: 'pen', color: COLORS[0][0], size: 1 };
-  const locks = { tools: false, view: false, paused: false };   // set by the teacher, students only
+  const locks = { tools: false, view: false, paused: false, follow: false };   // set by the teacher, students only
   const undoStack = [], redoStack = [];
   const page = { cur: 0, count: 1, paper: [] };   // the teacher turns the pages and picks their paper; everyone sees the same
   const MAX_PAGES = 99;
@@ -97,7 +97,7 @@
   let penSeen = false, spaceDown = false;
   let cv, ctx;
 
-  const viewLocked = () => !role.host && locks.view;
+  const viewLocked = () => !role.host && (locks.view || locks.follow);
   const canChooseTools = () => role.host || !locks.tools;
   const canErase = s => role.host || s.by === role.sid;
 
@@ -152,7 +152,7 @@
   }
   function onCamChange() {
     $('#zoom-reset').textContent = Math.round(cam.z * 100) + '%';
-    if (role.host) { rmFit(); save(); } else scheduleReport();
+    if (role.host) { rmFit(); save(); syncFollowers(); } else scheduleReport();
   }
   function resize() {
     const oldW = W, oldH = H;
@@ -2170,12 +2170,16 @@
         save();
         break;
       }
-      case 'view':
+      case 'view': {
+        const shape = [st.sw, st.sh, JSON.stringify(st.ins)].join();
         st.sw = clamp(num(m.sw, st.sw), 100, 5000); st.sh = clamp(num(m.sh, st.sh), 100, 5000);
         st.ins = cleanIns(m.ins, st.sw, st.sh) || st.ins;
+        // A follower whose screen changed shape (turned sideways, say) gets fitted again.
+        if (st.settings.follow && shape !== [st.sw, st.sh, JSON.stringify(st.ins)].join()) syncFollowers();
         if (Date.now() - st.dragT < 700) return;      // the teacher is moving this box right now
         if (num(m.w) > 0 && num(m.h) > 0) { st.view = { x: num(m.x), y: num(m.y), w: num(m.w), h: num(m.h) }; dirty = true; save(); }
         break;
+      }
       case 'laser': {
         const p = numArr(m.p);
         const k = st.sid + ':' + String(m.k).slice(0, 12);
@@ -2200,7 +2204,7 @@
     hostSendTo(st, { t: 'welcome', settings: st.settings, color: st.color, page: { cur: page.cur, count: page.count, paper: page.paper } });
     sendStrokes(m => hostSendTo(st, m), [...strokes.values()]);
     for (const im of images.values()) hostSendTo(st, { t: 'img', img: im });
-    if (st.view) sendView(st); else placeAtMyView(st);
+    if (st.view && !st.settings.follow) sendView(st); else placeAtMyView(st);
   }
 
   function knock(st) {
@@ -2267,6 +2271,26 @@
     st.view = { x: R.x - i.l * k, y: R.y - i.t * k, w: sw * k, h: sh * k };
     sendView(st);
     dirty = true;
+    save();
+  }
+  // Students switched to "Follow" see exactly what the teacher's reMarkable page shows (or the teacher's view),
+  // and keep up as the teacher moves around.
+  let followT = 0, followTimer = null;
+  function syncFollowers() {
+    if (!role.host || followTimer) return;
+    followTimer = setTimeout(() => {
+      followTimer = null;
+      followT = Date.now();
+      for (const st of students.values()) if (st.admitted && st.online && st.settings.follow) placeAtMyView(st);
+    }, Math.max(0, 50 - (Date.now() - followT)));
+  }
+  function setFollow(list, on) {
+    for (const st of list) {
+      st.settings.follow = on;
+      hostSendTo(st, { t: 'settings', settings: st.settings });
+      if (on && st.online) placeAtMyView(st);
+    }
+    refreshPanel();
     save();
   }
   function targetRect() {
@@ -2558,6 +2582,11 @@
     $('#page-add').addEventListener('click', addPage);
     $('#panel-btn').addEventListener('click', () => setPanel($('#panel').hidden));
     $('#panel-close').addEventListener('click', () => setPanel(false));
+    $('#follow-all').addEventListener('click', () => {
+      const list = [...students.values()].filter(s => s.admitted);
+      if (!list.length) { toast('Nobody is in the classroom right now.'); return; }
+      setFollow(list, !list.every(s => s.settings.follow));
+    });
     $('#bring-all').addEventListener('click', () => {
       const list = [...students.values()].filter(s => s.admitted && s.online);
       if (!list.length) { toast('Nobody is in the classroom right now.'); return; }
@@ -2603,6 +2632,7 @@
     $('#panel-btn').setAttribute('aria-expanded', String(open));
     document.body.classList.toggle('panel-open', open);
     rmFit();
+    syncFollowers();
     dirty = true;
   }
 
@@ -2633,6 +2663,8 @@
     count.classList.toggle('knock', !!waiting);
     document.title = (waiting ? `(${waiting}) Someone is waiting · ` : '') + 'Classroom | Roaming the Numerals';
     $('#roster-empty').hidden = list.length > 0;
+    const admitted = list.filter(s => s.admitted);
+    $('#follow-all').textContent = admitted.length && admitted.every(s => s.settings.follow) ? 'Unlock everyone from my view' : 'Lock everyone to my view';
 
     const ul = $('#roster');
     ul.replaceChildren();
@@ -2641,10 +2673,26 @@
       if (st.sid === selected) li.setAttribute('aria-current', 'true');
       const main = el('button', { type: 'button', class: 'st-main' });
       const dot = el('span', { class: 'st-dot' }); dot.style.setProperty('--c', st.color);
-      const state = !st.admitted ? 'Wants to join' : st.online ? (st.settings.paused ? 'Pencils down' : 'In class') : 'Offline';
+      const state = !st.admitted ? 'Wants to join' : st.online ? (st.settings.paused ? 'Pencils down' : st.settings.follow ? 'Following you' : 'In class') : 'Offline';
       main.append(dot, el('span', { class: 'st-name' }, st.name), el('span', { class: 'st-state' }, state));
-      main.addEventListener('click', () => { if (st.admitted) { selectStudent(st.sid); findStudent(st); } });
-      li.append(main);
+      main.addEventListener('click', () => {
+        if (!st.admitted) return;
+        if (selected === st.sid) { selectStudent(null); return; }      // tap the name again to fold the controls away
+        selectStudent(st.sid);
+        findStudent(st);
+      });
+      main.setAttribute('aria-expanded', String(st.sid === selected));
+      const row = el('div', { class: 'st-row' });
+      row.append(main);
+      if (st.admitted) {
+        const on = !!st.settings.follow;
+        const f = el('button', { type: 'button', class: 'st-follow', role: 'switch', 'aria-checked': String(on),
+          title: on ? `${st.name} follows your view. Tap to let them move on their own.` : `Lock ${st.name}'s view to yours: they see what your reMarkable page shows, and follow as you move.` });
+        f.append(el('span', { class: 'sw', 'aria-hidden': 'true' }), el('span', {}, 'Follow'));
+        f.addEventListener('click', () => setFollow([st], !st.settings.follow));
+        row.append(f);
+      }
+      li.append(row);
       if (!st.admitted) {
         const k = el('div', { class: 'st-knock' });
         const yes = el('button', { type: 'button', class: 'admit' }, 'Let in');
@@ -2842,7 +2890,9 @@
 
   function applySettings(s) {
     if (!s) return;
-    const wasPaused = locks.paused;
+    const wasPaused = locks.paused, wasFollow = locks.follow;
+    locks.follow = !!s.follow;
+    if (locks.follow !== wasFollow) toast(locks.follow ? `Following ${TEACHER}'s view.` : 'You can move around the board again.', 2500);
     locks.tools = !!s.lockTools;
     locks.view = !!s.lockView;
     locks.paused = !!s.paused;
@@ -2851,7 +2901,7 @@
       me.color = COLOR_SET.has(s.tool.color) ? s.tool.color : COLORS[0][0];
       me.size = clamp(Math.round(num(s.tool.size, 1)), 0, 2);
     }
-    if (locks.view && act && (act.kind === 'pan' || act.kind === 'pinch')) act = { kind: 'none' };
+    if (viewLocked() && act && (act.kind === 'pan' || act.kind === 'pinch')) act = { kind: 'none' };
     if (locks.paused && act && act.kind === 'draw') endAction();
     const b = $('#banner');
     b.hidden = !locks.paused;
