@@ -410,28 +410,51 @@
     addEventListener('keyup', e => { if (e.key === ' ') { spaceDown = false; updateCursor(); } });
   }
 
+  // Phones and tablets, with or without a stylus (S Pen, Apple Pencil):
+  //  - the pen always writes, and while it is near the screen, fingers and palms on their own do nothing;
+  //  - with no pen about, one finger writes;
+  //  - two fingers move and zoom the board, once they have clearly moved;
+  //  - a quick tap with two fingers undoes, with three fingers redoes.
+  // A contact as big as a palm (where the browser reports its size) cancels any finger gesture it joins.
+  const PALM_PX = 44, PEN_GAP = 2500, TAP_MS = 400, TAP_MOVE = 14;
+  let penT = -1e9, penDown = false, tap = null;
+  const penNear = () => penDown || now() - penT < PEN_GAP;
+  const touchPtrs = () => [...ptrs].filter(([, q]) => q.type === 'touch');
+
   function onDown(e) {
-    if (e.pointerType === 'pen') penSeen = true;
+    const touch = e.pointerType === 'touch';
+    if (e.pointerType === 'pen') { penSeen = true; penDown = true; penT = now(); }
     if (e.pointerType === 'mouse' && e.button > 2) return;
     try { cv.setPointerCapture(e.pointerId); } catch { /* fine */ }
-    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
-    closePops();
+    const palm = touch && Math.max(e.width || 0, e.height || 0) > PALM_PX;
+    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, type: e.pointerType, palm });
+    closePops(true);
+    if (touch) noteTap(palm);
+    else if (act && act.touch) dropTouch();     // the pen (or mouse) wins over whatever a finger or palm started
 
-    // A second finger turns the gesture into pinch-zoom (and drops a stroke that only just started).
-    const touchIds = [...ptrs].filter(([, q]) => q.type === 'touch').map(([id]) => id);
-    if (e.pointerType === 'touch' && touchIds.length >= 2) {
-      if (act && act.kind === 'draw') {
-        if (now() - act.t0 < 350 || act.s.pts.length < 24) cancelStroke(); else endAction();
-      } else if (act && act.kind === 'lasso') { act = null; dirty = true; }   // a pinch, not a selection
-      else if (act && act.kind !== 'pinch') endAction();
-      act = touchIds.length === 2 && !viewLocked() ? startPinch(touchIds) : { kind: 'none' };
-      return;
+    if (touch) {
+      if (act && !act.touch) return;            // the pen is writing: fingers and palms do nothing
+      const fingers = touchPtrs(), ids = fingers.map(([id]) => id);
+      if (fingers.some(([, q]) => q.palm) || (ids.length === 1 && penNear())) {
+        if (act) dropTouch();
+        act = { kind: 'none', touch: true };
+        return;
+      }
+      // A second finger turns the gesture into a two-finger move (and drops a stroke that only just started).
+      if (ids.length >= 2) {
+        if (act && act.kind === 'draw') {
+          if (now() - act.t0 < 350 || act.s.pts.length < 24) cancelStroke(); else endAction();
+        } else if (act && act.kind === 'lasso') { act = null; dirty = true; }   // a pinch, not a selection
+        else if (act && act.kind !== 'pinch' && act.kind !== 'none') endAction();
+        act = ids.length === 2 && !viewLocked() ? startPinch(ids) : { kind: 'none' };
+        act.touch = true;
+        return;
+      }
     }
     if (act) return;
 
     const p = { x: e.clientX, y: e.clientY };
-    const wantsPan = e.button === 1 || e.button === 2 || spaceDown || me.tool === 'hand' ||
-      (e.pointerType === 'touch' && penSeen);   // with a stylus, fingers move the board (palm rejection)
+    const wantsPan = e.button === 1 || e.button === 2 || spaceDown || me.tool === 'hand';
     if (role.host && !wantsPan) {
       const hit = hitBox(p);
       if (hit) { startBoxDrag(hit, p, e.pointerId); return; }
@@ -454,11 +477,38 @@
       updateCursor();
       dirty = true;
     }
+    if (act && touch) act.touch = true;
+  }
+
+  // Whatever a finger or palm was doing stops: a stroke that only just started disappears.
+  function dropTouch() {
+    const a = act;
+    if (!a) return;
+    if (a.kind === 'draw') { if (now() - a.t0 < 1000) cancelStroke(); else endAction(); }
+    else if (['lasso', 'pan', 'pinch', 'none'].includes(a.kind)) dirty = true;
+    else endAction();
+    act = null;
+  }
+  // Two- and three-finger taps: every finger lands within a quarter second, none moves, all lift quickly, no pen or palm.
+  function noteTap(palm) {
+    const n = touchPtrs().length, t = now();
+    if (n === 1 || !tap) tap = { t0: t, max: 0, bad: false };
+    tap.max = Math.max(tap.max, n);
+    if (palm || penNear() || t - tap.t0 > 250) tap.bad = true;
+  }
+  function endTap() {
+    const tp = tap;
+    tap = null;
+    if (!tp || tp.bad || now() - tp.t0 > TAP_MS || act) return;
+    if (tp.max === 2) { undo(); toast('Undo', 900); }
+    else if (tp.max === 3) { redo(); toast('Redo', 900); }
   }
 
   function onMove(e) {
     const q = ptrs.get(e.pointerId);
     if (q) { q.x = e.clientX; q.y = e.clientY; }
+    if (e.pointerType === 'pen') penT = now();
+    if (q && q.type === 'touch' && tap && Math.hypot(q.x - q.sx, q.y - q.sy) > TAP_MOVE) tap.bad = true;
     if (e.pointerType !== 'touch') {
       hover = { x: e.clientX, y: e.clientY };
       if (me.tool === 'eraser' || me.tool === 'laser') dirty = true;
@@ -489,13 +539,15 @@
 
   function onUp(e) {
     ptrs.delete(e.pointerId);
+    if (e.pointerType === 'pen') { penDown = false; penT = now(); }
     if (e.pointerType === 'touch') { hover = null; dirty = true; }
-    if (!act) return;
-    if (act.kind === 'pinch' || act.kind === 'none') {
-      act = ptrs.size ? { kind: 'none' } : null;   // wait until every finger is up
-      return;
+    if (act) {
+      if (act.kind === 'pinch' || act.kind === 'none') {
+        const left = touchPtrs().length;
+        act = left ? { kind: 'none', touch: true } : null;   // wait until every finger is up
+      } else if (e.pointerId === act.pid) endAction();
     }
-    if (e.pointerId === act.pid) endAction();
+    if (e.pointerType === 'touch' && !touchPtrs().length) endTap();
   }
 
   function onWheel(e) {
@@ -525,13 +577,20 @@
     const [a, b] = ids.map(id => ptrs.get(id));
     const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
     const [wx, wy] = toWorld(mx, my);
-    return { kind: 'pinch', ids, wx, wy, d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, z0: cam.z };
+    return { kind: 'pinch', touch: true, live: false, ids, mx, my, wx, wy, d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, z0: cam.z };
   }
   function movePinch() {
     const [a, b] = act.ids.map(id => ptrs.get(id));
     if (!a || !b) return;
-    const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-    const z = clamp(act.z0 * (Math.hypot(a.x - b.x, a.y - b.y) || 1) / act.d0, MIN_Z, MAX_Z);
+    const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2, d = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+    if (!act.live) {
+      const wary = penNear();
+      if (Math.hypot(mx - act.mx, my - act.my) < (wary ? 30 : 12) && Math.abs(d / act.d0 - 1) < (wary ? 0.15 : 0.08)) return;
+      act = Object.assign(startPinch(act.ids), { live: true });   // start from here, so the board doesn't jump
+      if (tap) tap.bad = true;
+      return;
+    }
+    const z = clamp(act.z0 * d / act.d0, MIN_Z, MAX_Z);
     setCam(act.wx - mx / z, act.wy - my / z, z);
   }
 
@@ -973,7 +1032,7 @@
     for (const [c, n] of COLORS) {
       const b = el('button', { type: 'button', class: 'swatch', 'aria-label': n, title: n, 'data-color': c });
       b.style.setProperty('--c', c);
-      b.addEventListener('click', () => { setStyle({ color: c }); closePops(); });
+      b.addEventListener('click', () => setStyle({ color: c }));
       sw.append(b);
     }
     const sz = $('#sizes');
@@ -1014,11 +1073,12 @@
     });
     pop.addEventListener('pointerdown', e => e.stopPropagation());
   }
-  function closePops() {
-    for (const p of $$('.pop')) p.hidden = true;
-    for (const b of $$('[aria-haspopup]')) b.setAttribute('aria-expanded', 'false');
+  function closePops(keepStyle) {
+    for (const p of $$('.pop')) if (!(keepStyle && p.id === 'style-pop')) p.hidden = true;
+    for (const b of $$('[aria-haspopup]')) if (!(keepStyle && b.id === 'style-btn')) b.setAttribute('aria-expanded', 'false');
   }
-  document.addEventListener('pointerdown', e => { if (!e.target.closest || !e.target.closest('.pop, [aria-haspopup]')) closePops(); });
+  // Tapping elsewhere closes menus, but the colours stay open until their button is pressed again.
+  document.addEventListener('pointerdown', e => { if (!e.target.closest || !e.target.closest('.pop, [aria-haspopup]')) closePops(true); });
 
   function setTool(t) {
     if (!canChooseTools()) return;
@@ -1506,10 +1566,31 @@
   //  - the contacts change partway through
   // Even then, the board only starts moving once the fingers have clearly moved (a small wobble does nothing).
   const RM_TOUCH = { penGap: 1500, pairGap: 400, pan: 0.05, pinch: 0.18 };
+  // A quick tap with two fingers undoes, with three fingers redoes. Strict, so a resting hand never triggers it:
+  // every finger lands within a quarter second, none slides, all lift within 0.4s, and the pen is away.
+  function rmTap(list, t) {
+    if (list.length) {
+      const tp = rm.tap || (rm.tap = { t0: t, max: 0, start: new Map(), bad: false });
+      if (list.length > tp.max) { if (t - tp.t0 > 250) tp.bad = true; tp.max = list.length; }
+      for (const p of list) {
+        const x = num(p[1]), y = num(p[2]) * RM_ASPECT, s = tp.start.get(p[0]);
+        if (!s) tp.start.set(p[0], [x, y]);
+        else if (Math.hypot(x - s[0], y - s[1]) > 0.015) tp.bad = true;
+      }
+      if (rm.act || rm.ui || t - rm.penT < RM_TOUCH.penGap || (rm.tg && rm.tg.live)) tp.bad = true;
+      return;
+    }
+    const tp = rm.tap;
+    rm.tap = null;
+    if (!tp || tp.bad || t - tp.t0 > 400) return;
+    if (tp.max === 2) { undo(); toast('Undo', 900); }
+    else if (tp.max === 3) { redo(); toast('Redo', 900); }
+  }
   function rmTouch(m) {
     if (!rm.view || !rm.scr) return;
     const list = Array.isArray(m.pts) ? m.pts : [];
     const t = Date.now();
+    rmTap(list, t);
     if (!list.length) { rm.tg = null; rm.tlock = false; rm.t0 = 0; return; }
     if (!rm.t0) rm.t0 = t;
     const lock = () => { rm.tg = null; rm.tlock = true; };
