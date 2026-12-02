@@ -114,7 +114,7 @@
     </div>
 
     <div id="more-pop" class="pop menu" hidden>
-      <button id="grid-btn" type="button" role="menuitemcheckbox" aria-checked="true">Graph paper</button>
+      <button id="paper-btn" type="button" class="host-only" aria-haspopup="true" aria-expanded="false" aria-controls="paper-pop">Paper <span id="paper-name" class="menu-note"></span></button>
       <button id="insert-btn" type="button" class="host-only">Insert a picture or PDF…</button>
       <button id="rm-btn" type="button" class="host-only" role="menuitemcheckbox" aria-checked="false">reMarkable pen <span id="rm-status" class="menu-note"></span></button>
       <button id="rm-rotate" type="button" class="host-only sub" hidden>Rotate the reMarkable page</button>
@@ -122,6 +122,12 @@
       <button id="save-btn" type="button">Save this page as a picture</button>
       <button id="clear-mine-btn" type="button">Clear my writing</button>
       <button id="clear-btn" type="button" class="host-only danger">Clear the whole page</button>
+    </div>
+
+    <div id="paper-pop" class="pop paper-pop host-only" hidden>
+      <div class="pop-title">Paper for this page</div>
+      <div id="papers" class="papers"></div>
+      <label class="toggle"><input type="checkbox" id="paper-all"> Use it on every page</label>
     </div>
 
     <aside id="panel" class="panel host-only" aria-label="Students" hidden>

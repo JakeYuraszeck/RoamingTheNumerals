@@ -21,7 +21,22 @@
   const SIZE_NAMES = ['Thin', 'Medium', 'Thick'];
   const BOX_COLORS = ['#c2185b', '#2a9d55', '#f08c00', '#7b3fb5', '#0089b8', '#d62839'];
   const TOOL_NAMES = { pen: 'pen', hl: 'highlighter', eraser: 'eraser', laser: 'laser pointer', select: 'select tool', hand: 'move tool' };
-  const STUDENT_TOOLS = ['pen', 'hl', 'eraser', 'laser', 'select'];
+  const STUDENT_TOOLS = ['pen', 'hl', 'eraser', 'laser', 'select', 'hand'];
+  // Paper for each page. Spacing is in board units (a page is PAGE_W by PAGE_H).
+  const PAPER = {
+    blank: { name: 'Blank' },
+    'grid-s': { name: 'Small grid', grid: 20, major: 5 },
+    grid: { name: 'Grid', grid: 40 },
+    'grid-l': { name: 'Large grid', grid: 80 },
+    'dots-s': { name: 'Small dots', dots: 20 },
+    dots: { name: 'Dots', dots: 40 },
+    'dots-l': { name: 'Large dots', dots: 80 },
+    'lines-n': { name: 'Narrow lines', lines: 40 },
+    lines: { name: 'Wide lines', lines: 60 },
+    'lines-m': { name: 'Lines and margin', lines: 50, margin: 240 },
+    hand: { name: 'Handwriting', hand: 44 },
+  };
+  const DEFAULT_PAPER = 'grid';
   const MIN_Z = 0.25, MAX_Z = 4;                 // zoom limits: 25% to 400%
   const LASER_MS = 1100;
   const ERASER_PX = 12;
@@ -68,12 +83,14 @@
   const me = { tool: 'pen', color: COLORS[0][0], size: 1 };
   const locks = { tools: false, view: false, paused: false };   // set by the teacher, students only
   const undoStack = [], redoStack = [];
-  const page = { cur: 0, count: 1 };   // the teacher turns the pages; everyone sees the same one
+  const page = { cur: 0, count: 1, paper: [] };   // the teacher turns the pages and picks their paper; everyone sees the same
   const MAX_PAGES = 99;
   const onPage = s => s.pg === page.cur;
+  const paperOf = pg => (PAPER[page.paper[pg]] ? page.paper[pg] : DEFAULT_PAPER);
+  const onSheet = (x, y) => x >= 0 && y >= 0 && x <= PAGE_W && y <= PAGE_H;
+  const cleanPaper = a => (Array.isArray(a) ? a.slice(0, MAX_PAGES).map(k => (PAPER[k] ? k : DEFAULT_PAPER)) : []);
   const ptrs = new Map();
   let W = 0, H = 0, dpr = 1, dirty = true;
-  let grid = store.get('rtn-class-grid', true);
   let net = null;
   let act = null;                  // what the current pointer gesture is doing
   let hover = null;
@@ -168,13 +185,16 @@
     const px = -cam.x * cam.z, py = -cam.y * cam.z, pw = PAGE_W * cam.z, ph = PAGE_H * cam.z;
     ctx.fillStyle = '#fff';
     ctx.fillRect(px, py, pw, ph);
-    if (grid) { ctx.save(); ctx.beginPath(); ctx.rect(px, py, pw, ph); ctx.clip(); drawGrid(ctx, cam, W, H); ctx.restore(); }
     ctx.strokeStyle = '#cfd3e3'; ctx.lineWidth = 1;
     ctx.strokeRect(Math.round(px) - 0.5, Math.round(py) - 0.5, Math.round(pw) + 1, Math.round(ph) + 1);
     ctx.setTransform(dpr * cam.z, 0, 0, dpr * cam.z, -cam.x * cam.z * dpr, -cam.y * cam.z * dpr);
     const vr = [cam.x, cam.y, cam.x + W / cam.z, cam.y + H / cam.z];
+    ctx.save();
+    clipSheet(ctx);
+    drawPaper(ctx, paperOf(page.cur), vr, cam.z);
     drawImages(ctx, vr);
     drawStrokes(ctx, vr);
+    ctx.restore();
     drawSelection(ctx);
     drawLasers(ctx, t);
     drawEraserRings(ctx);
@@ -239,6 +259,8 @@
     c.fillStyle = '#fff';
     c.fillRect(0, 0, mmInk.width, mmInk.height);
     c.setTransform(k, 0, 0, k, 0, 0);
+    c.save();
+    clipSheet(c);
     drawImages(c, null);
     c.lineCap = c.lineJoin = 'round';
     for (const s of strokes.values()) {
@@ -255,18 +277,73 @@
       c.stroke();
     }
     c.globalAlpha = 1;
+    c.restore();
   }
 
-  function drawGrid(c, view, w, h) {
-    let g = 40;
-    while (g * view.z < 14) g *= 5;
-    const step = g * view.z;
-    c.strokeStyle = '#e6e8f2';
-    c.lineWidth = 1;
-    c.beginPath();
-    for (let x = (Math.ceil(view.x / g) * g - view.x) * view.z; x < w; x += step) { const X = Math.round(x) + 0.5; c.moveTo(X, 0); c.lineTo(X, h); }
-    for (let y = (Math.ceil(view.y / g) * g - view.y) * view.z; y < h; y += step) { const Y = Math.round(y) + 0.5; c.moveTo(0, Y); c.lineTo(w, Y); }
-    c.stroke();
+  // Ink and pictures stop at the edge of the page.
+  function clipSheet(c) { c.beginPath(); c.rect(0, 0, PAGE_W, PAGE_H); c.clip(); }
+
+  // The lines and dots of a paper over the board rectangle r = [x0, y0, x1, y1], at k pixels per board unit.
+  // Returns groups of { color, w, dash, segs: [x1, y1, x2, y2, ...], dots: [x, y, ...], rad }, in board units,
+  // so the screen, the picture export and the PDF all draw the same paper.
+  function paperGroups(kind, r, k) {
+    const P = PAPER[kind] || {}, out = [];
+    const x0 = Math.max(0, r[0]), y0 = Math.max(0, r[1]), x1 = Math.min(PAGE_W, r[2]), y1 = Math.min(PAGE_H, r[3]);
+    if (x1 <= x0 || y1 <= y0) return out;
+    const hair = 1 / k;
+    const group = (color, w, dash) => { const g = { color, w, dash: dash || null, segs: [], dots: [], rad: 0 }; out.push(g); return g; };
+    const each = (step, a, b, fn) => { for (let v = Math.ceil(a / step) * step; v <= b; v += step) fn(v); };
+    if (P.grid) {
+      const g = P.grid, m = P.major;
+      if (g * k >= 4) {
+        const minor = group('#e2e5f0', hair), major = m ? group('#c9cfe3', hair) : minor;
+        const pick = v => (Math.round(v / g) % m === 0 ? major : minor);
+        each(g, x0, x1, x => pick(x).segs.push(x, y0, x, y1));
+        each(g, y0, y1, y => pick(y).segs.push(x0, y, x1, y));
+      } else if (m && g * m * k >= 4) {
+        const major = group('#d5dae9', hair);
+        each(g * m, x0, x1, x => major.segs.push(x, y0, x, y1));
+        each(g * m, y0, y1, y => major.segs.push(x0, y, x1, y));
+      }
+    }
+    if (P.dots && P.dots * k >= 6) {
+      const g = P.dots, d = group('#aeb5cc', 0);
+      d.rad = Math.max(0.9 / k, g * 0.04);
+      each(g, x0, x1, x => each(g, y0, y1, y => d.dots.push(x, y)));
+    }
+    if (P.lines) {
+      const g = P.lines, top = 2 * g;
+      if (g * k >= 3) { const L = group('#c6d1ea', hair * 1.2); each(g, Math.max(top, y0), y1, y => L.segs.push(x0, y, x1, y)); }
+      if (P.margin && P.margin >= x0 && P.margin <= x1) group('#eea3aa', hair * 1.5).segs.push(P.margin, Math.max(y0, 0), P.margin, y1);
+    }
+    if (P.hand && P.hand * k >= 3) {
+      // Handwriting practice: a solid top line, a dashed middle line and a solid base line, then room for tails.
+      const u = P.hand, set = 3 * u;
+      const solid = group('#a6b4d6', hair * 1.3), dashed = group('#c4cde6', hair, [u * 0.22, u * 0.18]);
+      for (let s = Math.max(0, Math.floor((y0 - set) / set)) * set + u; s - u <= y1; s += set) {
+        solid.segs.push(x0, s, x1, s, x0, s + 2 * u, x1, s + 2 * u);
+        dashed.segs.push(x0, s + u, x1, s + u);
+      }
+    }
+    return out;
+  }
+  function drawPaper(c, kind, r, k) {
+    for (const g of paperGroups(kind, r, k)) {
+      c.strokeStyle = c.fillStyle = g.color;
+      if (g.segs.length) {
+        c.lineWidth = g.w;
+        c.setLineDash(g.dash || []);
+        c.beginPath();
+        for (let i = 0; i < g.segs.length; i += 4) { c.moveTo(g.segs[i], g.segs[i + 1]); c.lineTo(g.segs[i + 2], g.segs[i + 3]); }
+        c.stroke();
+      }
+      if (g.dots.length) {
+        c.beginPath();
+        for (let i = 0; i < g.dots.length; i += 2) { c.moveTo(g.dots[i] + g.rad, g.dots[i + 1]); c.arc(g.dots[i], g.dots[i + 1], g.rad, 0, Math.PI * 2); }
+        c.fill();
+      }
+    }
+    c.setLineDash([]);
   }
 
   function drawStrokes(c, v) {
@@ -597,6 +674,7 @@
   function beginStroke(p, pid) {
     const tool = me.tool === 'hl' ? 'hl' : 'pen';
     const [x, y] = toWorld(p.x, p.y);
+    if (!onSheet(x, y)) { act = { kind: 'none', pid }; return; }     // past the edge of the page: nothing to write on
     const s = mkStroke({ id: role.sid + ':' + randCode(8), by: role.sid, pg: page.cur, tool, color: me.color, w: SIZES[tool][me.size], pts: [r2(x), r2(y)] });
     strokes.set(s.id, s);
     act = { kind: 'draw', pid, s, t0: now(), lx: p.x, ly: p.y, out: [] };
@@ -1054,7 +1132,6 @@
     $('#fs-btn').hidden = isStandalone();
     for (const ev of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(ev, updateFsBtn);
     $('#sel-del').addEventListener('click', deleteSel);
-    $('#grid-btn').addEventListener('click', () => { grid = !grid; store.set('rtn-class-grid', grid); dirty = true; updateToolbar(); });
     $('#save-btn').addEventListener('click', () => { closePops(); exportPNG(); });
     $('#clear-btn').addEventListener('click', () => { closePops(); clearBoard(); });
     $('#zoom-in').addEventListener('click', () => { if (!viewLocked()) zoomAt(W / 2, H / 2, cam.z * 1.25); });
@@ -1182,7 +1259,6 @@
     }
     for (const b of $$('#swatches .swatch')) b.setAttribute('aria-pressed', String(b.dataset.color === me.color));
     for (const b of $$('#sizes .size')) b.setAttribute('aria-pressed', String(+b.dataset.size === me.size));
-    $('#grid-btn').setAttribute('aria-checked', String(grid));
     const lockedTools = !canChooseTools();
     $('#tool-buttons').hidden = lockedTools;
     $('#style-btn').hidden = lockedTools;
@@ -1200,22 +1276,24 @@
   function exportPNG() {
     const list = [...strokes.values()].filter(onPage), pics = [...images.values()].filter(im => im.pg === page.cur);
     if (!list.length && !pics.length) { toast('This page is empty, so there is nothing to save yet.'); return; }
-    const bb = contentBox(list, pics);
-    const pad = 40, bx = bb[0] - pad, by = bb[1] - pad, bw = bb[2] - bb[0] + 2 * pad, bh = bb[3] - bb[1] + 2 * pad;
+    const bb = contentBox(list, pics, 40);
+    const bx = bb[0], by = bb[1], bw = bb[2] - bb[0], bh = bb[3] - bb[1];
     const k = Math.min(2, 4000 / Math.max(bw, bh));
     const c = document.createElement('canvas');
     c.width = Math.ceil(bw * k); c.height = Math.ceil(bh * k);
     const x = c.getContext('2d');
     x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
-    if (grid) drawGrid(x, { x: bx, y: by, z: k }, c.width, c.height);
     x.setTransform(k, 0, 0, k, -bx * k, -by * k);
+    clipSheet(x);
+    drawPaper(x, paperOf(page.cur), [bx, by, bx + bw, by + bh], k);
     drawImages(x, null);
     drawStrokes(x, null);
     c.toBlob(blob => {
       download(blob, `classroom-${room}-page${page.cur + 1}-${new Date().toISOString().slice(0, 10)}.png`);
     }, 'image/png');
   }
-  function contentBox(list, pics) {
+  // What is on the page, plus a margin, never reaching past the edge of the page.
+  function contentBox(list, pics, pad) {
     const bb = [Infinity, Infinity, -Infinity, -Infinity];
     for (const s of list) {
       bb[0] = Math.min(bb[0], s.bb[0] - s.w); bb[1] = Math.min(bb[1], s.bb[1] - s.w);
@@ -1225,7 +1303,10 @@
       bb[0] = Math.min(bb[0], im.x); bb[1] = Math.min(bb[1], im.y);
       bb[2] = Math.max(bb[2], im.x + im.w); bb[3] = Math.max(bb[3], im.y + im.h);
     }
-    return bb;
+    const out = [Math.max(0, bb[0] - pad), Math.max(0, bb[1] - pad), Math.min(PAGE_W, bb[2] + pad), Math.min(PAGE_H, bb[3] + pad)];
+    if (out[2] - out[0] < 10) { out[0] = Math.max(0, out[0] - 10); out[2] = out[0] + 20; }
+    if (out[3] - out[1] < 10) { out[1] = Math.max(0, out[1] - 10); out[3] = out[1] + 20; }
+    return out;
   }
   function download(blob, name) {
     const a = el('a', { download: name });
@@ -1239,7 +1320,7 @@
     const pages = [];
     for (let pg = 0; pg < page.count; pg++) {
       const list = [...strokes.values()].filter(s => s.pg === pg), pics = [...images.values()].filter(im => im.pg === pg);
-      if (list.length || pics.length) pages.push({ list, pics });
+      if (list.length || pics.length) pages.push({ list, pics, pg });
     }
     if (!pages.length) { toast('There is nothing to save yet.'); return; }
     toast('Making the PDF…', 20000);
@@ -1258,20 +1339,26 @@
       return objs.length;
     };
     const kids = [];
-    for (const { list, pics } of pages) {
-      const bb = contentBox(list, pics);
-      const pad = 30, bx = bb[0] - pad, by = bb[1] - pad, bw = bb[2] - bb[0] + 2 * pad, bh = bb[3] - bb[1] + 2 * pad;
+    for (const { list, pics, pg } of pages) {
+      const bb = contentBox(list, pics, 30);
+      const bx = bb[0], by = bb[1], bw = bb[2] - bb[0], bh = bb[3] - bb[1];
       const k = Math.min(0.75, 14000 / Math.max(bw, bh));      // 0.75 pt per board unit; PDF pages top out near 14400 pt
       const PW = bw * k, PH = bh * k;
-      const ops = [`${f(k)} 0 0 ${f(-k)} ${f(-bx * k)} ${f(PH + by * k)} cm`, '1 J 1 j'];
-      if (grid) {
-        let g = 40;
-        while (g * k < 14) g *= 5;
-        ops.push('0.902 0.91 0.949 RG', `${f(1 / k)} w`);
-        for (let x = Math.ceil(bx / g) * g; x < bx + bw; x += g) ops.push(`${f(x)} ${f(by)} m ${f(x)} ${f(by + bh)} l`);
-        for (let y = Math.ceil(by / g) * g; y < by + bh; y += g) ops.push(`${f(bx)} ${f(y)} m ${f(bx + bw)} ${f(y)} l`);
-        ops.push('S');
+      const ops = [`${f(k)} 0 0 ${f(-k)} ${f(-bx * k)} ${f(PH + by * k)} cm`, '1 J 1 j', `0 0 ${PAGE_W} ${PAGE_H} re W n`];
+      for (const g of paperGroups(paperOf(pg), [bx, by, bx + bw, by + bh], k * 1.4)) {
+        ops.push(`${rgb(g.color)} RG`);
+        if (g.segs.length) {
+          ops.push(`${f(g.w)} w`, g.dash ? `[${g.dash.map(f).join(' ')}] 0 d` : '[] 0 d');
+          for (let i = 0; i < g.segs.length; i += 4) ops.push(`${f(g.segs[i])} ${f(g.segs[i + 1])} m ${f(g.segs[i + 2])} ${f(g.segs[i + 3])} l`);
+          ops.push('S');
+        }
+        if (g.dots.length) {
+          ops.push(`${f(g.rad * 2)} w`, '[] 0 d');     // a dot: a round cap on a zero-length line
+          for (let i = 0; i < g.dots.length; i += 2) ops.push(`${f(g.dots[i])} ${f(g.dots[i + 1])} m ${f(g.dots[i])} ${f(g.dots[i + 1])} l`);
+          ops.push('S');
+        }
       }
+      ops.push('[] 0 d');
       const xo = [];
       for (const im of pics) {
         const jpg = await pictureJpeg(im);
@@ -1367,15 +1454,60 @@
       $('#page-next').disabled = page.cur >= page.count - 1;
     }
   }
-  function changePage(cur, count) {
+  function changePage(cur, count, paper) {
     // Finish anything half-done on the old page first.
     if (act && ['draw', 'erase', 'laser', 'lasso', 'move', 'img'].includes(act.kind)) { endAction(); act = { kind: 'none' }; }
     if (role.host && rm.act) rmEndStroke();
     clearSel();
     page.count = clamp(Math.round(count) || 1, 1, MAX_PAGES);
     page.cur = clamp(Math.round(cur) || 0, 0, page.count - 1);
+    if (paper) page.paper = cleanPaper(paper);
     lasers.clear();
+    updatePaperMenu();
     updatePager();
+    dirty = true;
+  }
+
+  // ---------- paper (the teacher picks it for each page) ----------
+  function buildPaperMenu() {
+    const box = $('#papers');
+    for (const [key, P] of Object.entries(PAPER)) {
+      const b = el('button', { type: 'button', class: 'paper', 'data-paper': key, title: P.name });
+      const c = el('canvas', { width: 128, height: 96, 'aria-hidden': 'true' });
+      const x = c.getContext('2d');
+      x.fillStyle = '#fff'; x.fillRect(0, 0, 128, 96);
+      const k = 128 / 640;                                   // a 640 by 480 corner of the page
+      x.setTransform(k, 0, 0, k, 0, 0);
+      drawPaper(x, key, [0, 0, 640, 480], k * 2);
+      b.append(c, el('span', {}, P.name));
+      b.addEventListener('click', () => setPaper(key, $('#paper-all').checked));
+      box.append(b);
+    }
+    $('#paper-btn').addEventListener('click', e => {
+      e.stopPropagation();
+      closePops();
+      const pop = $('#paper-pop');
+      pop.hidden = false;
+      positionPop(pop);
+    });
+    $('#paper-pop').addEventListener('pointerdown', e => e.stopPropagation());
+    updatePaperMenu();
+  }
+  function setPaper(key, everyPage) {
+    if (!role.host || !PAPER[key]) return;
+    const list = [];
+    for (let i = 0; i < page.count; i++) list[i] = everyPage || i === page.cur ? key : paperOf(i);
+    page.paper = list;
+    hostBroadcast({ t: 'page', cur: page.cur, count: page.count, paper: page.paper });
+    updatePaperMenu();
+    save();
+    dirty = true;
+  }
+  function updatePaperMenu() {
+    if (!role.host || !$('#papers')) return;
+    const cur = paperOf(page.cur);
+    for (const b of $$('#papers .paper')) b.setAttribute('aria-pressed', String(b.dataset.paper === cur));
+    $('#paper-name').textContent = PAPER[cur].name;
     dirty = true;
   }
 
@@ -1639,6 +1771,7 @@
     } else if (t === 'select') {
       rm.act = imgGrab(x, y, 10 * rmScale()) || selectStart(x, y, 4 * rmScale());
     } else {
+      if (!onSheet(x, y)) { rm.act = { kind: 'none' }; return; }   // past the edge of the page
       const tool = t === 'hl' ? 'hl' : 'pen';
       const base = SIZES[tool][me.size];   // same thickness as the mouse pen, however big the reMarkable box is
       const pressure = tool === 'pen';
@@ -1657,6 +1790,7 @@
 
   function rmMove(x, y, p) {
     const a = rm.act;
+    if (a.kind === 'none') return;
     if (a.kind === 'erase') eraseWorld(x, y, ERASER_PX * rmScale(), a);
     else if (a.kind === 'laser') laserWorld(x, y, a);
     else if (a.kind === 'img') { imgDrag(a, x, y); return; }
@@ -1855,9 +1989,11 @@
       if (saved.page) {
         page.count = clamp(Math.round(num(saved.page.count, 1)), 1, MAX_PAGES);
         page.cur = clamp(Math.round(num(saved.page.cur)), 0, page.count - 1);
+        page.paper = cleanPaper(saved.page.paper);
       }
     }
     startApp();
+    buildPaperMenu();
     buildPanel();
     refreshPanel();
     updateRmMenu();
@@ -2050,7 +2186,7 @@
         if (!st.settings.lockTools && m.tool) {
           const t = m.tool;
           st.settings.tool = {
-            type: STUDENT_TOOLS.includes(t.type) ? t.type : (t.type === 'hand' ? st.settings.tool.type : 'pen'),
+            type: STUDENT_TOOLS.includes(t.type) ? t.type : 'pen',
             color: COLOR_SET.has(t.color) ? t.color : COLORS[0][0],
             size: clamp(Math.round(num(t.size, 1)), 0, 2),
           };
@@ -2061,7 +2197,7 @@
   }
 
   function welcome(st) {
-    hostSendTo(st, { t: 'welcome', settings: st.settings, color: st.color, page: { cur: page.cur, count: page.count } });
+    hostSendTo(st, { t: 'welcome', settings: st.settings, color: st.color, page: { cur: page.cur, count: page.count, paper: page.paper } });
     sendStrokes(m => hostSendTo(st, m), [...strokes.values()]);
     for (const im of images.values()) hostSendTo(st, { t: 'img', img: im });
     if (st.view) sendView(st); else placeAtMyView(st);
@@ -2379,11 +2515,12 @@
     n = clamp(n, 0, count - 1);
     if (n === page.cur && count === page.count) return;
     changePage(n, count);
-    hostBroadcast({ t: 'page', cur: page.cur, count: page.count });
+    hostBroadcast({ t: 'page', cur: page.cur, count: page.count, paper: page.paper });
     save();
   }
   function addPage() {
     if (page.count >= MAX_PAGES) { toast('That is the most pages one classroom can hold.'); return; }
+    page.paper[page.count] = paperOf(page.cur);
     setPage(page.count, page.count + 1);
     toast(`Added page ${page.count}.`);
   }
@@ -2397,7 +2534,7 @@
       strokes: [...strokes.values()].map(plain),
       students: [...students.values()].filter(s => s.admitted).map(s => ({ sid: s.sid, name: s.name, color: s.color, settings: s.settings, view: s.view })),
       rm: { enabled: rm.enabled, rot: rm.rot },
-      page: { cur: page.cur, count: page.count },
+      page: { cur: page.cur, count: page.count, paper: page.paper },
     });
     if (!ok && strokes.size) toast('The board is too big to keep in this browser. Save it as a picture from the ⋯ menu.', 6000);
   }
@@ -2429,7 +2566,7 @@
 
     const tools = $('#ctl-tools');
     for (const t of STUDENT_TOOLS) {
-      const b = el('button', { type: 'button', 'data-tool': t }, { pen: 'Pen', hl: 'Highlight', eraser: 'Eraser', laser: 'Laser', select: 'Select' }[t]);
+      const b = el('button', { type: 'button', 'data-tool': t }, { pen: 'Pen', hl: 'Highlight', eraser: 'Eraser', laser: 'Laser', select: 'Select', hand: 'Move' }[t]);
       b.addEventListener('click', () => setFor({ tool: { type: t } }));
       tools.append(b);
     }
@@ -2657,7 +2794,7 @@
         return;
       case 'welcome':
         strokes.clear(); lasers.clear(); images.clear(); imgEls.clear(); undoStack.length = 0; redoStack.length = 0;
-        if (m.page) changePage(num(m.page.cur), num(m.page.count, 1));
+        if (m.page) changePage(num(m.page.cur), num(m.page.count, 1), m.page.paper);
         student.color = m.color || '';
         applySettings(m.settings);
         student.connected = true;
@@ -2689,7 +2826,7 @@
       case 'imgdel': for (const id of m.ids || []) { images.delete(id); imgEls.delete(id); } break;
       case 'page': {
         const was = page.cur;
-        changePage(num(m.cur), num(m.count, 1));
+        changePage(num(m.cur), num(m.count, 1), m.paper);
         if (page.cur !== was) toast(`${TEACHER} turned to page ${page.cur + 1}.`, 2000);
         break;
       }

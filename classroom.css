@@ -183,3 +183,12 @@ body.dropping #board{outline:4px dashed var(--accent);outline-offset:-10px}
 @media(prefers-reduced-motion:reduce){.spinner{animation-duration:3s}}
 .toast{position:fixed;left:50%;bottom:calc(max(12px,env(safe-area-inset-bottom)) + 72px);transform:translateX(-50%);z-index:40;max-width:calc(100vw - 32px);padding:10px 16px;border-radius:10px;background:var(--ink);color:#fff;font-size:15px;box-shadow:0 8px 24px rgba(0,0,0,.2)}
 #ctl-tools{display:grid;grid-template-columns:repeat(3,1fr)}
+/* paper picker */
+.pop-title{margin:0 0 8px;font-weight:700;font-size:14px;color:var(--accent)}
+.papers{display:grid;grid-template-columns:repeat(4,76px);gap:6px}
+@media(max-width:420px){.papers{grid-template-columns:repeat(3,76px)}}
+.paper{display:flex;flex-direction:column;align-items:center;gap:4px;padding:5px 2px;border:1px solid transparent;border-radius:10px;background:none;font:inherit;font-size:11px;line-height:1.2;text-align:center;color:var(--ink);cursor:pointer}
+.paper canvas{width:64px;height:48px;border:1px solid var(--line);border-radius:4px;background:#fff}
+.paper:hover{background:var(--soft)}
+.paper[aria-pressed=true]{border-color:var(--accent);background:var(--soft);box-shadow:inset 0 0 0 1px var(--accent)}
+.paper-pop .toggle{margin-top:10px;font-size:14px}
