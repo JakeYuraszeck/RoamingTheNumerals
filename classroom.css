@@ -73,18 +73,23 @@ body.in-app{overflow:hidden;overscroll-behavior:none;-webkit-user-select:none;us
 @media(min-width:701px){body.panel-open .minimap{right:calc(max(12px,env(safe-area-inset-right)) + 332px)}}
 body.dropping #board{outline:4px dashed var(--accent);outline-offset:-10px}
 /* phones held sideways: tools down the side */
-body[data-tools] .toolbar{top:50%;bottom:auto;left:max(8px,env(safe-area-inset-left));transform:translateY(-50%);display:grid;grid-template-columns:repeat(2,40px);gap:2px;max-width:none;max-height:calc(100vh - 16px);max-height:calc(100dvh - 16px);overflow-x:hidden;overflow-y:auto}
-body[data-tools=right] .toolbar{left:auto;right:max(8px,env(safe-area-inset-right))}
-body[data-tools] .tb-tools{display:contents}
-body[data-tools] .toolbar button{width:40px;height:40px}
-body[data-tools] .tb-sep{grid-column:1/-1;width:auto;height:1px;margin:2px 4px}
-body[data-tools] .locked-note{grid-column:1/-1;flex-direction:column;gap:4px;padding:6px 2px;white-space:normal;text-align:center;font-size:11px;max-width:82px}
-body[data-tools] .pop{top:50%;bottom:auto;transform:translateY(-50%);max-height:calc(100dvh - 16px);overflow:auto}
-body[data-tools=left] .pop{left:calc(max(8px,env(safe-area-inset-left)) + 104px)}
-body[data-tools=right] .pop{left:auto;right:calc(max(8px,env(safe-area-inset-right)) + 104px)}
-body[data-tools] .toast{bottom:max(12px,env(safe-area-inset-bottom))}
-body[data-tools] .minimap{bottom:max(10px,env(safe-area-inset-bottom))}
-body[data-tools=right] .minimap{right:calc(max(8px,env(safe-area-inset-right)) + 104px)}
+/* the toolbar: movable by its grip, a column when dropped against a side */
+.tb-grip{color:var(--muted)!important;cursor:grab!important;width:22px!important;touch-action:none}
+.tb-grip:active{cursor:grabbing!important}
+.tb-grip svg{width:16px!important;height:16px!important;fill:currentColor!important;stroke:none!important}
+.toolbar.vertical{display:grid;grid-template-columns:repeat(2,40px);gap:2px;max-width:none;max-height:calc(100vh - 16px);max-height:calc(100dvh - 16px);overflow-x:hidden;overflow-y:auto}
+.toolbar.vertical .tb-tools{display:contents}
+.toolbar.vertical button{width:40px;height:40px}
+.toolbar.vertical .tb-grip{grid-column:1/-1;width:auto!important;height:20px}
+.toolbar.vertical .tb-grip svg{transform:rotate(90deg)}
+.toolbar.vertical .tb-sep{grid-column:1/-1;width:auto;height:1px;margin:2px 4px}
+.toolbar.vertical .locked-note{grid-column:1/-1;flex-direction:column;gap:4px;padding:6px 2px;white-space:normal;text-align:center;font-size:11px;max-width:82px}
+.pop{max-height:calc(100vh - 16px);max-height:calc(100dvh - 16px);overflow:auto}
+/* the reMarkable pen's cursor, above everything */
+.rm-cursor{position:fixed;left:0;top:0;z-index:60;width:16px;height:16px;margin:-8px 0 0 -8px;border:2px solid #313b88;border-radius:50%;background:rgba(49,59,136,.15);pointer-events:none}
+.rm-cursor::after{content:"";position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;border-radius:50%;background:#313b88}
+.rm-cursor.down{background:rgba(49,59,136,.35)}
+.rm-hover{background:var(--soft)!important;box-shadow:inset 0 0 0 2px var(--accent)}
 @media(max-width:520px){.status #status-text{display:none}.status{padding:9px}.pager span{padding:5px 4px}.pager button{min-width:26px;padding:5px 4px}}
 @media(max-width:520px){.tb-brand span{display:none}.tb-brand{padding:4px 6px}.zoom button{min-width:30px;padding:5px 6px}#zoom-reset{min-width:46px}}
 
@@ -101,8 +106,8 @@ body[data-tools=right] .minimap{right:calc(max(8px,env(safe-area-inset-right)) +
 .style-dot{display:block;flex:none;width:var(--s,12px);height:var(--s,12px);border-radius:50%;background:var(--c,#1d1b2e);box-shadow:0 0 0 2px #fff,0 0 0 3px var(--line)}
 .locked-note{display:flex;align-items:center;gap:10px;padding:0 10px 0 14px;font-size:14px;font-weight:600;white-space:nowrap}
 @media(min-width:701px){body.panel-open .toolbar,body.panel-open .pop{left:calc((100vw - 332px) / 2)}body.panel-open .toolbar{max-width:calc(100vw - 348px)}}
-@media(max-width:430px){.toolbar button{width:38px}.tb-sep{margin:0 1px}}
-@media(max-width:360px){.toolbar button{width:34px}}
+@media(max-width:700px){.toolbar{padding:4px;gap:1px;border-radius:14px}.toolbar button{width:36px;height:36px;border-radius:10px}.toolbar svg{width:21px;height:21px}.tb-grip{width:18px!important}.tb-sep{margin:0 1px}.toolbar.vertical{grid-template-columns:repeat(2,36px)}.toolbar.vertical button{width:36px;height:36px}}
+@media(max-width:360px){.toolbar button{width:32px}.toolbar.vertical button{width:36px}}
 /* On phones two fingers move the board, so the move tool only takes up room. */
 @media(pointer:coarse) and (max-width:560px),(pointer:coarse) and (max-height:560px){.toolbar [data-tool=hand]{display:none}}
 .sel-del{position:fixed;z-index:9;transform:translate(-100%,-100%);margin-top:-8px;padding:5px 12px;border:1px solid var(--line);border-radius:999px;background:#fff;color:var(--danger);font-size:14px;font-weight:700;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.12)}
@@ -132,7 +137,7 @@ body[data-tools=right] .minimap{right:calc(max(8px,env(safe-area-inset-right)) +
 .panel h2{margin:0;font-size:24px}
 .x{width:34px;height:34px;border:0;border-radius:50%;background:none;font-size:24px;line-height:1;cursor:pointer}
 .x:hover{background:var(--soft)}
-.invite-box{margin:0 0 14px;padding:10px 12px;border-radius:10px;background:var(--soft)}
+.invite-box{margin:0 0 14px;padding:10px 12px;border-radius:10px;background:var(--soft);border:1px solid #d9dcf0}
 .invite-box p{margin:0 0 8px}
 .invite-row{display:flex;gap:6px}
 .invite-row input{flex:1;min-width:0;padding:6px 8px;border:1px solid var(--line);border-radius:8px;font:13px ui-monospace,Consolas,monospace;background:#fff}
@@ -151,8 +156,12 @@ body[data-tools=right] .minimap{right:calc(max(8px,env(safe-area-inset-right)) +
 .wide{display:block;width:100%;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;font-weight:600;cursor:pointer}
 .wide:hover,.ctl-actions button:hover,.seg button:hover{border-color:var(--accent)}
 .muted{color:var(--muted);margin:0 0 10px}
-.ctl{margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
-.ctl h3{margin:0 0 6px;font-size:18px}
+.ctl{margin-top:16px;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#f3f4fa}
+.ctl-head{margin:0;padding:10px 14px;background:var(--st,var(--accent));color:#fff;font-size:17px;text-shadow:0 1px 2px rgba(0,0,0,.2)}
+.ctl-card{margin:10px;padding:10px 12px 12px;background:#fff;border:1px solid var(--line);border-left:4px solid var(--st,var(--accent));border-radius:10px}
+.ctl-card .ctl-label:first-child{margin-top:0}
+.ctl-card .ctl-actions{margin-top:0}
+.ctl .small-print{margin:0 12px 12px;font-size:13px}
 .ctl-label{margin:12px 0 6px;font-size:13px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--accent)}
 .seg{display:flex;gap:4px}
 .seg button{flex:1;padding:7px 4px;border:1px solid var(--line);border-radius:8px;background:#fff;font-size:13px;font-weight:600;cursor:pointer}
@@ -173,3 +182,4 @@ body[data-tools=right] .minimap{right:calc(max(8px,env(safe-area-inset-right)) +
 @keyframes spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.spinner{animation-duration:3s}}
 .toast{position:fixed;left:50%;bottom:calc(max(12px,env(safe-area-inset-bottom)) + 72px);transform:translateX(-50%);z-index:40;max-width:calc(100vw - 32px);padding:10px 16px;border-radius:10px;background:var(--ink);color:#fff;font-size:15px;box-shadow:0 8px 24px rgba(0,0,0,.2)}
+#ctl-tools{display:grid;grid-template-columns:repeat(3,1fr)}

@@ -105,6 +105,12 @@
       if (x > bb[2]) bb[2] = x; if (y > bb[3]) bb[3] = y;
     }
   }
+  function setPts(s, p, ws) {
+    s.pts = [];
+    s.bb = [Infinity, Infinity, -Infinity, -Infinity];
+    if (s.ws) s.ws = [];
+    addPts(s, p, ws);
+  }
   const plain = s => {
     const o = { id: s.id, by: s.by, pg: s.pg, tool: s.tool, color: s.color, w: s.w, pts: s.pts.slice() };
     if (s.ws) o.ws = s.ws.slice();
@@ -143,6 +149,7 @@
     }
     dirty = true;
     onCamChange();
+    if ($('#toolbar')) placeToolbar();
   }
 
   // ---------- drawing ----------
@@ -171,7 +178,8 @@
     drawSelection(ctx);
     drawLasers(ctx, t);
     drawEraserRings(ctx);
-    drawPointer(ctx, role.host ? (me.tool === 'eraser' ? null : rm.hover) : (t - student.cursorT < 4000 ? student.cursor : null));
+    if (role.host) placeRmCursor();
+    else drawPointer(ctx, t - student.cursorT < 4000 ? student.cursor : null);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     if (role.host) { drawRmFrame(); drawBoxes(); }
     drawHover();
@@ -184,12 +192,7 @@
     mm = $('#minimap');
     mmx = mm.getContext('2d');
     mmInk = document.createElement('canvas');
-    const go = e => {
-      if (viewLocked()) return;
-      const r = mm.getBoundingClientRect();
-      const x = (e.clientX - r.left) / r.width * PAGE_W, y = (e.clientY - r.top) / r.height * PAGE_H;
-      setCam(x - W / 2 / cam.z, y - H / 2 / cam.z, cam.z);
-    };
+    const go = e => minimapGo(e.clientX, e.clientY);
     let drag = false;
     mm.addEventListener('pointerdown', e => {
       e.preventDefault(); e.stopPropagation();
@@ -198,6 +201,12 @@
     });
     mm.addEventListener('pointermove', e => { if (drag) go(e); });
     for (const ev of ['pointerup', 'pointercancel']) mm.addEventListener(ev, () => { drag = false; });
+  }
+  function minimapGo(cx, cy) {
+    if (viewLocked()) return;
+    const r = mm.getBoundingClientRect();
+    const x = (cx - r.left) / r.width * PAGE_W, y = (cy - r.top) / r.height * PAGE_H;
+    setCam(x - W / 2 / cam.z, y - H / 2 / cam.z, cam.z);
   }
   function drawMinimap(t) {
     if (!mm) return;
@@ -979,8 +988,7 @@
     popover($('#more-btn'), $('#more-pop'));
     $('#undo-btn').addEventListener('click', undo);
     $('#redo-btn').addEventListener('click', redo);
-    $('#side-btn').addEventListener('click', () => { store.set('rtn-class-tools-right', !store.get('rtn-class-tools-right', false)); applyToolSide(); });
-    if (sideMQ) { if (sideMQ.addEventListener) sideMQ.addEventListener('change', applyToolSide); else sideMQ.addListener(applyToolSide); }
+    bindGrip();
     $('#pdf-btn').addEventListener('click', () => { closePops(); exportPDF(); });
     $('#clear-mine-btn').addEventListener('click', () => { closePops(); clearMine(); });
     $('#fs-btn').addEventListener('click', toggleFullscreen);
@@ -1001,6 +1009,7 @@
       const open = pop.hidden;
       closePops();
       pop.hidden = !open;
+      if (open) positionPop(pop);
       btn.setAttribute('aria-expanded', String(open));
     });
     pop.addEventListener('pointerdown', e => e.stopPropagation());
@@ -1029,15 +1038,79 @@
     if (!role.host && student.connected) net.tool({ type: me.tool, color: me.color, size: me.size });
   }
 
-  // Phones held sideways get the tools down the left side (or the right, from the ⋯ menu).
-  const sideMQ = window.matchMedia ? matchMedia('(orientation: landscape) and (max-height: 500px)') : null;
-  function applyToolSide() {
-    const side = sideMQ && sideMQ.matches ? (store.get('rtn-class-tools-right', false) ? 'right' : 'left') : '';
-    if (side) document.body.dataset.tools = side; else delete document.body.dataset.tools;
-    const b = $('#side-btn');
-    b.hidden = !side;
-    b.setAttribute('aria-checked', String(side === 'right'));
+  // ---------- the toolbar can be dragged anywhere by its grip ----------
+  // Dropped near the left or right edge it stands up as a column. Double-tap the grip to put it back.
+  let tbPos = store.get('rtn-class-tb', 0) || null;     // { v: column?, x, y: centre as a share of the screen }
+  function placeToolbar() {
+    const tb = $('#toolbar');
+    tb.classList.toggle('vertical', !!(tbPos && tbPos.v));
+    tb.style.left = tb.style.top = tb.style.bottom = tb.style.transform = '';
+    if (tbPos) {
+      const r = tb.getBoundingClientRect();
+      const x = clamp(tbPos.x * W - r.width / 2, 4, Math.max(4, W - r.width - 4));
+      const y = clamp(tbPos.y * H - r.height / 2, 4, Math.max(4, H - r.height - 4));
+      Object.assign(tb.style, { left: x + 'px', top: y + 'px', bottom: 'auto', transform: 'none' });
+    } else if (role.host && rm.scr && tb.offsetWidth + 16 <= rm.scr.w) {
+      // Inside the bottom of the reMarkable page, so the pen can tap the tools.
+      tb.style.left = Math.round(rm.scr.x + rm.scr.w / 2) + 'px';
+      tb.style.bottom = Math.round(Math.max(8, H - (rm.scr.y + rm.scr.h) + 8)) + 'px';
+    }
     if (!role.host) scheduleReport();
+  }
+  function bindGrip() {
+    const g = $('#tb-grip'), tb = $('#toolbar');
+    let d = null, lastTap = 0;
+    g.addEventListener('pointerdown', e => {
+      e.preventDefault(); e.stopPropagation();
+      closePops();
+      try { g.setPointerCapture(e.pointerId); } catch { /* fine */ }
+      const r = tb.getBoundingClientRect();
+      d = { dx: e.clientX - r.left, dy: e.clientY - r.top, sx: e.clientX, sy: e.clientY, moved: false };
+    });
+    g.addEventListener('pointermove', e => {
+      if (!d) return;
+      if (!d.moved && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 6) return;
+      d.moved = true;
+      const v = e.clientX < 70 || e.clientX > W - 70;
+      if (v !== tb.classList.contains('vertical')) {
+        tb.classList.toggle('vertical', v);
+        const r = tb.getBoundingClientRect();
+        const gr = g.getBoundingClientRect();
+        d.dx = gr.left - r.left + gr.width / 2; d.dy = gr.top - r.top + gr.height / 2;
+      }
+      const r = tb.getBoundingClientRect();
+      const x = clamp(e.clientX - d.dx, 4, Math.max(4, W - r.width - 4)), y = clamp(e.clientY - d.dy, 4, Math.max(4, H - r.height - 4));
+      Object.assign(tb.style, { left: x + 'px', top: y + 'px', bottom: 'auto', transform: 'none' });
+    });
+    const up = () => {
+      if (!d) return;
+      const moved = d.moved;
+      d = null;
+      if (moved) {
+        const r = tb.getBoundingClientRect();
+        tbPos = { v: tb.classList.contains('vertical'), x: (r.left + r.width / 2) / W, y: (r.top + r.height / 2) / H };
+      } else if (Date.now() - lastTap < 450) {
+        tbPos = null;
+        toast('The toolbar is back in its usual spot.', 2000);
+      } else { lastTap = Date.now(); return; }
+      store.set('rtn-class-tb', tbPos || 0);
+      placeToolbar();
+    };
+    g.addEventListener('pointerup', up);
+    g.addEventListener('pointercancel', up);
+  }
+  // Pop-ups open next to the toolbar, wherever it is.
+  function positionPop(pop) {
+    const tbEl = $('#toolbar'), tb = tbEl.getBoundingClientRect(), r = pop.getBoundingClientRect(), m = 8;
+    let x, y;
+    if (tbEl.classList.contains('vertical')) {
+      x = tb.right + m + r.width <= W ? tb.right + m : Math.max(m, tb.left - m - r.width);
+      y = clamp(tb.top + tb.height / 2 - r.height / 2, m, Math.max(m, H - r.height - m));
+    } else {
+      x = clamp(tb.left + tb.width / 2 - r.width / 2, m, Math.max(m, W - r.width - m));
+      y = tb.top - m - r.height >= m ? tb.top - m - r.height : Math.min(tb.bottom + m, Math.max(m, H - r.height - m));
+    }
+    Object.assign(pop.style, { left: x + 'px', top: y + 'px', bottom: 'auto', transform: 'none' });
   }
 
   function updateToolbar() {
@@ -1059,6 +1132,7 @@
       $('#locked-note .style-dot').hidden = !(me.tool === 'pen' || me.tool === 'hl');
     }
     for (const b of $$('#zoom-ctl button')) b.disabled = viewLocked();
+    if (lockedTools !== updateToolbar.locked) { updateToolbar.locked = lockedTools; if (tbPos) placeToolbar(); }
     updateCursor();
     dirty = true;
   }
@@ -1274,7 +1348,6 @@
     buildToolbar();
     bindInput();
     setupMinimap();
-    applyToolSide();
     addEventListener('resize', resize);
     // Dropping files: pictures and PDFs for the teacher; never let the browser open the file instead.
     let dropT;
@@ -1303,6 +1376,7 @@
     resize();
     updateToolbar();
     updatePager();
+    placeToolbar();
     requestAnimationFrame(frame);
     if (!window.Peer) fatal('Could not load the classroom', 'Part of the classroom did not download. Check your internet connection and reload the page.');
   }
@@ -1322,7 +1396,7 @@
     settings: { lockView: false, paused: false }, sw: 1000,
     enabled: false, view: null, rot: 0,
     ws: null, bridge: false, pen: false, retryT: null, warned: false,
-    act: null, hover: null, lastFlush: 0, lastCursor: 0,
+    act: null, hover: null, lastFlush: 0, lastCursor: 0, scr: null, ui: null, tg: null, penT: 0,
   };
   const rmAspect = () => (rm.rot % 2 ? 1 / RM_ASPECT : RM_ASPECT);
 
@@ -1353,7 +1427,7 @@
     rm.online = bridge && pen;
     if (rm.enabled && pen && !had) toast('reMarkable connected. Write away!');
     else if (rm.enabled && bridge && had && !pen) toast('Lost the reMarkable. Is it awake and plugged in?', 5000);
-    if (!pen) { rmEndStroke(); rmCursor(null); }
+    if (!pen) { rmEndStroke(); rmCursor(null); rm.ui = null; rmHoverUi(null); }
     updateRmMenu();
     dirty = true;
   }
@@ -1371,6 +1445,7 @@
       try { m = JSON.parse(e.data); } catch { return; }
       if (m.t === 'status') rmLink(true, !!m.pen);
       else if (m.t === 'pen') rmPen(m);
+      else if (m.t === 'touch') rmTouch(m);
     };
     ws.onclose = () => {
       if (rm.ws !== ws) return;
@@ -1385,24 +1460,87 @@
   }
 
   // Pen coordinates (0 to 1 along each sensor axis) to a spot on the board.
-  function rmToWorld(nx, ny) {
+  function rmUV(nx, ny) {
     let u = 1 - ny, v = nx;                                  // the reMarkable held sideways
     for (let i = 0; i < rm.rot; i++) [u, v] = [1 - v, u];    // each press of "rotate" turns it a quarter
-    const b = rm.view;
+    return [u, v];
+  }
+  function rmToWorld(nx, ny) {
+    const [u, v] = rmUV(nx, ny), b = rm.view;
     return [b.x + u * b.w, b.y + v * b.h];
   }
 
   function rmPen(m) {
     if (!rm.view) return;
-    const [x, y] = rmToWorld(num(m.x), num(m.y));
+    const nx = num(m.x), ny = num(m.y);
+    const [x, y] = rmToWorld(nx, ny), pt = rmToScreen(nx, ny);
+    if (m.prox || m.touch) { rm.penT = Date.now(); rm.tg = null; }     // the pen is near: ignore fingers and palms
     if (m.touch) {
-      if (rm.hover) rmCursor(null);
-      if (!rm.act) rmBegin(x, y, num(m.p));
-      else rmMove(x, y, num(m.p));
+      if (rm.ui) { rm.ui.pt = pt; dirty = true; return; }               // holding the pen on a button: wait for the lift
+      if (!rm.act) {
+        const el = uiAt(pt);
+        if (el) { rm.ui = { el, pt }; rmCursor(null); rmHoverUi(el); dirty = true; return; }
+        closePops();
+        rmHoverUi(null);
+        if (rm.hover) rmCursor(null);
+        rmBegin(x, y, num(m.p));
+      } else rmMove(x, y, num(m.p));
     } else {
+      if (rm.ui) {
+        const u = rm.ui;
+        rm.ui = null;
+        if (uiAt(u.pt) === u.el) tapUi(u.el, u.pt);
+      }
       if (rm.act) rmEndStroke();
+      rmHoverUi(m.prox ? uiAt(pt) : null);
       rmCursor(m.prox ? [x, y] : null);
     }
+  }
+
+  // Two fingers on the reMarkable move the board: drag them together to pan, spread or pinch to zoom.
+  // It errs on the side of doing nothing, because a palm on the screen can look like fingers. Once a touch looks
+  // like a palm, the board stays put until every finger has left the screen. It looks like a palm when:
+  //  - the pen is near or was used in the last 1.5 seconds
+  //  - more than two contacts are down
+  //  - one contact sits alone for more than 0.4s before a second arrives
+  //  - the contacts change partway through
+  // Even then, the board only starts moving once the fingers have clearly moved (a small wobble does nothing).
+  const RM_TOUCH = { penGap: 1500, pairGap: 400, pan: 0.05, pinch: 0.18 };
+  function rmTouch(m) {
+    if (!rm.view || !rm.scr) return;
+    const list = Array.isArray(m.pts) ? m.pts : [];
+    const t = Date.now();
+    if (!list.length) { rm.tg = null; rm.tlock = false; rm.t0 = 0; return; }
+    if (!rm.t0) rm.t0 = t;
+    const lock = () => { rm.tg = null; rm.tlock = true; };
+    if (rm.tlock) return;
+    if (list.length > 2 || rm.act || rm.ui || t - rm.penT < RM_TOUCH.penGap) return lock();
+    if (list.length < 2) {
+      if (rm.tg || t - rm.t0 > RM_TOUCH.pairGap) lock();   // lifted one of two fingers, or one contact waiting alone
+      return;
+    }
+    const pts = list.map(p => rmToScreen(num(p[1]), num(p[2])));
+    const ids = list.map(p => p[0]).join(',');
+    const mx = (pts[0].x + pts[1].x) / 2, my = (pts[0].y + pts[1].y) / 2;
+    const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) || 1;
+    let g = rm.tg;
+    if (g && g.ids !== ids) return lock();
+    if (!g) {
+      if (t - rm.t0 > RM_TOUCH.pairGap) return lock();   // the second contact came long after the first
+      rm.tg = { ids, mx, my, d, live: false };
+      return;
+    }
+    if (!g.live) {
+      const moved = Math.hypot(mx - g.mx, my - g.my) > RM_TOUCH.pan * rm.scr.w;
+      const spread = Math.abs(d / g.d - 1) > RM_TOUCH.pinch;
+      if (!moved && !spread) return;
+      // Start from here, so the board doesn't jump by the distance the fingers had to move.
+      const [wx, wy] = toWorld(mx, my);
+      g = rm.tg = { ids, live: true, wx, wy, d0: d, z0: cam.z };
+      return;
+    }
+    const z = clamp(g.z0 * d / g.d0, MIN_Z, MAX_Z);
+    setCam(g.wx - mx / z, g.wy - my / z, z);
   }
 
   const rmScale = () => rm.view.w / 1000;   // sizes are tuned for a page about 1000 board units wide
@@ -1428,7 +1566,8 @@
         w: pressure ? base * 1.25 : base, pts: [r2(x), r2(y)], ws: pressure ? [r2(rmWidth(base, p))] : null,
       });
       strokes.set(s.id, s);
-      rm.act = { kind: 'draw', s, base, out: [], ows: pressure ? [] : null, lx: x, ly: y };
+      rm.act = { kind: 'draw', s, base, out: [], ows: pressure ? [] : null, lx: x, ly: y, hx: x, hy: y, line: null, lineT: 0 };
+      armHold(rm.act);
       net.begin(s);
     }
     rm.lastFlush = Date.now();
@@ -1442,6 +1581,8 @@
     else if (a.kind === 'img') { imgDrag(a, x, y); return; }
     else if (a.kind === 'lasso' || a.kind === 'move') { selectMove(a, x, y, 2 * rmScale()); return; }
     else {
+      if (a.line) { lineTo(a, x, y); return; }          // a held line: the pen moves its far end
+      if (Math.hypot(x - a.hx, y - a.hy) > 3 * rmScale()) { a.hx = x; a.hy = y; armHold(a); }
       if (Math.hypot(x - a.lx, y - a.ly) < 0.5 * rmScale()) return;
       a.lx = x; a.ly = y;
       const pt = [r2(x), r2(y)];
@@ -1461,10 +1602,58 @@
     if (!a) return;
     if (a.kind === 'lasso' || a.kind === 'move') { selectEnd(a); return; }
     if (a.kind === 'img') { imgDone(a); return; }
+    clearTimeout(a.holdT);
     flushOut(a);
-    if (a.kind === 'draw') pushUndo({ type: 'add', ids: [a.s.id] });
+    if (a.kind === 'draw') {
+      if (a.line) sendLine(a);
+      pushUndo({ type: 'add', ids: [a.s.id] });
+    }
     else if (a.kind === 'erase' && a.removed.length) pushUndo({ type: 'erase', strokes: a.removed });
     dirty = true;
+  }
+
+  // Like the reMarkable's own notebooks: draw a line, then hold the pen still for a moment. If what you drew is
+  // roughly straight it becomes a perfect line, and until you lift the pen you can move its far end to adjust it.
+  const HOLD_MS = 550;
+  function armHold(a) {
+    clearTimeout(a.holdT);
+    a.holdT = setTimeout(() => holdLine(a), HOLD_MS);
+  }
+  function holdLine(a) {
+    if (rm.act !== a || a.line) return;
+    const p = a.s.pts, n = p.length / 2, k = rmScale();
+    if (n < 3) return;
+    const ax = p[0], ay = p[1], bx = a.hx, by = a.hy;
+    const L = Math.hypot(bx - ax, by - ay);
+    if (L < 15 * k) return;
+    let dev = 0, path = 0;
+    for (let i = 0; i < n; i++) {
+      const x = p[2 * i], y = p[2 * i + 1];
+      dev = Math.max(dev, Math.abs((bx - ax) * (ay - y) - (ax - x) * (by - ay)) / L);
+      if (i) path += Math.hypot(x - p[2 * i - 2], y - p[2 * i - 1]);
+    }
+    if (dev > Math.max(0.08 * L, 4 * k) || path > L * 1.25 + 10 * k) return;   // a curve or a letter: leave it alone
+    flushOut(a);
+    a.out = [];
+    if (a.ows) a.ows = [];
+    a.line = { ax, ay, w: a.s.ws ? r2(a.s.ws.reduce((t, w) => t + w, 0) / a.s.ws.length) : 0 };
+    lineTo(a, bx, by);
+  }
+  function lineTo(a, x, y) {
+    const { ax, ay, w } = a.line;
+    let bx = x, by = y;
+    const ang = Math.abs(Math.atan2(by - ay, bx - ax) * 180 / Math.PI);
+    if (ang < 4 || ang > 176) by = ay;                   // close to level: exactly level
+    else if (Math.abs(ang - 90) < 4) bx = ax;            // close to upright: exactly upright
+    setPts(a.s, [r2(ax), r2(ay), r2(bx), r2(by)], a.s.ws ? [w, w] : null);
+    dirty = true;
+    if (Date.now() - a.lineT > 33) sendLine(a);
+  }
+  function sendLine(a) {
+    a.lineT = Date.now();
+    const s = a.s;
+    hostBroadcast(s.ws ? { t: 'repts', id: s.id, p: s.pts.slice(), ws: s.ws.slice() } : { t: 'repts', id: s.id, p: s.pts.slice() });
+    save();
   }
 
   function rmCursor(pt) {
@@ -1482,8 +1671,45 @@
   function rmFit() {
     if (!role.host || !rm.enabled) { rm.view = null; return; }
     const a = visibleArea(), m = 12, k = rmAspect();
+    a.h = H - a.y - 4;                       // the toolbar sits inside the bottom of the page, where the pen can reach it
     const w = Math.max(40, Math.min(a.w - 2 * m, (a.h - 2 * m) * k)), h = w / k;
-    rm.view = { x: cam.x + (a.x + m) / cam.z, y: cam.y + (a.y + m) / cam.z, w: w / cam.z, h: h / cam.z };
+    const scr = { x: a.x + m, y: a.y + m, w, h };
+    rm.view = { x: cam.x + scr.x / cam.z, y: cam.y + scr.y / cam.z, w: w / cam.z, h: h / cam.z };
+    const old = rm.scr;
+    rm.scr = scr;
+    if (!old || old.x !== scr.x || old.y !== scr.y || old.w !== scr.w || old.h !== scr.h) placeToolbar();
+  }
+  // Where a pen or finger on the reMarkable is, on the teacher's screen.
+  function rmToScreen(nx, ny) {
+    const [u, v] = rmUV(nx, ny), b = rm.scr;
+    return { x: b.x + u * b.w, y: b.y + v * b.h };
+  }
+  // The classroom's own buttons under the pen (anything but the board itself).
+  function uiAt(pt) {
+    const e = document.elementFromPoint(pt.x, pt.y);
+    return e && e !== cv ? e : null;
+  }
+  function tapUi(el, pt) {
+    if (el === $('#minimap')) { minimapGo(pt.x, pt.y); return; }
+    const b = el.closest('button, a, input, label');
+    if (b && !b.disabled) b.click();
+  }
+  let rmHoverEl = null;
+  function rmHoverUi(el) {
+    const b = el && el.closest('button, label');
+    if (b === rmHoverEl) return;
+    if (rmHoverEl) rmHoverEl.classList.remove('rm-hover');
+    rmHoverEl = b;
+    if (b) b.classList.add('rm-hover');
+  }
+  // The reMarkable pen's cursor, drawn above the toolbar so you can see what you are about to tap.
+  function placeRmCursor() {
+    const el = $('#rm-cursor');
+    const pt = rm.ui ? rm.ui.pt : rm.hover ? { x: (rm.hover[0] - cam.x) * cam.z, y: (rm.hover[1] - cam.y) * cam.z } : null;
+    el.hidden = !pt;
+    if (!pt) return;
+    el.style.transform = `translate(${Math.round(pt.x)}px, ${Math.round(pt.y)}px)`;
+    el.classList.toggle('down', !!rm.ui);
   }
   function drawRmFrame() {
     if (!rm.view) return;
@@ -2219,6 +2445,7 @@
     if (!show) return;
     const s = st.settings;
     $('#ctl-title').textContent = `${st.name}'s controls`;
+    $('#ctl').style.setProperty('--st', st.color);
     for (const b of $$('#ctl-tools button')) b.setAttribute('aria-pressed', String(b.dataset.tool === s.tool.type));
     for (const b of $$('#ctl-colors .swatch')) b.setAttribute('aria-pressed', String(b.dataset.color === s.tool.color));
     for (const b of $$('#ctl-sizes button')) b.setAttribute('aria-pressed', String(+b.dataset.size === s.tool.size));
@@ -2362,6 +2589,7 @@
       case 'add': for (const o of m.strokes || []) if (!strokes.has(o.id)) strokes.set(o.id, mkStroke(o)); break;
       case 'begin': if (m.s && !strokes.has(m.s.id)) strokes.set(m.s.id, mkStroke(m.s)); break;
       case 'pts': { const s = strokes.get(m.id); if (s) addPts(s, numArr(m.p), m.ws ? numArr(m.ws) : null); break; }
+      case 'repts': { const s = strokes.get(m.id); if (s && s.by === 'T') setPts(s, numArr(m.p), m.ws ? numArr(m.ws) : null); break; }
       case 'move': moveStrokes((m.ids || []).map(id => strokes.get(id)).filter(Boolean), num(m.dx), num(m.dy)); break;
       case 'cursor': student.cursor = m.off ? null : [num(m.x), num(m.y)]; student.cursorT = now(); break;
       case 'remove':
@@ -2436,13 +2664,13 @@
     const tb = $('#toolbar').getBoundingClientRect();
     let top = 0;
     for (const e of $$('.topbar > *')) { const r = e.getBoundingClientRect(); if (r.height) top = Math.max(top, r.bottom); }
-    const side = document.body.dataset.tools;
-    return {
-      t: Math.round(top + 6),
-      l: side === 'left' ? Math.round(tb.right + 6) : 0,
-      r: side === 'right' ? Math.round(W - tb.left + 6) : 0,
-      b: side ? 0 : Math.round(Math.max(0, H - tb.top + 6)),
-    };
+    const ins = { t: top + 6, l: 0, r: 0, b: 0 };
+    if ($('#toolbar').classList.contains('vertical')) {
+      if (tb.left + tb.width / 2 < W / 2) ins.l = tb.right + 6; else ins.r = W - tb.left + 6;
+    } else if (tb.top + tb.height / 2 > H / 2) ins.b = Math.max(0, H - tb.top + 6);
+    else ins.t = Math.max(ins.t, tb.bottom + 6);
+    for (const k in ins) ins[k] = Math.round(ins[k]);
+    return ins;
   }
 
   async function wakeLock() {
