@@ -3,6 +3,10 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Classroom">
   <meta name="description" content="The Roaming the Numerals classroom: a shared whiteboard for math lessons with Jake.">
   <title>Classroom | Roaming the Numerals</title>
   <link rel="icon" href="favicon.ico" sizes="any">
@@ -65,12 +69,19 @@
     <header class="topbar">
       <div class="tb-brand"><img src="Logo%20and%20Color%20Pallet/Logo-shape.png" alt="" width="400" height="437"><span>Classroom</span></div>
       <span id="status" class="status" data-state="wait"><span class="dot"></span><span id="status-text">Connecting…</span></span>
+      <div id="pager" class="pager">
+        <button id="page-prev" type="button" class="host-only" aria-label="Previous page" title="Previous page (Page Up)">‹</button>
+        <span id="page-label">Page 1</span>
+        <button id="page-next" type="button" class="host-only" aria-label="Next page" title="Next page (Page Down)">›</button>
+        <button id="page-add" type="button" class="host-only" aria-label="Add a page" title="Add a new page">+</button>
+      </div>
       <div class="tb-right">
         <div class="zoom" id="zoom-ctl">
           <button id="zoom-out" type="button" aria-label="Zoom out">−</button>
           <button id="zoom-reset" type="button" title="Back to 100%">100%</button>
           <button id="zoom-in" type="button" aria-label="Zoom in">+</button>
         </div>
+        <button id="fs-btn" class="icon-chip" type="button" aria-label="Full screen" title="Full screen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
         <button id="panel-btn" class="chip host-only" type="button" aria-expanded="false" aria-controls="panel">Students <span id="student-count" class="count">0</span></button>
       </div>
     </header>
@@ -91,6 +102,7 @@
       <span id="locked-note" class="locked-note" hidden><span class="style-dot"></span><span id="locked-text"></span></span>
       <span class="tb-sep" aria-hidden="true"></span>
       <button id="undo-btn" type="button" aria-label="Undo" title="Undo (Ctrl+Z)"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 010 11H11"/></svg></button>
+      <button id="redo-btn" type="button" aria-label="Redo" title="Redo (Ctrl+Y)"><svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 000 11H13"/></svg></button>
       <button id="more-btn" type="button" aria-label="More options" title="More options" aria-haspopup="true" aria-expanded="false" aria-controls="more-pop"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button>
     </nav>
 
@@ -101,11 +113,10 @@
 
     <div id="more-pop" class="pop menu" hidden>
       <button id="grid-btn" type="button" role="menuitemcheckbox" aria-checked="true">Graph paper</button>
-      <button id="save-btn" type="button">Save the board as a picture</button>
-      <button id="rm-btn" type="button" class="host-only" role="menuitemcheckbox" aria-checked="false">reMarkable pen</button>
-      <button id="rm-rotate" type="button" class="host-only sub" hidden>Rotate the reMarkable page</button>
-      <button id="rm-here" type="button" class="host-only sub" hidden>Move the reMarkable page to my view</button>
-      <button id="clear-btn" type="button" class="host-only danger">Clear the whole board</button>
+      <button id="pdf-btn" type="button">Save all pages as a PDF</button>
+      <button id="save-btn" type="button">Save this page as a picture</button>
+      <button id="clear-mine-btn" type="button">Clear my writing</button>
+      <button id="clear-btn" type="button" class="host-only danger">Clear the whole page</button>
     </div>
 
     <aside id="panel" class="panel host-only" aria-label="Students" hidden>
@@ -124,6 +135,17 @@
       <p id="roster-empty" class="muted">No students yet.</p>
       <button id="bring-all" type="button" class="wide">Bring everyone to my view</button>
 
+      <section id="rm-ctl" class="ctl">
+        <h3>reMarkable</h3>
+        <label class="toggle"><input type="checkbox" id="rm-on"> Write with my reMarkable</label>
+        <p id="rm-state" class="muted rm-state"></p>
+        <div id="rm-actions" class="ctl-actions">
+          <button id="rm-here" type="button">Bring to my view</button>
+          <button id="rm-find" type="button">Find on the board</button>
+          <button id="rm-rotate" type="button">Rotate the page</button>
+        </div>
+      </section>
+
       <section id="ctl" class="ctl" hidden>
         <h3 id="ctl-title"></h3>
         <div class="ctl-label">Tool</div>
@@ -138,7 +160,7 @@
         <div class="ctl-actions">
           <button id="ctl-find" type="button">Find on the board</button>
           <button id="ctl-bring" type="button">Bring to my view</button>
-          <button id="ctl-clear" type="button">Clear their writing</button>
+          <button id="ctl-clear" type="button">Clear their writing on this page</button>
           <button id="ctl-remove" type="button" class="danger">Remove from class</button>
         </div>
         <p class="muted small-print">Drag a student's name tab to move their view. Drag a corner to zoom them in or out.</p>

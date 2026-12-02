@@ -56,6 +56,18 @@ body.in-app{overflow:hidden;overscroll-behavior:none;-webkit-user-select:none;us
 .chip[aria-expanded=true]{background:var(--accent);border-color:var(--accent);color:#fff}
 .count{display:inline-block;min-width:20px;margin-left:4px;padding:0 6px;border-radius:999px;background:var(--soft);color:var(--accent);font-size:12px;text-align:center}
 .count.knock{background:#c2185b;color:#fff}
+.icon-chip{display:grid;place-items:center;width:34px;height:32px;padding:0;border:1px solid var(--line);border-radius:999px;background:rgba(255,255,255,.94);color:var(--ink);cursor:pointer}
+.icon-chip:hover{border-color:var(--accent)}
+.icon-chip svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.pager{display:flex;align-items:center;background:rgba(255,255,255,.94);border:1px solid var(--line);border-radius:999px;overflow:hidden;font-size:13px;font-weight:600;white-space:nowrap}
+.pager span{padding:5px 8px;font-variant-numeric:tabular-nums}
+.pager button{min-width:30px;padding:5px 8px;border:0;background:none;font-size:16px;line-height:1;font-weight:700;cursor:pointer;color:var(--ink)}
+.pager button:hover:not(:disabled){background:var(--soft)}
+.pager button:disabled{opacity:.35;cursor:default}
+#page-add{border-left:1px solid var(--line)}
+.rm-state{margin:8px 0 0;font-size:14px}
+#rm-actions{grid-template-columns:1fr 1fr 1fr;margin-top:10px}
+@media(max-width:520px){.status #status-text{display:none}.status{padding:9px}.pager span{padding:5px 4px}.pager button{min-width:26px;padding:5px 4px}}
 @media(max-width:520px){.tb-brand span{display:none}.tb-brand{padding:4px 6px}.zoom button{min-width:30px;padding:5px 6px}#zoom-reset{min-width:46px}}
 
 .banner{position:fixed;top:calc(max(10px,env(safe-area-inset-top)) + 46px);left:50%;transform:translateX(-50%);z-index:12;padding:8px 16px;background:#fff4d6;border:1px solid #f0c75e;border-radius:999px;font-weight:600;font-size:15px;white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,.08)}
@@ -71,7 +83,8 @@ body.in-app{overflow:hidden;overscroll-behavior:none;-webkit-user-select:none;us
 .style-dot{display:block;flex:none;width:var(--s,12px);height:var(--s,12px);border-radius:50%;background:var(--c,#1d1b2e);box-shadow:0 0 0 2px #fff,0 0 0 3px var(--line)}
 .locked-note{display:flex;align-items:center;gap:10px;padding:0 10px 0 14px;font-size:14px;font-weight:600;white-space:nowrap}
 @media(min-width:1000px){body.panel-open .toolbar,body.panel-open .pop{left:calc(50% - 170px)}}
-@media(max-width:400px){.toolbar button{width:40px}}
+@media(max-width:430px){.toolbar button{width:38px}.tb-sep{margin:0 1px}}
+@media(max-width:360px){.toolbar button{width:34px}}
 /* On phones two fingers move the board, so the move tool only takes up room. */
 @media(pointer:coarse) and (max-width:560px),(pointer:coarse) and (max-height:560px){.toolbar [data-tool=hand]{display:none}}
 .sel-del{position:fixed;z-index:9;transform:translate(-100%,-100%);margin-top:-8px;padding:5px 12px;border:1px solid var(--line);border-radius:999px;background:#fff;color:var(--danger);font-size:14px;font-weight:700;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.12)}
@@ -89,7 +102,7 @@ body.in-app{overflow:hidden;overscroll-behavior:none;-webkit-user-select:none;us
 .menu{padding:6px;min-width:250px}
 .menu button{display:flex;gap:10px;align-items:center;width:100%;padding:10px 12px;border:0;border-radius:8px;background:none;text-align:left;font-size:15px;cursor:pointer}
 .menu button:hover{background:var(--soft)}
-.menu [role=menuitemcheckbox]::before{content:"";width:16px;flex:none;font-weight:700;color:var(--accent)}
+.menu button::before{content:"";width:16px;flex:none;font-weight:700;color:var(--accent)}
 .menu [aria-checked=true]::before{content:"✓"}
 .menu .sub{padding-left:38px;font-size:14px;color:var(--muted)}
 .danger{color:var(--danger)!important}

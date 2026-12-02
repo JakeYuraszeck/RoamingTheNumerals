@@ -63,7 +63,10 @@
   const cam = { x: 0, y: 0, z: 1 };   // world point at the top-left of the screen, and zoom
   const me = { tool: 'pen', color: COLORS[0][0], size: 1 };
   const locks = { tools: false, view: false, paused: false };   // set by the teacher, students only
-  const undoStack = [];
+  const undoStack = [], redoStack = [];
+  const page = { cur: 0, count: 1 };   // the teacher turns the pages; everyone sees the same one
+  const MAX_PAGES = 99;
+  const onPage = s => s.pg === page.cur;
   const ptrs = new Map();
   let W = 0, H = 0, dpr = 1, dirty = true;
   let grid = store.get('rtn-class-grid', true);
@@ -80,7 +83,7 @@
   // ---------- strokes ----------
   function mkStroke(o) {
     const s = {
-      id: String(o.id), by: String(o.by), tool: o.tool === 'hl' ? 'hl' : 'pen',
+      id: String(o.id), by: String(o.by), tool: o.tool === 'hl' ? 'hl' : 'pen', pg: clamp(Math.round(num(o.pg, 0)), 0, MAX_PAGES - 1),
       color: COLOR_SET.has(o.color) ? o.color : COLORS[0][0], w: clamp(num(o.w, 2), 0.05, 500),
       pts: [], bb: [Infinity, Infinity, -Infinity, -Infinity],
     };
@@ -99,7 +102,7 @@
     }
   }
   const plain = s => {
-    const o = { id: s.id, by: s.by, tool: s.tool, color: s.color, w: s.w, pts: s.pts.slice() };
+    const o = { id: s.id, by: s.by, pg: s.pg, tool: s.tool, color: s.color, w: s.w, pts: s.pts.slice() };
     if (s.ws) o.ws = s.ws.slice();
     return o;
   };
@@ -152,7 +155,8 @@
     drawStrokes(ctx, [cam.x, cam.y, cam.x + W / cam.z, cam.y + H / cam.z]);
     drawSelection(ctx);
     drawLasers(ctx, t);
-    drawPointer(ctx, role.host ? rm.hover : (t - student.cursorT < 4000 ? student.cursor : null));
+    drawEraserRings(ctx);
+    drawPointer(ctx, role.host ? (me.tool === 'eraser' ? null : rm.hover) : (t - student.cursorT < 4000 ? student.cursor : null));
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     if (role.host) drawBoxes();
     drawHover();
@@ -173,7 +177,7 @@
   function drawStrokes(c, v) {
     for (const pass of ['hl', 'pen']) {          // highlighter underneath, ink on top
       for (const s of strokes.values()) {
-        if (s.tool !== pass) continue;
+        if (s.tool !== pass || s.pg !== page.cur) continue;
         const p = s.w;
         if (v && (s.bb[2] + p < v[0] || s.bb[0] - p > v[2] || s.bb[3] + p < v[1] || s.bb[1] - p > v[3])) continue;
         drawStroke(c, s);
@@ -266,6 +270,24 @@
     c.beginPath(); c.arc(pt[0], pt[1], r, 0, Math.PI * 2); c.fill(); c.stroke();
     c.fillStyle = '#313b88';
     c.beginPath(); c.arc(pt[0], pt[1], 1.8 / cam.z, 0, Math.PI * 2); c.fill();
+  }
+
+  // The eraser's outline while erasing with a finger or the reMarkable, and while the reMarkable hovers.
+  // (A mouse shows it through drawHover instead.)
+  function drawEraserRings(c) {
+    const rings = [];
+    if (act && act.kind === 'erase' && act.last && !hover) rings.push([act.last[0], act.last[1], ERASER_PX / cam.z]);
+    if (rm.view) {
+      const r = ERASER_PX * rmScale();
+      if (rm.act && rm.act.kind === 'erase' && rm.act.last) rings.push([rm.act.last[0], rm.act.last[1], r]);
+      else if (rm.hover && me.tool === 'eraser') rings.push([rm.hover[0], rm.hover[1], r]);
+    }
+    c.lineWidth = 1.5 / cam.z;
+    for (const [x, y, r] of rings) {
+      c.fillStyle = 'rgba(84,82,103,.08)';
+      c.strokeStyle = '#545267';
+      c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill(); c.stroke();
+    }
   }
 
   function drawHover() {
@@ -391,7 +413,10 @@
 
   function onKey(e) {
     if (e.target.closest && e.target.closest('input, textarea')) return;
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
+    const k = e.key.toLowerCase();
+    if ((e.ctrlKey || e.metaKey) && (k === 'y' || (k === 'z' && e.shiftKey))) { e.preventDefault(); redo(); return; }
+    if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); undo(); return; }
+    if (role.host && (e.key === 'PageUp' || e.key === 'PageDown')) { e.preventDefault(); setPage(page.cur + (e.key === 'PageDown' ? 1 : -1)); return; }
     if (e.key === ' ') { e.preventDefault(); if (!spaceDown) { spaceDown = true; updateCursor(); } return; }
     if (e.key === 'Escape') { closePops(); clearSel(); return; }
     if ((e.key === 'Delete' || e.key === 'Backspace') && sel.ids.size) { e.preventDefault(); deleteSel(); return; }
@@ -417,7 +442,7 @@
   function beginStroke(p, pid) {
     const tool = me.tool === 'hl' ? 'hl' : 'pen';
     const [x, y] = toWorld(p.x, p.y);
-    const s = mkStroke({ id: role.sid + ':' + randCode(8), by: role.sid, tool, color: me.color, w: SIZES[tool][me.size], pts: [r2(x), r2(y)] });
+    const s = mkStroke({ id: role.sid + ':' + randCode(8), by: role.sid, pg: page.cur, tool, color: me.color, w: SIZES[tool][me.size], pts: [r2(x), r2(y)] });
     strokes.set(s.id, s);
     act = { kind: 'draw', pid, s, t0: now(), lx: p.x, ly: p.y, out: [] };
     net.begin(s);
@@ -456,7 +481,7 @@
     a.last = [x, y];
     const hit = [];
     for (const s of strokes.values()) {
-      if (!canErase(s)) continue;
+      if (!canErase(s) || !onPage(s)) continue;
       const pad = rad + s.w / 2;
       if (Math.max(x, prev[0]) < s.bb[0] - pad || Math.min(x, prev[0]) > s.bb[2] + pad ||
           Math.max(y, prev[1]) < s.bb[1] - pad || Math.min(y, prev[1]) > s.bb[3] + pad) continue;
@@ -539,7 +564,7 @@
     if (a.kind === 'lasso') {
       const poly = a.poly;
       if (poly.length >= 6) {
-        for (const s of strokes.values()) if (canErase(s) && insideShare(s.pts, poly) >= 0.6) sel.ids.add(s.id);
+        for (const s of strokes.values()) if (canErase(s) && onPage(s) && insideShare(s.pts, poly) >= 0.6) sel.ids.add(s.id);
       }
       if (!sel.ids.size && poly.length >= 6) toast(role.host ? 'Nothing inside that loop.' : 'You can select and move your own writing.');
     } else {
@@ -578,11 +603,22 @@
   }
   function deleteSel() {
     const list = selList().filter(canErase);
-    if (!list.length) return;
-    list.forEach(s => strokes.delete(s.id));
+    if (list.length) removeAll(list);
+    clearSel();
+  }
+  // Take writing off the board in one step that undo can bring back.
+  function removeAll(list) {
+    list.forEach(s => { strokes.delete(s.id); sel.ids.delete(s.id); });
     net.remove(list);
     pushUndo({ type: 'erase', strokes: list.map(plain) });
-    clearSel();
+    dirty = true;
+  }
+  function clearMine() {
+    if (!role.host && (!student.connected || locks.paused)) return;
+    const list = [...strokes.values()].filter(s => s.by === role.sid && onPage(s));
+    if (!list.length) { toast('You have not written anything on this page.'); return; }
+    removeAll(list);
+    toast('Cleared your writing. Press undo to bring it back.');
   }
   function drawSelection(c) {
     const lasso = [act, rm.act].find(a => a && a.kind === 'lasso');
@@ -626,28 +662,45 @@
   }
 
   function pushUndo(u) {
+    u.pg = page.cur;
     undoStack.push(u);
     if (undoStack.length > 300) undoStack.shift();
+    redoStack.length = 0;            // something new happened, so there is nothing left to redo
   }
-  function undo() {
-    if (!role.host && (!student.connected || locks.paused)) return;
-    if (act) return;
-    const u = undoStack.pop();
-    if (!u) return;
+  // Turn a change back. Returns the change that would bring it back again (for redo), or null if nothing was left to change.
+  function revert(u) {
     if (u.type === 'add') {
       const list = u.ids.map(id => strokes.get(id)).filter(Boolean);
-      list.forEach(s => strokes.delete(s.id));
-      if (list.length) net.remove(list);
-    } else if (u.type === 'move') {
-      const list = u.ids.map(id => strokes.get(id)).filter(Boolean);
-      if (list.length) { moveStrokes(list, -u.dx, -u.dy); net.move(list, -u.dx, -u.dy); }
-    } else {
-      const list = u.strokes.filter(o => !strokes.has(o.id)).map(mkStroke);
-      list.forEach(s => strokes.set(s.id, s));
-      if (list.length) net.add(list);
+      if (!list.length) return null;
+      list.forEach(s => { strokes.delete(s.id); sel.ids.delete(s.id); });
+      net.remove(list);
+      return { type: 'erase', strokes: list.map(plain), pg: u.pg };
     }
-    dirty = true;
+    if (u.type === 'move') {
+      const list = u.ids.map(id => strokes.get(id)).filter(Boolean);
+      if (!list.length) return null;
+      moveStrokes(list, -u.dx, -u.dy);
+      net.move(list, -u.dx, -u.dy);
+      return { type: 'move', ids: u.ids, dx: -u.dx, dy: -u.dy, pg: u.pg };
+    }
+    const list = u.strokes.filter(o => !strokes.has(o.id)).map(mkStroke);
+    if (!list.length) return null;
+    list.forEach(s => strokes.set(s.id, s));
+    net.add(list);
+    return { type: 'add', ids: list.map(s => s.id), pg: u.pg };
   }
+  // Undo and redo only reach changes on the page everyone is looking at.
+  function history(from, to) {
+    if (!role.host && (!student.connected || locks.paused)) return;
+    if (act) return;
+    for (let i = from.length - 1; i >= 0; i--) {
+      if (from[i].pg !== page.cur) continue;
+      const back = revert(from.splice(i, 1)[0]);
+      if (back) { to.push(back); dirty = true; return; }
+    }
+  }
+  const undo = () => history(undoStack, redoStack);
+  const redo = () => history(redoStack, undoStack);
 
   function updateCursor(hit) {
     let c;
@@ -683,6 +736,12 @@
     popover($('#style-btn'), $('#style-pop'));
     popover($('#more-btn'), $('#more-pop'));
     $('#undo-btn').addEventListener('click', undo);
+    $('#redo-btn').addEventListener('click', redo);
+    $('#pdf-btn').addEventListener('click', () => { closePops(); exportPDF(); });
+    $('#clear-mine-btn').addEventListener('click', () => { closePops(); clearMine(); });
+    $('#fs-btn').addEventListener('click', toggleFullscreen);
+    $('#fs-btn').hidden = isStandalone();
+    for (const ev of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(ev, updateFsBtn);
     $('#sel-del').addEventListener('click', deleteSel);
     $('#grid-btn').addEventListener('click', () => { grid = !grid; store.set('rtn-class-grid', grid); dirty = true; updateToolbar(); });
     $('#save-btn').addEventListener('click', () => { closePops(); exportPNG(); });
@@ -750,8 +809,8 @@
   }
 
   function exportPNG() {
-    const list = [...strokes.values()];
-    if (!list.length) { toast('The board is empty, so there is nothing to save yet.'); return; }
+    const list = [...strokes.values()].filter(onPage);
+    if (!list.length) { toast('This page is empty, so there is nothing to save yet.'); return; }
     const bb = [Infinity, Infinity, -Infinity, -Infinity];
     for (const s of list) {
       bb[0] = Math.min(bb[0], s.bb[0] - s.w); bb[1] = Math.min(bb[1], s.bb[1] - s.w);
@@ -767,11 +826,128 @@
     x.setTransform(k, 0, 0, k, -bx * k, -by * k);
     drawStrokes(x, null);
     c.toBlob(blob => {
-      const a = el('a', { download: `classroom-${room}-${new Date().toISOString().slice(0, 10)}.png` });
-      a.href = URL.createObjectURL(blob);
-      document.body.append(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      download(blob, `classroom-${room}-page${page.cur + 1}-${new Date().toISOString().slice(0, 10)}.png`);
     }, 'image/png');
+  }
+  function download(blob, name) {
+    const a = el('a', { download: name });
+    a.href = URL.createObjectURL(blob);
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }
+
+  // Every page with writing on it becomes one PDF page, cropped to the writing. The ink stays sharp at any zoom.
+  function exportPDF() {
+    const pages = [];
+    for (let pg = 0; pg < page.count; pg++) {
+      const list = [...strokes.values()].filter(s => s.pg === pg);
+      if (list.length) pages.push(list);
+    }
+    if (!pages.length) { toast('There is no writing to save yet.'); return; }
+    const f = v => String(Math.round(v * 100) / 100);
+    const rgb = h => [1, 3, 5].map(i => f(parseInt(h.slice(i, i + 2), 16) / 255)).join(' ');
+    const objs = ['<< /Type /Catalog /Pages 2 0 R >>', null, '<< /Type /ExtGState /CA 0.35 /ca 0.35 >>'];
+    const kids = [];
+    for (const list of pages) {
+      const bb = [Infinity, Infinity, -Infinity, -Infinity];
+      for (const s of list) {
+        bb[0] = Math.min(bb[0], s.bb[0] - s.w); bb[1] = Math.min(bb[1], s.bb[1] - s.w);
+        bb[2] = Math.max(bb[2], s.bb[2] + s.w); bb[3] = Math.max(bb[3], s.bb[3] + s.w);
+      }
+      const pad = 30, bx = bb[0] - pad, by = bb[1] - pad, bw = bb[2] - bb[0] + 2 * pad, bh = bb[3] - bb[1] + 2 * pad;
+      const k = Math.min(0.75, 14000 / Math.max(bw, bh));      // 0.75 pt per board unit; PDF pages top out near 14400 pt
+      const PW = bw * k, PH = bh * k;
+      const ops = [`${f(k)} 0 0 ${f(-k)} ${f(-bx * k)} ${f(PH + by * k)} cm`, '1 J 1 j'];
+      if (grid) {
+        let g = 40;
+        while (g * k < 14) g *= 5;
+        ops.push('0.902 0.91 0.949 RG', `${f(1 / k)} w`);
+        for (let x = Math.ceil(bx / g) * g; x < bx + bw; x += g) ops.push(`${f(x)} ${f(by)} m ${f(x)} ${f(by + bh)} l`);
+        for (let y = Math.ceil(by / g) * g; y < by + bh; y += g) ops.push(`${f(bx)} ${f(y)} m ${f(bx + bw)} ${f(y)} l`);
+        ops.push('S');
+      }
+      for (const pass of ['hl', 'pen']) {
+        for (const s of list) {
+          if (s.tool !== pass) continue;
+          const p = s.pts, n = p.length / 2;
+          if (!n) continue;
+          const ws = s.ws;
+          ops.push('q');
+          if (s.tool === 'hl') ops.push('/GS1 gs');
+          ops.push(`${rgb(s.color)} RG`, `${f(ws ? ws[0] : s.w)} w`, `${f(p[0])} ${f(p[1])} m`);
+          if (n === 1) ops.push(`${f(p[0])} ${f(p[1])} l`);      // a dot: a round cap on a zero-length line
+          const step = s.w * 0.08;
+          let band = ws ? Math.round(ws[0] / step) : 0;
+          for (let i = 1; i < n; i++) {
+            ops.push(`${f(p[2 * i])} ${f(p[2 * i + 1])} l`);
+            if (ws) {
+              const b = Math.round(ws[i] / step);
+              if (b !== band) { band = b; ops.push('S', `${f(ws[i])} w`, `${f(p[2 * i])} ${f(p[2 * i + 1])} m`); }
+            }
+          }
+          ops.push('S', 'Q');
+        }
+      }
+      const content = ops.join('\n');
+      objs.push(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
+      objs.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${f(PW)} ${f(PH)}] /Resources << /ExtGState << /GS1 3 0 R >> >> /Contents ${objs.length} 0 R >>`);
+      kids.push(objs.length);
+    }
+    objs[1] = `<< /Type /Pages /Kids [${kids.map(n => n + ' 0 R').join(' ')}] /Count ${kids.length} >>`;
+    let out = '%PDF-1.4\n';
+    const offs = [];
+    objs.forEach((o, i) => { offs.push(out.length); out += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+    const xref = out.length;
+    out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offs.map(o => String(o).padStart(10, '0') + ' 00000 n \n').join('');
+    out += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+    download(new Blob([out], { type: 'application/pdf' }), `classroom-${room}-${new Date().toISOString().slice(0, 10)}.pdf`);
+    toast(pages.length === 1 ? 'Saved 1 page as a PDF.' : `Saved ${pages.length} pages as a PDF.`);
+  }
+
+  // ---------- full screen ----------
+  const fsElement = () => document.fullscreenElement || document.webkitFullscreenElement;
+  const isStandalone = () => (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+  function toggleFullscreen() {
+    if (fsElement()) { (document.exitFullscreen || document.webkitExitFullscreen).call(document); return; }
+    const d = document.documentElement;
+    const go = d.requestFullscreen || d.webkitRequestFullscreen;
+    if (!go) { fullscreenHelp(); return; }
+    try {
+      const r = go.call(d, { navigationUI: 'hide' });
+      if (r && r.catch) r.catch(fullscreenHelp);
+      setTimeout(() => { if (!fsElement()) fullscreenHelp(); }, 1200);   // some browsers just ignore the request
+    } catch { fullscreenHelp(); }
+  }
+  function fullscreenHelp() {
+    toast('This browser can\'t go full screen from a page. On an iPhone, tap Share, then "Add to Home Screen", and open the classroom from that icon: it fills the whole screen.', 10000);
+  }
+  function updateFsBtn() {
+    const on = !!fsElement(), b = $('#fs-btn');
+    b.setAttribute('aria-label', on ? 'Leave full screen' : 'Full screen');
+    b.title = on ? 'Leave full screen' : 'Full screen';
+    b.querySelector('path').setAttribute('d', on ? 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5' : 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5');
+    setTimeout(resize, 250);
+  }
+
+  // ---------- pages ----------
+  function updatePager() {
+    $('#page-label').textContent = role.host ? `Page ${page.cur + 1} of ${page.count}` : `Page ${page.cur + 1}`;
+    $('#pager').hidden = !role.host && page.count < 2;
+    if (role.host) {
+      $('#page-prev').disabled = page.cur === 0;
+      $('#page-next').disabled = page.cur >= page.count - 1;
+    }
+  }
+  function changePage(cur, count) {
+    // Finish anything half-done on the old page first.
+    if (act && ['draw', 'erase', 'laser', 'lasso', 'move'].includes(act.kind)) { endAction(); act = { kind: 'none' }; }
+    if (role.host && rm.act) rmEndStroke();
+    clearSel();
+    page.count = clamp(Math.round(count) || 1, 1, MAX_PAGES);
+    page.cur = clamp(Math.round(cur) || 0, 0, page.count - 1);
+    lasers.clear();
+    updatePager();
+    dirty = true;
   }
 
   // ---------- messages on screen ----------
@@ -808,6 +984,7 @@
     if (window.visualViewport) visualViewport.addEventListener('resize', () => { if (cv.clientWidth !== W || cv.clientHeight !== H) resize(); });
     resize();
     updateToolbar();
+    updatePager();
     requestAnimationFrame(frame);
     if (!window.Peer) fatal('Could not load the classroom', 'Part of the classroom did not download. Check your internet connection and reload the page.');
   }
@@ -846,7 +1023,7 @@
       rmEndStroke();
       rmCursor(null);
     }
-    updateRmMenu();
+    updateRmPanel();
     save();
     dirty = true;
   }
@@ -859,6 +1036,7 @@
     if (rm.enabled && pen && !had) toast('reMarkable connected. Write away!');
     else if (rm.enabled && bridge && had && !pen) toast('Lost the reMarkable. Is it awake and plugged in?', 5000);
     if (!pen) { rmEndStroke(); rmCursor(null); }
+    updateRmPanel();
     dirty = true;
   }
 
@@ -928,7 +1106,7 @@
       const base = SIZES[tool][me.size];   // same thickness as the mouse pen, however big the reMarkable box is
       const pressure = tool === 'pen';
       const s = mkStroke({
-        id: role.sid + ':' + randCode(8), by: role.sid, tool, color: me.color,
+        id: role.sid + ':' + randCode(8), by: role.sid, pg: page.cur, tool, color: me.color,
         w: pressure ? base * 1.25 : base, pts: [r2(x), r2(y)], ws: pressure ? [r2(rmWidth(base, p))] : null,
       });
       strokes.set(s.id, s);
@@ -980,9 +1158,7 @@
   }
 
   function rmPlaceAtMyView() {
-    const tv = visibleView(), a = rmAspect();
-    const w = Math.min(tv.w, tv.h * a) * 0.85, h = w / a;
-    rm.view = { x: tv.x + (tv.w - w) / 2, y: tv.y + (tv.h - h) / 2, w, h };
+    rm.view = fitAtCorner(1 / rmAspect(), 1, 1e7);
     dirty = true;
     save();
   }
@@ -995,10 +1171,15 @@
     save();
   }
 
-  function updateRmMenu() {
-    $('#rm-btn').setAttribute('aria-checked', String(rm.enabled));
-    $('#rm-rotate').hidden = !rm.enabled;
-    $('#rm-here').hidden = !rm.enabled;
+  function updateRmPanel() {
+    if (!role.host) return;
+    $('#rm-on').checked = rm.enabled;
+    $('#rm-actions').hidden = !rm.enabled;
+    $('#rm-state').textContent =
+      !rm.enabled ? 'Off. Turn it on to write on the board with the reMarkable pen.'
+      : !rm.bridge ? 'The helper is not running on this computer. Start "Start reMarkable bridge".'
+      : !rm.pen ? 'Waiting for the reMarkable. Is it awake and plugged in?'
+      : 'Connected. Write away!';
   }
 
   function newStudent(sid, name) {
@@ -1031,11 +1212,15 @@
         rm.rot = clamp(Math.round(num(saved.rm.rot)), 0, 3);
         rm.enabled = !!saved.rm.enabled;
       }
+      if (saved.page) {
+        page.count = clamp(Math.round(num(saved.page.count, 1)), 1, MAX_PAGES);
+        page.cur = clamp(Math.round(num(saved.page.cur)), 0, page.count - 1);
+      }
     }
     startApp();
     buildPanel();
     refreshPanel();
-    updateRmMenu();
+    updateRmPanel();
     if (rm.enabled) rmConnect();
     setStatus('wait', 'Opening the classroom…');
     addEventListener('pagehide', doSave);
@@ -1180,7 +1365,7 @@
         const o = m.s || {};
         if (!own(o.id) || strokes.has(o.id)) return;
         if (st.settings.paused) { hostSendTo(st, { t: 'remove', ids: [o.id] }); return; }
-        const s = mkStroke({ ...o, by: st.sid });
+        const s = mkStroke({ ...o, by: st.sid, pg: Math.min(num(o.pg), page.count - 1) });
         if (st.settings.lockTools) {
           const t = st.settings.tool;
           s.tool = t.type === 'hl' ? 'hl' : 'pen';
@@ -1235,7 +1420,7 @@
   }
 
   function welcome(st) {
-    hostSendTo(st, { t: 'welcome', settings: st.settings, color: st.color });
+    hostSendTo(st, { t: 'welcome', settings: st.settings, color: st.color, page: { cur: page.cur, count: page.count } });
     sendStrokes(m => hostSendTo(st, m), [...strokes.values()].filter(s => s.by === 'T' || s.by === st.sid));
     if (st.view) sendView(st); else placeAtMyView(st);
   }
@@ -1294,14 +1479,17 @@
     hostSendTo(st, { t: 'setview', x: st.view.x, y: st.view.y, w: st.view.w });
   }
   function placeAtMyView(st) {
-    const a = (st.sh || 700) / (st.sw || 400);
-    const tv = visibleView();
-    const w = clamp(Math.min(tv.w, tv.h / a) * 0.92, (st.sw || 400) / MAX_Z, (st.sw || 400) / MIN_Z);
-    const h = w * a;
-    st.view = { x: tv.x + (tv.w - w) / 2, y: tv.y + (tv.h - h) / 2, w, h };
+    st.view = fitAtCorner((st.sh || 700) / (st.sw || 400), (st.sw || 400) / MAX_Z, (st.sw || 400) / MIN_Z);
     sendView(st);
     dirty = true;
     save();
+  }
+  // A box (height / width = a) lined up with the top-left corner of what the teacher can see, as big as fits.
+  // Everyone brought to the teacher's view shares that corner, so their writing lines up.
+  function fitAtCorner(a, minW, maxW) {
+    const tv = visibleView(), mx = 12 / cam.z, my = (TAB_H + 10) / cam.z;
+    const w = clamp(Math.min(tv.w - 2 * mx, (tv.h - my - mx) / a), minW, maxW);
+    return { x: tv.x + mx, y: tv.y + my, w, h: w * a };
   }
   // The part of the teacher's screen not covered by the bars and the Students panel, in screen pixels.
   function visibleArea() {
@@ -1344,9 +1532,27 @@
     return list;
   }
 
-  function drawBoxes() {
+  // Every box with its geometry. Name tabs that would sit on top of each other are put side by side.
+  function boxGeoms() {
+    const out = [];
     for (const st of boxList()) {
       const g = boxGeom(st);
+      g.st = st;
+      for (let moved = true; moved;) {
+        moved = false;
+        for (const o of out) {
+          const a = o.tab, b = g.tab;
+          if (Math.abs(a.y - b.y) < TAB_H && b.x < a.x + a.w + 3 && b.x + b.w > a.x) { b.x = a.x + a.w + 3; moved = true; }
+        }
+      }
+      out.push(g);
+    }
+    return out;
+  }
+
+  function drawBoxes() {
+    for (const g of boxGeoms()) {
+      const st = g.st;
       const sel = st.sid === selected;
       ctx.save();
       ctx.globalAlpha = st.online ? 1 : 0.55;
@@ -1379,11 +1585,11 @@
 
   function hitBox(p) {
     if (!p) return null;
-    const list = boxList();
+    const list = boxGeoms();
     // Selected box first, then the most recent.
-    list.sort((a, b) => (a.sid === selected) - (b.sid === selected));
+    list.sort((a, b) => (a.st.sid === selected) - (b.st.sid === selected));
     for (let i = list.length - 1; i >= 0; i--) {
-      const st = list[i], g = boxGeom(st), t = g.tab;
+      const g = list[i], st = g.st, t = g.tab;
       if (p.x >= t.x && p.x <= t.x + t.w && p.y >= t.y && p.y <= t.y + t.h) return { st, mode: 'move' };
       const cs = corners(g);
       for (let c = 0; c < 4; c++) if (Math.abs(p.x - cs[c][0]) <= 13 && Math.abs(p.y - cs[c][1]) <= 13) return { st, mode: 'resize', corner: c };
@@ -1420,22 +1626,29 @@
   }
 
   function clearBoard() {
-    if (!strokes.size) return;
-    if (!confirm('Clear everything on the board for everyone? You can undo this.')) return;
-    const list = [...strokes.values()];
-    strokes.clear();
-    net.remove(list);
-    pushUndo({ type: 'erase', strokes: list.map(plain) });
-    dirty = true;
+    const list = [...strokes.values()].filter(onPage);
+    if (!list.length) { toast('This page is already empty.'); return; }
+    if (!confirm(`Clear everything on page ${page.cur + 1} for everyone? You can undo this.`)) return;
+    removeAll(list);
   }
   function clearStudent(st) {
-    const list = [...strokes.values()].filter(s => s.by === st.sid);
-    if (!list.length) { toast(`${st.name} has not written anything yet.`); return; }
-    list.forEach(s => strokes.delete(s.id));
-    net.remove(list);
-    pushUndo({ type: 'erase', strokes: list.map(plain) });
+    const list = [...strokes.values()].filter(s => s.by === st.sid && onPage(s));
+    if (!list.length) { toast(`${st.name} has not written anything on this page.`); return; }
+    removeAll(list);
     toast(`Cleared ${st.name}'s writing. Press undo to bring it back.`);
-    dirty = true;
+  }
+
+  function setPage(n, count = page.count) {
+    n = clamp(n, 0, count - 1);
+    if (n === page.cur && count === page.count) return;
+    changePage(n, count);
+    hostBroadcast({ t: 'page', cur: page.cur, count: page.count });
+    save();
+  }
+  function addPage() {
+    if (page.count >= MAX_PAGES) { toast('That is the most pages one classroom can hold.'); return; }
+    setPage(page.count, page.count + 1);
+    toast(`Added page ${page.count}.`);
   }
 
   let saveT;
@@ -1447,6 +1660,7 @@
       strokes: [...strokes.values()].map(plain),
       students: [...students.values()].filter(s => s.admitted).map(s => ({ sid: s.sid, name: s.name, color: s.color, settings: s.settings, view: s.view })),
       rm: { enabled: rm.enabled, view: rm.view, rot: rm.rot },
+      page: { cur: page.cur, count: page.count },
     });
     if (!ok && strokes.size) toast('The board is too big to keep in this browser. Save it as a picture from the ⋯ menu.', 6000);
   }
@@ -1461,14 +1675,19 @@
       toast('Invite link copied.');
     });
     $('#invite-link').addEventListener('focus', e => e.target.select());
-    $('#rm-btn').addEventListener('click', () => rmSetEnabled(!rm.enabled));
+    $('#rm-on').addEventListener('change', e => rmSetEnabled(e.target.checked));
+    $('#rm-here').addEventListener('click', rmPlaceAtMyView);
+    $('#rm-find').addEventListener('click', () => findStudent(rm));
     $('#rm-rotate').addEventListener('click', rmRotate);
-    $('#rm-here').addEventListener('click', () => { closePops(); rmPlaceAtMyView(); });
+    $('#page-prev').addEventListener('click', () => setPage(page.cur - 1));
+    $('#page-next').addEventListener('click', () => setPage(page.cur + 1));
+    $('#page-add').addEventListener('click', addPage);
     $('#panel-btn').addEventListener('click', () => setPanel($('#panel').hidden));
     $('#panel-close').addEventListener('click', () => setPanel(false));
     $('#bring-all').addEventListener('click', () => {
       const list = [...students.values()].filter(s => s.admitted && s.online);
-      if (!list.length) { toast('Nobody is in the classroom right now.'); return; }
+      if (rm.enabled) rmPlaceAtMyView();
+      if (!list.length && !rm.enabled) { toast('Nobody is in the classroom right now.'); return; }
       list.forEach(placeAtMyView);
     });
 
@@ -1698,7 +1917,8 @@
         overlay(`Waiting for ${TEACHER} to let you in…`, 'Hang tight. This usually takes a few seconds.');
         return;
       case 'welcome':
-        strokes.clear(); lasers.clear(); undoStack.length = 0;
+        strokes.clear(); lasers.clear(); undoStack.length = 0; redoStack.length = 0;
+        if (m.page) changePage(num(m.page.cur), num(m.page.count, 1));
         student.color = m.color || '';
         applySettings(m.settings);
         student.connected = true;
@@ -1720,6 +1940,12 @@
         }
         break;
       case 'settings': applySettings(m.settings); break;
+      case 'page': {
+        const was = page.cur;
+        changePage(num(m.cur), num(m.count, 1));
+        if (page.cur !== was) toast(`${TEACHER} turned to page ${page.cur + 1}.`, 2000);
+        break;
+      }
       case 'setview': applyView(m); break;
       case 'laser': {
         const p = numArr(m.p);
