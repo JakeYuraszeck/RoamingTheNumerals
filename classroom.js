@@ -17,12 +17,12 @@
     ['#f08c00', 'Orange'], ['#c2185b', 'Pink'], ['#f5c400', 'Yellow'],
   ];
   const COLOR_SET = new Set(COLORS.map(c => c[0]));
-  const SIZES = { pen: [2, 4, 8], hl: [14, 24, 36] };   // on-screen pixels at the moment of drawing
+  const SIZES = { pen: [2, 4, 8], hl: [14, 24, 36] };   // line thickness on the board, the same at every zoom
   const SIZE_NAMES = ['Thin', 'Medium', 'Thick'];
   const BOX_COLORS = ['#c2185b', '#2a9d55', '#f08c00', '#7b3fb5', '#0089b8', '#d62839'];
   const TOOL_NAMES = { pen: 'pen', hl: 'highlighter', eraser: 'eraser', laser: 'laser pointer', select: 'select tool', hand: 'move tool' };
   const STUDENT_TOOLS = ['pen', 'hl', 'eraser', 'laser', 'select'];
-  const MIN_Z = 0.1, MAX_Z = 8;
+  const MIN_Z = 0.25, MAX_Z = 4;                 // zoom limits: 25% to 400%
   const LASER_MS = 1100;
   const ERASER_PX = 12;
   const TAB_H = 24;
@@ -417,7 +417,7 @@
   function beginStroke(p, pid) {
     const tool = me.tool === 'hl' ? 'hl' : 'pen';
     const [x, y] = toWorld(p.x, p.y);
-    const s = mkStroke({ id: role.sid + ':' + randCode(8), by: role.sid, tool, color: me.color, w: SIZES[tool][me.size] / cam.z, pts: [r2(x), r2(y)] });
+    const s = mkStroke({ id: role.sid + ':' + randCode(8), by: role.sid, tool, color: me.color, w: SIZES[tool][me.size], pts: [r2(x), r2(y)] });
     strokes.set(s.id, s);
     act = { kind: 'draw', pid, s, t0: now(), lx: p.x, ly: p.y, out: [] };
     net.begin(s);
@@ -925,7 +925,7 @@
       rm.act = selectStart(x, y, 4 * rmScale());
     } else {
       const tool = t === 'hl' ? 'hl' : 'pen';
-      const base = SIZES[tool][me.size] * rmScale();
+      const base = SIZES[tool][me.size];   // same thickness as the mouse pen, however big the reMarkable box is
       const pressure = tool === 'pen';
       const s = mkStroke({
         id: role.sid + ':' + randCode(8), by: role.sid, tool, color: me.color,
