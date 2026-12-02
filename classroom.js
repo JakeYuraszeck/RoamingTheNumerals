@@ -8,6 +8,15 @@
 (() => {
   'use strict';
 
+  // Browsers keep each file of the site for a while, so right after an update a page can arrive older than this
+  // script. If the page doesn't match, load it again, fresh (once).
+  const BUILD = '6';
+  const pageBuild = document.querySelector('meta[name="rtn-build"]');
+  if (!pageBuild || pageBuild.content !== BUILD) {
+    const u = new URL(location.href);
+    if (u.searchParams.get('fresh') !== BUILD) { u.searchParams.set('fresh', BUILD); location.replace(u.href); return; }
+  }
+
   // ---------- settings ----------
   const TEACHER = 'Jake';
   const PREFIX = 'rtn-classroom-v1-';            // keeps our room ids apart from others on the public PeerJS server
@@ -1930,7 +1939,7 @@
       if (!rm.act) {
         const el = uiAt(pt);
         if (el) { rm.ui = { el, pt }; rmCursor(null); rmHoverUi(el); dirty = true; return; }
-        closePops();
+        closePops(true);
         rmHoverUi(null);
         if (rm.hover) rmCursor(null);
         rmBegin(x, y, num(m.p));
