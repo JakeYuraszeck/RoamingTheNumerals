@@ -488,16 +488,26 @@
   }
 
   // ---------- opening a canvas: the board ----------
+  // While a canvas opens (its pictures can take a moment), a loading card covers the page.
+  function loading(on) {
+    const l = $('#cv-loading');
+    if (on) { l.hidden = false; return; }
+    requestAnimationFrame(() => requestAnimationFrame(() => { l.classList.add('going'); setTimeout(() => { l.hidden = true; l.classList.remove('going'); }, 250); }));
+  }
   async function openCanvas(code, id) {
-    const c = classrooms.get(code);
-    const d = await canvasDir(code, id);
-    const info = await readJson(d, 'info.json', { name: id, created: Date.now() });
-    const board = await readJson(d, 'board.json', null);
-    const state = board ? await loadPictures(d, board) : {};
-    state.students = c.students;          // who has been let in belongs to the classroom, not the canvas
-    c.lastCanvas = id;
-    await saveClass(c);
-    startBoard(c, id, d, info, state);
+    loading(true);
+    try {
+      const c = classrooms.get(code);
+      const d = await canvasDir(code, id);
+      const info = await readJson(d, 'info.json', { name: id, created: Date.now() });
+      $('#cv-load-name').textContent = info.name || '';
+      const board = await readJson(d, 'board.json', null);
+      const state = board ? await loadPictures(d, board) : {};
+      state.students = c.students;          // who has been let in belongs to the classroom, not the canvas
+      c.lastCanvas = id;
+      await saveClass(c);
+      startBoard(c, id, d, info, state);
+    } finally { loading(false); }
   }
   function startBoard(c, id, d, info, state) {
     setUrl({ c: c.code, canvas: id, open: '' });
@@ -508,6 +518,7 @@
     B.host({
       room: c.code,
       title: `${nameOf(c)} · ${info.name}`,
+      canvas: `${c.code}/${id}`,
       data: state,
       save: (st, thumbs) => saveBoard(c, d, info, st, thumbs, written),
       upload: (f, stack) => { const p = uploading.then(() => saveUpload(d, f, stack)); uploading = p.catch(() => {}); return p; },
@@ -523,6 +534,8 @@
         if (part && part.pick !== pages) { part.set(pages); saveRes(); }
       },
       back: () => { location.href = `${location.pathname}?c=${encodeURIComponent(c.code)}`; },
+      // Saved web windows (address, zoom, crop), in folders, for every classroom.
+      webLib: { load: () => readJson(data, 'web-windows.json', null), save: lib => writeJson(data, 'web-windows.json', lib) },
     });
     buildPanels(c);
   }
@@ -530,13 +543,19 @@
   // ---------- panels on the board ----------
   // Students (the board's own), Notes and Resources all sit on the right, side by side, Students outermost.
   // On a small screen they come up from the bottom, so only one at a time.
-  const PANELS = ['panel', 'notes-panel', 'res-panel'];
+  const PANELS = ['panel', 'web-panel', 'notes-panel', 'res-panel'];
+  // Close a panel the way its own button would.
+  function closePanel(id) {
+    if (id === 'panel') $('#panel-close').click();
+    else if ($('#' + id + '-btn')) $('#' + id + '-btn').click();
+    else { const x = $('#' + id + ' .panel-head .x'); if (x) x.click(); }
+  }
   const narrow = () => innerWidth <= 700;
   function layoutPanels() {
     let open = PANELS.map(id => $('#' + id)).filter(p => p && !p.hidden);
     if (narrow() && open.length > 1) {
       // The window got small with several open: close all but one.
-      for (const p of open.slice(1)) if (p.id === 'panel') $('#panel-close').click(); else $('#' + p.id + '-btn').click();
+      for (const p of open.slice(1)) closePanel(p.id);
       return;                                   // closing them lays the panels out again
     }
     if (narrow()) {
@@ -562,7 +581,7 @@
     const setOpen = open => {
       if (open && narrow()) {
         for (const other of PANELS) if (other !== id && $('#' + other) && !$('#' + other).hidden) {
-          if (other === 'panel') $('#panel-close').click(); else $('#' + other + '-btn').click();
+          closePanel(other);
         }
       }
       panel.hidden = !open;
@@ -577,9 +596,9 @@
     boardClass = c;
     // The Students panel opens and closes itself; the others move when it does.
     const stu = $('#panel');
-    new MutationObserver(layoutPanels).observe(stu, { attributes: true, attributeFilter: ['hidden'] });
+    for (const p of [stu, $('#web-panel')]) if (p) new MutationObserver(layoutPanels).observe(p, { attributes: true, attributeFilter: ['hidden'] });
     $('#panel-btn').addEventListener('click', () => {
-      if (narrow() && !stu.hidden) for (const id of ['notes-panel', 'res-panel']) if (!$('#' + id).hidden) $('#' + id + '-btn').click();
+      if (narrow() && !stu.hidden) for (const id of ['web-panel', 'notes-panel', 'res-panel']) if ($('#' + id) && !$('#' + id).hidden) closePanel(id);
     });
     addEventListener('resize', layoutPanels);
     buildNotesPanel(c);
@@ -615,35 +634,38 @@
 
   // Your resources, folder by folder: drag one onto the board, or click it to add it in view.
   const RES_TYPE = 'application/x-rtn-resource';
+  let refreshResPanel = () => {};          // set while a board's Resources panel is open
   function buildResPanel() {
     const { setOpen } = sidePanel(boardClass, 'res-panel', 'Resources', 'Your resources', `
       <p class="muted rp-hint">Drag one onto the board, or click it to add it where you're looking.</p>
+      <input id="rp-q" class="search rp-q" type="search" placeholder="Search by name or tag…" autocomplete="off" aria-label="Search your resources">
       <div id="rp-folders" class="rp-folders"></div>
       <p id="rp-none" class="muted" hidden>No resources yet. Add them on your Home page.</p>`);
     $('.sp-class', $('#res-panel')).remove();
     const keep = urlPool('panel');
     $('#rp-none').hidden = res.items.length > 0;
+    const items = files => {
+      const ul = el('ul', { class: 'rp-items' });
+      for (const it of files) {
+        const li = el('li');
+        const b = el('button', { type: 'button', class: 'rp-item', draggable: 'true', title: `${it.name}: drag onto the board, or click to add it` });
+        const th = el('span', { class: 'rp-thumb' });
+        thumbInto(th, it, keep);
+        b.append(th, el('span', { class: 'rp-name' }, it.name));
+        if (isStack(it)) b.title = `${it.name}: a stack of ${partsOf(it).length}, added as one picture you page through`;
+        b.addEventListener('dragstart', e => { e.dataTransfer.setData(RES_TYPE, it.id); e.dataTransfer.effectAllowed = 'copy'; });
+        b.addEventListener('click', () => { if (narrow()) setOpen(false); resInsert(it); });
+        const peek = el('button', { type: 'button', class: 'rp-peek', title: `Preview ${it.name}`, 'aria-label': `Preview ${it.name}` }, 'Preview');
+        peek.addEventListener('click', () => openPreview(it));
+        li.append(b, peek);
+        ul.append(li);
+      }
+      return ul;
+    };
     const tree = id => {
       const frag = document.createDocumentFragment();
       const files = filesIn(id);
-      if (files.length) {
-        const ul = el('ul', { class: 'rp-items' });
-        for (const it of files) {
-          const li = el('li');
-          const b = el('button', { type: 'button', class: 'rp-item', draggable: 'true', title: `${it.name}: drag onto the board, or click to add it` });
-          const th = el('span', { class: 'rp-thumb' });
-          thumbInto(th, it, keep);
-          b.append(th, el('span', { class: 'rp-name' }, it.name));
-          if (isStack(it)) b.title = `${it.name}: a stack of ${partsOf(it).length}, added as one picture you page through`;
-          b.addEventListener('dragstart', e => { e.dataTransfer.setData(RES_TYPE, it.id); e.dataTransfer.effectAllowed = 'copy'; });
-          b.addEventListener('click', () => { if (narrow()) setOpen(false); resInsert(it); });
-          const peek = el('button', { type: 'button', class: 'rp-peek', title: `Preview ${it.name}`, 'aria-label': `Preview ${it.name}` }, 'Preview');
-          peek.addEventListener('click', () => openPreview(it));
-          li.append(b, peek);
-          ul.append(li);
-        }
-        frag.append(ul);
-      }
+      if (files.length) frag.append(items(files));
       for (const f of subfolders(id)) {
         const det = el('details', { class: 'rp-folder' });
         det.open = !closed.has(f.id);
@@ -655,7 +677,17 @@
       }
       return frag;
     };
-    $('#rp-folders').append(tree(null));
+    // Typing in the search shows just the matches, in one list; an empty search shows the folders again.
+    refreshResPanel = () => {
+      if (!$('#rp-q')) return;
+      const q = $('#rp-q').value, box = $('#rp-folders');
+      $('#rp-q').hidden = !res.items.length;
+      if (!q.trim()) { box.replaceChildren(tree(null)); return; }
+      const hits = searchRes(q);
+      box.replaceChildren(hits.length ? items(hits) : el('p', { class: 'muted rp-empty' }, 'No resources match.'));
+    };
+    $('#rp-q').addEventListener('input', refreshResPanel);
+    refreshResPanel();
     // Caught first (capture), so the board's own file dropping leaves a resource alone.
     addEventListener('dragover', e => {
       if (!e.dataTransfer || ![...e.dataTransfer.types].includes(RES_TYPE)) return;
@@ -691,7 +723,7 @@
       for (const f of im.files || []) {
         try { srcs.push(await blobUrl(await (await pd.getFileHandle(f)).getFile())); } catch { /* missing page */ }
       }
-      if (srcs.length) images.push({ ...im, srcs, files: undefined });
+      if (srcs.length || im.web) images.push({ ...im, srcs, files: undefined });
     }
     return { ...board, images };
   }
@@ -904,7 +936,16 @@
   }
   // The whole file, large: a picture as it is, a PDF in the browser's own viewer.
   // A stack shows one file at a time, with arrows to page through it.
+  // A queue of new resources to label, one after another (after a drop on Home, or ticking Resource).
+  let pvQueue = null, pvItem = null, pvDirty = false;
+  function tagNew(items) {
+    items = items.filter(Boolean);
+    if (!items.length) return;
+    pvQueue = { list: items, at: 0 };
+    openPreview(items[0]);
+  }
   async function openPreview(it, at = 0) {
+    if (pvQueue && pvQueue.list[pvQueue.at] !== it) pvQueue = null;
     const parts = partsOf(it), n = parts.length;
     at = Math.max(0, Math.min(n - 1, at));
     const part = parts[at];
@@ -928,7 +969,165 @@
     $('#pv-open').href = url;
     $('#pv-dl').href = url;
     $('#pv-dl').download = part.name;
+    $('#pv-queue').hidden = !pvQueue;
+    $('#pv-next-new').hidden = !pvQueue;
+    if (pvQueue) {
+      const last = pvQueue.at === pvQueue.list.length - 1;
+      $('#pv-queue').textContent = `New file ${pvQueue.at + 1} of ${pvQueue.list.length}`;
+      $('#pv-next-new').textContent = last ? 'Done' : 'Next file ›';
+    }
+    const fresh = pvItem !== it;
+    pvItem = it;
+    if (fresh) $('#pv-tag-q').value = '';
+    renderTagBar();
     if (!$('#preview').open) $('#preview').showModal();
+    if (fresh) $('#pv-tag-q').focus();
+  }
+  async function renameResource(it) {
+    const n = (prompt(isStack(it) ? 'Name this stack' : 'Name this resource (the file itself keeps its name)', it.name) || '').trim().slice(0, 80);
+    if (!n || n === it.name) return false;
+    it.name = n; it.named = true;
+    await saveRes(); renderResources();
+    return true;
+  }
+
+  // ---------- tags ----------
+  // Short labels for what a resource practises (tags.js has the list, by area). Typing a new one makes your own tag.
+  const TAG_GROUPS = Array.isArray(window.RTN_TAGS) ? window.RTN_TAGS : [];
+  const tagKey = t => String(t).replace(/\s+/g, ' ').trim().toLowerCase();
+  const cleanTag = t => String(t || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+  const tagsOf = it => (Array.isArray(it.tags) ? it.tags : []);
+  const hasTag = (it, t) => tagsOf(it).some(x => tagKey(x) === tagKey(t));
+  // Every tag there is: your own (on a resource, not in the list) first, then the list's.
+  function allTags() {
+    const seen = new Set(), list = [], mine = [];
+    for (const g of TAG_GROUPS) for (const t of g.tags || []) {
+      const k = tagKey(t);
+      if (!seen.has(k)) { seen.add(k); list.push({ tag: t, group: g.group }); }
+    }
+    for (const it of res.items) for (const t of tagsOf(it)) {
+      const k = tagKey(t);
+      if (!seen.has(k)) { seen.add(k); mine.push({ tag: t, group: 'Your tags' }); }
+    }
+    mine.sort((a, b) => a.tag.localeCompare(b.tag));
+    return mine.concat(list);
+  }
+  // Tags for what's typed: every word has to start a word of the tag, or a word of its area ("geo" finds all of geometry).
+  const wordsOf = t => t.split(/[^a-z0-9]+/).filter(Boolean);
+  function findTags(q) {
+    const words = tagKey(q).split(' ').filter(Boolean), hits = [];
+    for (const e of allTags()) {
+      const t = tagKey(e.tag), tw = wordsOf(t), gw = wordsOf(e.group.toLowerCase());
+      let s = 0;
+      for (const w of words) {
+        if (t.startsWith(w)) s += 4;
+        else if (tw.some(x => x.startsWith(w))) s += 3;
+        else if (gw.some(x => x.startsWith(w))) s += 0.5;
+        else { s = -1; break; }
+      }
+      if (s >= 0) hits.push({ ...e, s: s + (t === words.join(' ') ? 10 : 0) });
+    }
+    return hits.sort((a, b) => b.s - a.s || a.tag.localeCompare(b.tag));
+  }
+  async function setTag(it, tag, on) {
+    tag = cleanTag(tag);
+    if (!tag) return;
+    const rest = tagsOf(it).filter(x => tagKey(x) !== tagKey(tag));
+    it.tags = on ? rest.concat(tag) : rest;
+    if (!it.tags.length) delete it.tags;
+    pvDirty = true;
+    await saveRes();
+  }
+  let tagHi = 0;              // the highlighted match (arrow keys move it, Enter adds it)
+  function renderTagBar() {
+    const it = pvItem;
+    if (!it) return;
+    const chosen = $('#pv-chosen');
+    chosen.replaceChildren(...tagsOf(it).map(t => {
+      const x = el('button', { type: 'button', 'aria-label': `Remove the tag ${t}`, title: 'Remove' }, '×');
+      x.addEventListener('click', async () => { await setTag(it, t, false); renderTagBar(); $('#pv-tag-q').focus(); });
+      const c = el('span', { class: 'tag-chip' }, t);
+      c.append(x);
+      return c;
+    }));
+    $('#pv-no-tags').hidden = tagsOf(it).length > 0;
+    renderTagList();
+  }
+  function tagOpt(it, tag, extra = '') {
+    const on = hasTag(it, tag);
+    const b = el('button', { type: 'button', class: 'tag-opt' + (on ? ' on' : '') + extra, 'aria-pressed': String(on) }, tag);
+    b.title = on ? 'Already on this resource: click to take it off' : 'Add this tag';
+    b.addEventListener('click', async () => { await setTag(it, tag, !hasTag(it, tag)); renderTagBar(); $('#pv-tag-q').focus(); });
+    return b;
+  }
+  function renderTagList() {
+    const it = pvItem, box = $('#pv-tag-list'), q = $('#pv-tag-q').value;
+    box.replaceChildren();
+    if (!q.trim()) {
+      tagHi = -1;
+      // Nothing typed: every tag, by area.
+      let group = null;
+      for (const e of allTags()) {
+        if (e.group !== group) { group = e.group; box.append(el('h4', {}, group)); }
+        box.append(tagOpt(it, e.tag));
+      }
+      return;
+    }
+    const hits = findTags(q).slice(0, 80), typed = cleanTag(q);
+    const opts = hits.map(e => tagOpt(it, e.tag));
+    if (!hits.some(e => tagKey(e.tag) === tagKey(typed))) {
+      const b = tagOpt(it, typed, ' new');
+      b.textContent = `New tag: "${typed}"`;
+      b.title = 'Make this your own tag and add it';
+      opts.push(b);
+    }
+    tagHi = Math.max(0, Math.min(tagHi, opts.length - 1));
+    opts.forEach((b, i) => b.classList.toggle('hi', i === tagHi));
+    box.append(...opts);
+  }
+  function wireTags() {
+    const q = $('#pv-tag-q');
+    q.addEventListener('input', () => { tagHi = 0; renderTagList(); });
+    q.addEventListener('keydown', e => {
+      const opts = $$('.tag-opt', $('#pv-tag-list'));
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (!opts.length) return;
+        tagHi = (tagHi + (e.key === 'ArrowDown' ? 1 : -1) + opts.length) % opts.length;
+        opts.forEach((b, i) => b.classList.toggle('hi', i === tagHi));
+        opts[tagHi].scrollIntoView({ block: 'nearest' });
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        const b = opts[tagHi] || opts[0];
+        if (!q.value.trim() || !b) return;
+        q.value = '';
+        b.click();
+      } else if (e.key === 'Escape' && q.value) {
+        e.preventDefault();             // the first Escape clears the search, the next closes the preview
+        q.value = '';
+        renderTagList();
+      }
+    });
+    $('#pv-next-new').addEventListener('click', () => {
+      if (!pvQueue || pvQueue.at >= pvQueue.list.length - 1) { $('#preview').close(); return; }
+      pvQueue.at++;
+      openPreview(pvQueue.list[pvQueue.at]);
+    });
+    $('#pv-rename').addEventListener('click', async () => {
+      if (pvItem && await renameResource(pvItem)) $('#pv-name').textContent = pvItem.name;
+    });
+  }
+  // A resource matches a search when every word is in its name, one of its tags, or its folder's name.
+  function resMatches(it, q) {
+    const words = tagKey(q).split(' ').filter(Boolean);
+    const hay = [it.name, ...partsOf(it).map(p => p.name), ...tagsOf(it), folderPath(folderById(it.folder) ? it.folder : null)].join(' | ').toLowerCase();
+    return words.every(w => hay.includes(w));
+  }
+  // Best first: a tag that is exactly what was typed, then a tag starting with it, then the rest; newest first within each.
+  function searchRes(q) {
+    const k = tagKey(q);
+    const rank = it => (tagsOf(it).some(t => tagKey(t) === k) ? 0 : tagsOf(it).some(t => tagKey(t).startsWith(k)) ? 1 : 2);
+    return res.items.filter(it => resMatches(it, q)).sort((a, b) => rank(a) - rank(b) || (b.added || 0) - (a.added || 0));
   }
   function wirePreview() {
     const d = $('#preview');
@@ -939,7 +1138,12 @@
       if (e.key === 'ArrowLeft' && !$('#pv-prev').disabled) $('#pv-prev').click();
       if (e.key === 'ArrowRight' && !$('#pv-next').disabled) $('#pv-next').click();
     });
-    d.addEventListener('close', () => { $('#pv-body').replaceChildren(); urlPool('preview'); });
+    d.addEventListener('close', () => {
+      $('#pv-body').replaceChildren(); urlPool('preview');
+      pvQueue = null; pvItem = null;
+      if (pvDirty) { pvDirty = false; renderResources(); refreshResPanel(); }
+    });
+    wireTags();
   }
   // Out of your resources for good: the copies (every file of a stack) and the preview.
   async function dropResource(it) {
@@ -968,8 +1172,12 @@
     const had = resourceOf(code, canvas, file);
     if (on && !had) {
       const part = await copyUpload(code, canvas, file);
-      res.items.push({ id: B.randCode(8), ...part, folder: null, added: Date.now() });
-      toast(`"${file}" is now a resource.`, 2000);
+      const it = { id: B.randCode(8), ...part, folder: null, added: Date.now() };
+      res.items.push(it);
+      await saveRes();
+      toast(`"${file}" is now a resource. Give it some tags.`, 2500);
+      tagNew([it]);
+      return;
     } else if (!on && had) await unresource(code, canvas, file);
     await saveRes();
   }
@@ -982,7 +1190,10 @@
       const it = { id: B.randCode(8), folder: null, added: Date.now() };
       setParts(it, parts);
       res.items.push(it);
-      toast(`The stack of ${parts.length} is now a resource.`, 2000);
+      await saveRes();
+      toast(`The stack of ${parts.length} is now a resource. Give it some tags.`, 2500);
+      tagNew([it]);
+      return;
     }
     await saveRes();
   }
@@ -1077,10 +1288,34 @@
   const FOLDER_TYPE = 'application/x-rtn-folder';
   async function renderResources() {
     const keep = urlPool('home-res');
-    const box = $('#res-folders');
+    const box = $('#res-folders'), found = $('#res-found'), q = $('#res-q').value;
     box.replaceChildren();
+    found.replaceChildren();
     $('#res-none').hidden = res.items.length > 0 || res.folders.length > 0;
+    $('#res-q').hidden = !res.items.length;
+    const searching = !!q.trim() && res.items.length > 0;
+    found.hidden = !searching;
+    box.hidden = searching;
+    if (searching) {
+      // Searching: the matches in one list, each with the folder it's in.
+      const hits = searchRes(q);
+      if (!hits.length) found.append(el('p', { class: 'muted' }, 'No resources match. Try fewer letters, or another tag.'));
+      else {
+        found.append(el('p', { class: 'muted res-where' }, `${hits.length} match${hits.length > 1 ? 'es' : ''}`));
+        const ul = el('ul', { class: 'files res-list' });
+        for (const it of hits) ul.append(resRow(it, keep, true));
+        found.append(ul);
+      }
+      return;
+    }
     if (res.items.length || res.folders.length) box.append(folderSection(null, keep));
+  }
+  // Search by a tag: put it in the search box.
+  function searchTag(t) {
+    const q = $('#res-q');
+    q.value = t;
+    renderResources();
+    q.focus();
   }
   function folderSection(id, keep) {
     const f = folderById(id), shut = !!f && closed.has(id);
@@ -1163,7 +1398,7 @@
     return sec;
   }
   let draggingRes = null;               // the resource being dragged (its id can't be read until the drop)
-  function resRow(it, keep) {
+  function resRow(it, keep, where = false) {
     const li = el('li', { class: 'file-row res-row' + (isStack(it) ? ' stack-row' : ''), draggable: 'true' });
     li.addEventListener('dragstart', e => { draggingRes = it; e.dataTransfer.setData(RES_TYPE, it.id); e.dataTransfer.effectAllowed = 'move'; li.classList.add('dragging'); });
     li.addEventListener('dragend', () => { draggingRes = null; li.classList.remove('dragging'); });
@@ -1187,8 +1422,26 @@
     const th = el('button', { type: 'button', class: 'res-thumb', title: `Preview ${it.name}`, 'aria-label': `Preview ${it.name}` });
     thumbInto(th, it, keep);
     th.addEventListener('click', () => openPreview(it));
-    const name = el('button', { type: 'button', class: 'res-name', title: 'Preview' }, it.name);
+    const name = el('button', { type: 'button', class: 'res-name', title: 'Preview and tag' }, it.name);
     name.addEventListener('click', () => openPreview(it));
+    const main = el('div', { class: 'res-main' });
+    main.append(name);
+    if (where) main.append(el('span', { class: 'muted res-where' }, folderById(it.folder) ? `in ${folderPath(it.folder)}` : 'Not in a folder'));
+    if (tagsOf(it).length) {
+      const tg = el('div', { class: 'res-tags' });
+      for (const t of tagsOf(it)) {
+        const b = el('button', { type: 'button', class: 'res-tag', title: `Show everything tagged "${t}"` }, t);
+        b.addEventListener('click', () => searchTag(t));
+        tg.append(b);
+      }
+      main.append(tg);
+    }
+    const tagBtn = el('button', { type: 'button', class: 'link-btn' }, 'Tags');
+    tagBtn.title = 'Add or remove tags';
+    tagBtn.addEventListener('click', () => openPreview(it));
+    const ren = el('button', { type: 'button', class: 'link-btn' }, 'Rename');
+    ren.title = 'Change the name shown here (the file itself keeps its name)';
+    ren.addEventListener('click', () => renameResource(it));
     const c = it.from && classrooms.get(it.from.code);
     const move = el('select', { 'aria-label': `Folder for ${it.name}`, class: 'res-move' });
     move.append(el('option', { value: '' }, 'Not in a folder'), ...folderList().map(({ f, depth }) => el('option', { value: f.id }, '\u00a0\u00a0'.repeat(depth) + f.name)));
@@ -1202,17 +1455,12 @@
       await saveRes(); renderResources();
     });
     const from = isStack(it) ? `Stack of ${partsOf(it).length}` : c ? nameOf(c) : it.from ? '' : 'From your computer';
-    li.append(el('span', { class: 'drag', 'aria-hidden': 'true' }, '⠿'), th, name, el('span', { class: 'muted file-size' }, from));
+    li.append(el('span', { class: 'drag', 'aria-hidden': 'true' }, '⠿'), th, main, el('span', { class: 'muted file-size' }, from), tagBtn, ren);
     if (isStack(it)) {
-      const ren = el('button', { type: 'button', class: 'link-btn' }, 'Rename');
-      ren.addEventListener('click', async () => {
-        const n = (prompt('Name this stack', it.name) || '').trim().slice(0, 80);
-        if (n) { it.name = n; it.named = true; await saveRes(); renderResources(); }
-      });
       const un = el('button', { type: 'button', class: 'link-btn' }, 'Unstack');
       un.title = 'Split this stack back into separate files';
       un.addEventListener('click', () => unstack(it));
-      li.append(ren, un);
+      li.append(un);
     }
     li.append(move, x);
     return li;
@@ -1221,19 +1469,25 @@
   const boardable = f => /^image\/(png|jpeg|gif|webp|bmp|svg\+xml)$/.test(f.type) || f.type === 'application/pdf' || isPdfName(f.name);
   let adding = Promise.resolve();
   function addResourceFiles(files, folder) {
-    const list = [...files], ok = list.filter(boardable), skipped = list.length - ok.length;
-    if (!ok.length) { toast('Only pictures and PDFs can be resources.', 4000); return; }
+    const raw = [...files];
+    if (!raw.some(f => boardable(f) || B.isHeic(f))) { toast('Only pictures and PDFs can be resources.', 4000); return; }
     // One drop at a time, so two never pick the same file name.
     adding = adding.then(async () => {
       $('#home-drop').hidden = true;
+      // iPhone photos (HEIC) are kept as JPEGs, which every browser can show.
+      const conv = await B.convertHeic(raw, toast), ok = conv.filter(f => f && boardable(f)), skipped = raw.filter(f => !boardable(f) && !B.isHeic(f)).length;
+      if (!ok.length) return;
       toast(`Adding ${ok.length} file${ok.length > 1 ? 's' : ''}…`, 60000);
       let added = 0;
+      const fresh = [];
       try {
         const d = await dirPath('resources');
         for (const f of ok) {
           const name = await freeName(d, f.name || 'picture');
           await writeFile(d, name, f);
-          res.items.push({ id: B.randCode(8), file: name, name: f.name || name, size: f.size, folder, from: null, added: Date.now() });
+          const it = { id: B.randCode(8), file: name, name: f.name || name, size: f.size, folder, from: null, added: Date.now() };
+          res.items.push(it);
+          fresh.push(it);
           added++;
         }
       } catch { /* reported below */ }
@@ -1242,6 +1496,7 @@
       const where = folder ? ` to "${folderPath(folder)}"` : '';
       toast(added < ok.length ? `Added ${added} of ${ok.length}. Could not save the rest to your folder.`
         : `Added ${added} resource${added > 1 ? 's' : ''}${where}.${skipped ? ` Skipped ${skipped} that ${skipped > 1 ? "aren't" : "isn't a"} picture${skipped > 1 ? 's or PDFs' : ' or PDF'}.` : ''}`, 4500);
+      tagNew(fresh);
     });
   }
   // While files are dragged over the dashboard: on Home, a hint where to drop them; elsewhere, the browser mustn't open them.
@@ -1449,6 +1704,7 @@
   $('#import-ignore').addEventListener('click', ignoreOld);
   $('#import-delete').addEventListener('click', deleteOld);
   $('#res-new-folder').addEventListener('click', () => newResFolder(null));
+  $('#res-q').addEventListener('input', () => renderResources());
   wirePreview();
   wireFileDrop();
   $('#cv-name').addEventListener('input', e => { current.name = e.target.value.trim(); saveSoon(); });

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <!-- Must match BUILD in classroom.js. Raise both (and the ?v= below) whenever the classroom changes. -->
-  <meta name="rtn-build" content="12">
+  <meta name="rtn-build" content="13">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex, nofollow">
   <title>Teaching | Roaming the Numerals</title>
@@ -12,8 +12,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gelasio&display=swap">
-  <link rel="stylesheet" href="classroom.css?v=12">
-  <link rel="stylesheet" href="teach.css?v=12">
+  <link rel="stylesheet" href="classroom.css?v=13">
+  <link rel="stylesheet" href="teach.css?v=13">
 </head>
 <body data-page="teach">
 
@@ -83,6 +83,8 @@
           </div>
           <p class="muted">Drop pictures and PDFs from your computer here, or tick Resource next to a file on a classroom's page. Drag them between folders, or drop one on another to stack them. On a canvas, open Resources to drag them onto the board.</p>
           <section class="card">
+            <input id="res-q" class="search res-q" type="search" placeholder="Search resources by name or tag…" autocomplete="off" aria-label="Search resources">
+            <div id="res-found" class="res-found" hidden></div>
             <div id="res-folders" class="res-folders"></div>
             <p id="res-none" class="muted" hidden>No resources yet. Drop pictures or PDFs here, or open a classroom and tick <strong>Resource</strong> next to any of its files.</p>
           </section>
@@ -177,17 +179,38 @@
         <span id="pv-page"></span>
         <button id="pv-next" type="button" class="chip" aria-label="Next file in the stack">›</button>
       </div>
+      <span id="pv-queue" class="pv-queue" hidden></span>
+      <button id="pv-next-new" type="button" class="chip" hidden>Next file ›</button>
+      <button id="pv-rename" type="button" class="chip">Rename</button>
       <a id="pv-open" class="chip" target="_blank" rel="noopener">Open in a new tab</a>
       <a id="pv-dl" class="chip" download>Download</a>
       <button id="pv-close" type="button" class="x" aria-label="Close the preview">×</button>
     </div>
-    <div id="pv-body" class="pv-body"></div>
+    <div class="pv-main">
+      <div id="pv-body" class="pv-body"></div>
+      <aside id="pv-tags" class="pv-tags" aria-label="Tags">
+        <h3>Tags</h3>
+        <div id="pv-chosen" class="tag-chips"></div>
+        <p id="pv-no-tags" class="muted pv-no-tags">No tags yet.</p>
+        <input id="pv-tag-q" class="search" type="search" placeholder="Search tags…" autocomplete="off" aria-label="Search tags">
+        <div id="pv-tag-list" class="pv-tag-list"></div>
+      </aside>
+    </div>
   </dialog>
 
   <div id="dash-toast" class="toast" role="status" aria-live="polite" hidden></div>
 
+  <div id="cv-loading" class="cv-loading" role="status" hidden>
+    <div class="cv-load-card">
+      <svg class="cv-load-pen" viewBox="0 0 120 40" aria-hidden="true"><path d="M6 30 C 22 4, 34 4, 42 22 S 62 38, 74 18 S 100 6, 114 20"/></svg>
+      <p class="cv-load-title">Opening your canvas…</p>
+      <p id="cv-load-name" class="cv-load-name"></p>
+    </div>
+  </div>
+
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-  <script src="classroom.js?v=12"></script>
-  <script src="teach.js?v=12"></script>
+  <script src="classroom.js?v=13"></script>
+  <script src="tags.js?v=13"></script>
+  <script src="teach.js?v=13"></script>
 </body>
 </html>
