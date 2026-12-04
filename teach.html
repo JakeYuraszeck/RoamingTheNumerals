@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <!-- Must match BUILD in classroom.js. Raise both (and the ?v= below) whenever the classroom changes. -->
+  <meta name="rtn-build" content="12">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Teaching | Roaming the Numerals</title>
+  <link rel="icon" href="favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="32x32" href="Images/favicon-32.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gelasio&display=swap">
+  <link rel="stylesheet" href="classroom.css?v=12">
+  <link rel="stylesheet" href="teach.css?v=12">
+</head>
+<body data-page="teach">
+
+  <!-- Before the dashboard: this browser needs the classroom folder -->
+  <main id="gate" class="gate" hidden>
+    <section class="gate-card" aria-labelledby="gate-h">
+      <img class="gate-logo" src="Logo%20and%20Color%20Pallet/Logo-shape.png" alt="" width="400" height="437">
+      <p class="kicker">Roaming the Numerals</p>
+      <h1 id="gate-h">Teaching</h1>
+      <p id="gate-text" class="gate-lead"></p>
+      <button id="gate-btn" class="btn" type="button" hidden></button>
+      <p id="gate-fine" class="fine"></p>
+    </section>
+  </main>
+
+  <!-- THE DASHBOARD: classrooms, notes, canvases -->
+  <div id="dash" class="dash" hidden>
+    <header class="dash-top">
+      <div class="dash-brand"><img src="Logo%20and%20Color%20Pallet/Logo-shape.png" alt="" width="400" height="437"><span>Teaching</span></div>
+      <div class="dash-store">
+        <span class="dash-store-label">Saving to <strong id="store-name"></strong></span>
+        <button id="store-change" type="button" class="chip">Change folder</button>
+      </div>
+    </header>
+
+    <div id="import-bar" class="import-bar" hidden>
+      <span id="import-text"></span>
+      <button id="import-btn" type="button" class="chip">Import them</button>
+      <button id="import-ignore" type="button" class="chip">Ignore</button>
+      <button id="import-delete" type="button" class="link-btn danger">Delete them from this browser</button>
+    </div>
+
+    <div class="dash-body">
+      <aside class="dash-list" aria-label="Classrooms">
+        <button id="home-btn" type="button" class="class-item home-item"><span class="ci-name">Home</span><span id="home-count" class="ci-meta"></span></button>
+        <button id="new-class" type="button" class="btn new-class">+ New classroom</button>
+        <input id="search" class="search" type="search" placeholder="Search names, notes, to-dos" aria-label="Search classrooms" autocomplete="off">
+        <ul id="class-list" class="class-list"></ul>
+        <p id="list-empty" class="muted list-empty" hidden></p>
+        <label class="toggle small-toggle"><input type="checkbox" id="show-archived"> Show archived</label>
+      </aside>
+
+      <main id="detail" class="detail" aria-live="polite">
+        <article id="home" class="home">
+          <section id="recent" class="recent" hidden>
+            <h2 class="home-h">Recent canvases</h2>
+            <ul id="recent-list" class="canvases recent-list"></ul>
+          </section>
+          <div class="home-head">
+            <h2>To-do</h2>
+            <label class="toggle small-toggle"><input type="checkbox" id="home-done"> Show done</label>
+          </div>
+          <p class="muted">Everything on your lists, from every classroom. Drag <span aria-hidden="true">⠿</span> to change the order.</p>
+          <section class="card">
+            <ul id="home-actions" class="actions"></ul>
+            <p id="home-none" class="muted" hidden></p>
+            <form id="home-add" class="add-action home-add">
+              <input id="home-add-text" maxlength="200" placeholder="Add an action item" aria-label="New action item">
+              <select id="home-add-class" aria-label="Which classroom"></select>
+              <button type="submit" class="chip">Add</button>
+            </form>
+          </section>
+
+          <div class="home-head">
+            <h2>Resources</h2>
+            <button id="res-new-folder" type="button" class="chip res-new">+ New folder</button>
+          </div>
+          <p class="muted">Drop pictures and PDFs from your computer here, or tick Resource next to a file on a classroom's page. Drag them between folders, or drop one on another to stack them. On a canvas, open Resources to drag them onto the board.</p>
+          <section class="card">
+            <div id="res-folders" class="res-folders"></div>
+            <p id="res-none" class="muted" hidden>No resources yet. Drop pictures or PDFs here, or open a classroom and tick <strong>Resource</strong> next to any of its files.</p>
+          </section>
+        </article>
+
+        <article id="class-view" hidden>
+          <div class="cv-head">
+            <input id="cv-name" class="cv-name" maxlength="60" aria-label="Classroom name" placeholder="Name this classroom">
+            <span id="cv-code" class="cv-code"></span>
+          </div>
+          <div class="cv-link">
+            <label for="cv-link">Student link</label>
+            <input id="cv-link" readonly>
+            <button id="cv-copy" type="button" class="chip">Copy</button>
+          </div>
+          <div class="cv-go">
+            <button id="cv-continue" type="button" class="btn"></button>
+            <button id="cv-new" type="button" class="btn btn-outline">New canvas</button>
+          </div>
+
+          <div class="cv-cols">
+            <section class="card">
+              <h3>Notes</h3>
+              <textarea id="cv-notes" class="notes" placeholder="What you talked about, what clicked, what to come back to…"></textarea>
+              <p id="cv-saved" class="saved-note" aria-live="polite"></p>
+            </section>
+            <section class="card">
+              <h3>To-do</h3>
+              <ul id="cv-actions" class="actions"></ul>
+              <form id="cv-add" class="add-action">
+                <input id="cv-add-text" maxlength="200" placeholder="Add an action item" aria-label="New action item">
+                <button type="submit" class="chip">Add</button>
+              </form>
+            </section>
+          </div>
+
+          <section class="card">
+            <h3>Canvases</h3>
+            <ul id="cv-canvases" class="canvases"></ul>
+            <p id="cv-no-canvas" class="muted" hidden>No canvases yet. Press New canvas to start one.</p>
+          </section>
+
+          <section class="card">
+            <h3>Files</h3>
+            <p class="muted card-note">Every picture and PDF added on this classroom's canvases. Tick <strong>Resource</strong> to keep a copy with your resources.</p>
+            <ul id="cv-files" class="files"></ul>
+            <p id="cv-no-files" class="muted" hidden>No pictures or PDFs added yet.</p>
+          </section>
+
+          <div class="cv-foot">
+            <button id="cv-archive" type="button" class="link-btn"></button>
+            <button id="cv-delete" type="button" class="link-btn danger">Delete this classroom</button>
+          </div>
+        </article>
+
+        <article id="canvas-view" hidden>
+          <button id="cz-back" type="button" class="link-btn">← Back to the classroom</button>
+          <div class="cz-head">
+            <input id="cz-name" class="cv-name" maxlength="60" aria-label="Canvas name">
+            <button id="cz-open" type="button" class="btn">Open this canvas</button>
+          </div>
+          <p id="cz-meta" class="muted"></p>
+          <section class="card">
+            <h3>Pages</h3>
+            <ul id="cz-pages" class="pages"></ul>
+            <p id="cz-no-pages" class="muted" hidden>Page previews appear once the canvas has been opened and saved.</p>
+          </section>
+          <section class="card">
+            <h3>Files</h3>
+            <ul id="cz-files" class="files"></ul>
+            <p id="cz-no-files" class="muted" hidden>No pictures or PDFs added yet.</p>
+          </section>
+          <div class="cv-foot">
+            <button id="cz-delete" type="button" class="link-btn danger">Delete this canvas</button>
+          </div>
+        </article>
+      </main>
+    </div>
+  </div>
+
+  <!-- THE BOARD: filled in by classroom.js when a canvas opens -->
+  <div id="app" hidden></div>
+
+  <div id="home-drop" class="home-drop" hidden><span>Drop pictures or PDFs to add them to your resources.<br><small>Drop on a folder to put them straight in it.</small></span></div>
+
+  <!-- A resource, large (on Home and on a board) -->
+  <dialog id="preview" class="preview" aria-labelledby="pv-name">
+    <div class="pv-head">
+      <div class="pv-title"><h2 id="pv-name"></h2><p id="pv-meta" class="muted"></p></div>
+      <div id="pv-nav" class="pv-nav" hidden>
+        <button id="pv-prev" type="button" class="chip" aria-label="Previous file in the stack">‹</button>
+        <span id="pv-page"></span>
+        <button id="pv-next" type="button" class="chip" aria-label="Next file in the stack">›</button>
+      </div>
+      <a id="pv-open" class="chip" target="_blank" rel="noopener">Open in a new tab</a>
+      <a id="pv-dl" class="chip" download>Download</a>
+      <button id="pv-close" type="button" class="x" aria-label="Close the preview">×</button>
+    </div>
+    <div id="pv-body" class="pv-body"></div>
+  </dialog>
+
+  <div id="dash-toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script src="classroom.js?v=12"></script>
+  <script src="teach.js?v=12"></script>
+</body>
+</html>

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <!-- Must match BUILD in classroom.js. Raise both (and the ?v= below) whenever the classroom changes. -->
-  <meta name="rtn-build" content="6">
+  <meta name="rtn-build" content="12">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -18,32 +18,23 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gelasio&display=swap">
-  <link rel="stylesheet" href="classroom.css?v=6">
+  <link rel="stylesheet" href="classroom.css?v=12">
 </head>
 <body>
 
-  <!-- START: join with a code, or (for Jake) start a classroom -->
+  <!-- NO LINK: a student opened the page without their classroom link -->
   <main id="landing" class="gate" hidden>
-    <a class="gate-back" href="index.html">← Roaming the Numerals</a>
     <section class="gate-card" aria-labelledby="landing-h">
       <img class="gate-logo" src="Logo%20and%20Color%20Pallet/Logo-shape.png" alt="" width="400" height="437">
       <p class="kicker">Roaming the Numerals</p>
       <h1 id="landing-h">Classroom</h1>
-      <p class="gate-lead">A shared whiteboard for our lessons. Write and work problems together on a laptop, tablet or phone.</p>
+      <p class="gate-lead">Open the classroom link Jake sent you. Or type the room code from that link here.</p>
       <form id="land-form">
         <label class="field">Room code
-          <input id="land-code" class="code-input" required maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false">
+          <input id="land-code" class="code-input" required maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false">
         </label>
-        <label class="field">Your first name
-          <input id="land-name" required maxlength="24" autocomplete="given-name">
-        </label>
-        <button class="btn" type="submit">Join the classroom</button>
+        <button class="btn" type="submit">Go to the classroom</button>
       </form>
-      <div class="gate-teacher">
-        <h2>Teaching?</h2>
-        <ul id="my-rooms" class="my-rooms" hidden></ul>
-        <button id="start-btn" class="btn btn-outline" type="button">Start a new classroom</button>
-      </div>
     </section>
   </main>
 
@@ -65,140 +56,10 @@
   </main>
 
   <!-- THE BOARD -->
-  <div id="app" hidden>
-    <canvas id="board" aria-label="Shared whiteboard"></canvas>
-    <canvas id="minimap" class="minimap" aria-label="Map of the page. Tap to go there."></canvas>
-
-    <header class="topbar">
-      <div class="tb-brand"><img src="Logo%20and%20Color%20Pallet/Logo-shape.png" alt="" width="400" height="437"><span>Classroom</span></div>
-      <span id="status" class="status" data-state="wait"><span class="dot"></span><span id="status-text">Connecting…</span></span>
-      <div id="pager" class="pager">
-        <button id="page-prev" type="button" class="host-only" aria-label="Previous page" title="Previous page (Page Up)">‹</button>
-        <span id="page-label">Page 1</span>
-        <button id="page-next" type="button" class="host-only" aria-label="Next page" title="Next page (Page Down)">›</button>
-        <button id="page-add" type="button" class="host-only" aria-label="Add a page" title="Add a new page">+</button>
-      </div>
-      <div class="tb-right">
-        <div class="zoom" id="zoom-ctl">
-          <button id="zoom-out" type="button" aria-label="Zoom out">−</button>
-          <button id="zoom-reset" type="button" title="Back to 100%">100%</button>
-          <button id="zoom-in" type="button" aria-label="Zoom in">+</button>
-        </div>
-        <button id="fs-btn" class="icon-chip" type="button" aria-label="Full screen" title="Full screen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
-        <button id="panel-btn" class="chip host-only" type="button" aria-expanded="false" aria-controls="panel">Students <span id="student-count" class="count">0</span></button>
-      </div>
-    </header>
-
-    <div id="banner" class="banner" role="status" hidden></div>
-    <button id="sel-del" type="button" class="sel-del" hidden>Delete</button>
-    <div id="pic-bar" class="pic-bar host-only" role="toolbar" aria-label="Picture" hidden>
-      <span id="pic-pages" class="pic-group"><button id="pic-prev" type="button" aria-label="Previous page of this picture" title="Previous page">‹</button><span id="pic-page" class="pic-page"></span><button id="pic-next" type="button" aria-label="Next page of this picture" title="Next page">›</button></span>
-      <button id="pic-crop" type="button" aria-pressed="false" title="Choose which part of the page shows">Crop</button>
-      <span id="pic-zoom" class="pic-group" hidden><button id="pic-zout" type="button" aria-label="Zoom out inside the picture" title="Zoom out">−</button><button id="pic-zin" type="button" aria-label="Zoom in inside the picture" title="Zoom in">+</button></span>
-      <button id="pic-out" type="button" title="Take this page out into a picture of its own">Take page out</button>
-      <button id="pic-del" type="button" class="pic-del">Delete</button>
-    </div>
-
-    <nav id="toolbar" class="toolbar" aria-label="Drawing tools">
-      <button id="tb-grip" type="button" class="tb-grip" aria-label="Move the toolbar" title="Drag to move the toolbar. Double-tap to put it back."><svg viewBox="0 0 24 24"><circle cx="9" cy="6" r="1.5"/><circle cx="15" cy="6" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="18" r="1.5"/><circle cx="15" cy="18" r="1.5"/></svg></button>
-      <div id="tool-buttons" class="tb-tools">
-        <button type="button" data-tool="pen" aria-label="Pen" title="Pen (P)"><svg viewBox="0 0 24 24"><path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 013 3L8 19z"/><path d="M14.5 6.5l3 3"/></svg></button>
-        <button type="button" data-tool="hl" aria-label="Highlighter" title="Highlighter (H)"><svg viewBox="0 0 24 24"><path d="M9 14l-4 4v2h5l2-2"/><path d="M9 14l3 3 8-8-3-3z"/><path d="M4 22h16" opacity=".5"/></svg></button>
-        <button type="button" data-tool="eraser" aria-label="Eraser" title="Eraser (E)"><svg viewBox="0 0 24 24"><path d="M8 20h12"/><path d="M4.5 15.5l9-9a2 2 0 012.8 0l2.2 2.2a2 2 0 010 2.8L11 19H8z"/><path d="M9.5 10.5l5 5"/></svg></button>
-        <button type="button" data-tool="laser" aria-label="Laser pointer" title="Laser pointer (L)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg></button>
-        <button type="button" data-tool="select" aria-label="Select and move" title="Select and move (S): draw a loop around writing, then drag it"><svg viewBox="0 0 24 24"><path d="M5 3.5l12.5 8-5.2 1.4 3 5.6-2.3 1.2-3-5.6L6 17.6z"/></svg></button>
-        <button type="button" data-tool="hand" aria-label="Move the board" title="Move the board (V, or hold Space)"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/></svg></button>
-      </div>
-      <button id="style-btn" type="button" class="tb-style" aria-haspopup="true" aria-expanded="false" aria-controls="style-pop" aria-label="Colour and thickness" title="Colour and thickness"><span class="style-dot"></span></button>
-      <span id="locked-note" class="locked-note" hidden><span class="style-dot"></span><span id="locked-text"></span></span>
-      <span class="tb-sep" aria-hidden="true"></span>
-      <button id="undo-btn" type="button" aria-label="Undo" title="Undo (Ctrl+Z)"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 010 11H11"/></svg></button>
-      <button id="redo-btn" type="button" aria-label="Redo" title="Redo (Ctrl+Y)"><svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 000 11H13"/></svg></button>
-      <button id="more-btn" type="button" aria-label="More options" title="More options" aria-haspopup="true" aria-expanded="false" aria-controls="more-pop"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button>
-    </nav>
-
-    <div id="style-pop" class="pop" hidden>
-      <div id="swatches" class="swatches" aria-label="Colour"></div>
-      <div id="sizes" class="sizes" aria-label="Thickness"></div>
-    </div>
-
-    <div id="more-pop" class="pop menu" hidden>
-      <button id="paper-btn" type="button" class="host-only" aria-haspopup="true" aria-expanded="false" aria-controls="paper-pop">Paper <span id="paper-name" class="menu-note"></span></button>
-      <button id="insert-btn" type="button" class="host-only">Insert a picture or PDF…</button>
-      <button id="rm-btn" type="button" class="host-only" role="menuitemcheckbox" aria-checked="false">reMarkable pen <span id="rm-status" class="menu-note"></span></button>
-      <button id="rm-rotate" type="button" class="host-only sub" hidden>Rotate the reMarkable page</button>
-      <button id="pdf-btn" type="button">Save all pages as a PDF</button>
-      <button id="save-btn" type="button">Save this page as a picture</button>
-      <button id="clear-mine-btn" type="button">Clear my writing</button>
-      <button id="clear-btn" type="button" class="host-only danger">Clear the whole page</button>
-    </div>
-
-    <div id="paper-pop" class="pop paper-pop host-only" hidden>
-      <div class="pop-title">Paper for this page</div>
-      <div id="papers" class="papers"></div>
-      <label class="toggle"><input type="checkbox" id="paper-all"> Use it on every page</label>
-    </div>
-
-    <aside id="panel" class="panel host-only" aria-label="Students" hidden>
-      <div class="panel-head">
-        <h2>Students</h2>
-        <button id="panel-close" type="button" class="x" aria-label="Hide the students panel">×</button>
-      </div>
-      <div class="invite-box">
-        <p>Room <strong id="room-code"></strong>. Send this link to your student:</p>
-        <div class="invite-row">
-          <input id="invite-link" readonly aria-label="Invite link">
-          <button id="copy-btn" type="button" class="chip">Copy</button>
-        </div>
-      </div>
-      <ul id="roster" class="roster"></ul>
-      <p id="roster-empty" class="muted">No students yet.</p>
-      <button id="bring-all" type="button" class="wide">Bring everyone to my view</button>
-      <button id="follow-all" type="button" class="wide follow-all">Lock everyone to my view</button>
-
-      <section id="ctl" class="ctl" hidden>
-        <h3 id="ctl-title" class="ctl-head"></h3>
-        <div class="ctl-card">
-          <div class="ctl-label">Tool</div>
-          <div id="ctl-tools" class="seg"></div>
-          <div class="ctl-label">Colour</div>
-          <div id="ctl-colors" class="swatches small"></div>
-          <div class="ctl-label">Thickness</div>
-          <div id="ctl-sizes" class="seg"></div>
-        </div>
-        <div class="ctl-card">
-          <div class="ctl-label">Limits</div>
-          <label class="toggle"><input type="checkbox" id="ctl-locktools"> Lock their tools</label>
-          <label class="toggle"><input type="checkbox" id="ctl-lockview"> Lock their view (only you move it)</label>
-          <label class="toggle"><input type="checkbox" id="ctl-paused"> Pencils down (pause their pen)</label>
-        </div>
-        <div class="ctl-card">
-          <div class="ctl-label">Actions</div>
-          <div class="ctl-actions">
-            <button id="ctl-find" type="button">Find on the board</button>
-            <button id="ctl-bring" type="button">Bring to my view</button>
-            <button id="ctl-clear" type="button">Clear their writing on this page</button>
-            <button id="ctl-remove" type="button" class="danger">Remove from class</button>
-          </div>
-        </div>
-        <p class="muted small-print">Drag a student's name tab to move their view. Drag a corner to zoom them in or out.</p>
-      </section>
-    </aside>
-
-    <div id="overlay" class="overlay" hidden>
-      <div class="overlay-card" role="alertdialog" aria-labelledby="ov-title" aria-describedby="ov-text">
-        <div class="spinner" id="ov-spin" aria-hidden="true"></div>
-        <h2 id="ov-title"></h2>
-        <p id="ov-text"></p>
-        <button id="ov-btn" type="button" class="btn" hidden></button>
-      </div>
-    </div>
-    <input id="insert-file" type="file" accept="image/*,application/pdf,.pdf" multiple hidden>
-    <div id="rm-cursor" class="rm-cursor" hidden></div>
-    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
-  </div>
+  <!-- THE BOARD: filled in by classroom.js -->
+  <div id="app" hidden></div>
 
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-  <script src="classroom.js?v=6"></script>
+  <script src="classroom.js?v=12"></script>
 </body>
 </html>
