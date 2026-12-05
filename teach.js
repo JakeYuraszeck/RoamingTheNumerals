@@ -135,7 +135,8 @@
       await showClassroom(c);
       if (cz && params.has('open')) openCanvas(c, cz);
       else if (cz) showCanvas(cz);
-    } else showHome();
+    } else if (params.has('settings')) showSettings();
+    else showHome();
   }
 
   // ---------- files ----------
@@ -254,6 +255,7 @@
     current = c;
     setUrl({ c: code });
     $('#home').hidden = true;
+    $('#settings-view').hidden = true;
     $('#canvas-view').hidden = true;
     $('#class-view').hidden = false;
     $('#cv-name').value = c.name;
@@ -405,11 +407,24 @@
     setUrl({});
     $('#class-view').hidden = true;
     $('#canvas-view').hidden = true;
+    $('#settings-view').hidden = true;
     $('#home').hidden = false;
     refreshTodos();
     renderList();
     renderRecent();
     renderResources();
+  }
+  // ---------- settings: their own page, from the gear on Home ----------
+  function showSettings() {
+    current = null;
+    setUrl({ settings: '' });
+    $('#class-view').hidden = true;
+    $('#canvas-view').hidden = true;
+    $('#home').hidden = true;
+    $('#settings-view').hidden = false;
+    renderList();
+    renderSettings();
+    $('#detail').scrollTop = 0;
   }
   function renderHome() {
     const showDone = $('#home-done').checked;
@@ -2745,6 +2760,8 @@
   // ---------- wiring ----------
   $('#new-class').addEventListener('click', newClassroom);
   $('#home-btn').addEventListener('click', showHome);
+  $('#set-open').addEventListener('click', showSettings);
+  $('#set-back').addEventListener('click', showHome);
   $('#home-done').addEventListener('change', renderHome);
   $('#home-add').addEventListener('submit', e => {
     e.preventDefault();

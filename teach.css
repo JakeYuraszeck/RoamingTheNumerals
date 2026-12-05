@@ -410,3 +410,10 @@
 .set-done{margin:6px 0 0;color:#2a7a4a;font-weight:600}
 .sk-praise{margin:8px 0 4px;font-size:14px}
 .sk-praise .muted{font-weight:400;font-size:12.5px}
+
+/* The gear in Home's top corner opens Settings, a page of its own */
+#home{position:relative}
+.set-gear{position:absolute;top:0;right:0;z-index:2;display:grid;place-items:center;width:40px;height:40px;padding:0;border:1px solid var(--line);border-radius:12px;background:#fff;color:var(--muted);cursor:pointer;transition:color .15s,transform .3s}
+.set-gear:hover,.set-gear:focus-visible{color:var(--accent);transform:rotate(45deg)}
+.settings-view .set-back{font-size:15px}
+#home>div.home-head:first-of-type,#home>.recent{padding-right:56px}

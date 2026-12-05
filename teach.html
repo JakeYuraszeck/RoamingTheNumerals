@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <!-- Must match BUILD in classroom.js. Raise both (and the ?v= below) whenever the classroom changes. -->
-  <meta name="rtn-build" content="21">
+  <meta name="rtn-build" content="22">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex, nofollow">
   <title>Teaching | Roaming the Numerals</title>
@@ -12,8 +12,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gelasio&display=swap">
-  <link rel="stylesheet" href="classroom.css?v=21">
-  <link rel="stylesheet" href="teach.css?v=21">
+  <link rel="stylesheet" href="classroom.css?v=22">
+  <link rel="stylesheet" href="teach.css?v=22">
 </head>
 <body data-page="teach">
 
@@ -58,6 +58,7 @@
 
       <main id="detail" class="detail" aria-live="polite">
         <article id="home" class="home">
+          <button id="set-open" type="button" class="set-gear" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L4.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg></button>
           <section id="recent" class="recent" hidden>
             <h2 class="home-h">Recent canvases</h2>
             <ul id="recent-list" class="canvases recent-list"></ul>
@@ -121,6 +122,12 @@
             <p id="res-none" class="muted" hidden>No resources yet. Drop pictures or PDFs here, or open a classroom and tick <strong>Resource</strong> next to any of its files.</p>
           </section>
 
+        </article>
+
+        <article id="settings-view" class="home settings-view" hidden>
+          <div class="home-head">
+            <button id="set-back" type="button" class="link-btn set-back">← Home</button>
+          </div>
           <div class="home-head">
             <h2>Settings</h2>
           </div>
@@ -318,8 +325,8 @@
   </div>
 
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-  <script src="classroom.js?v=21"></script>
-  <script src="tags.js?v=21"></script>
-  <script src="teach.js?v=21"></script>
+  <script src="classroom.js?v=22"></script>
+  <script src="tags.js?v=22"></script>
+  <script src="teach.js?v=22"></script>
 </body>
 </html>
