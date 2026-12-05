@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <!-- Must match BUILD in classroom.js. Raise both (and the ?v= below) whenever the classroom changes. -->
-  <meta name="rtn-build" content="22">
+  <meta name="rtn-build" content="29">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex, nofollow">
   <title>Teaching | Roaming the Numerals</title>
@@ -12,8 +12,17 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gelasio&display=swap">
-  <link rel="stylesheet" href="classroom.css?v=22">
-  <link rel="stylesheet" href="teach.css?v=22">
+  <link rel="stylesheet" href="classroom.css?v=29">
+  <link rel="stylesheet" href="teach.css?v=29">
+  <script>
+    // Light or dark, before anything is drawn (Settings › Appearance). Students' pages are never dark.
+    (function () {
+      var t = 'auto';
+      try { t = localStorage.getItem('rtn-theme') || 'auto'; } catch (e) {}
+      var dark = t === 'dark' || (t === 'auto' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
+      document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    })();
+  </script>
 </head>
 <body data-page="teach">
 
@@ -63,65 +72,75 @@
             <h2 class="home-h">Recent canvases</h2>
             <ul id="recent-list" class="canvases recent-list"></ul>
           </section>
-          <div class="home-head">
-            <h2>To-do</h2>
-            <label class="toggle small-toggle"><input type="checkbox" id="home-done"> Show done</label>
+          <div class="home-cols">
+            <div class="home-col">
+              <section class="home-sec" aria-label="To-do">
+              <div class="home-head">
+                <h2>To-do</h2>
+                <label class="toggle small-toggle"><input type="checkbox" id="home-done"> Show done</label>
+              </div>
+              <p class="muted">Everything on your lists, from every classroom, and your Main list. Drag <span aria-hidden="true">⠿</span> to change the order, or press <span aria-hidden="true">✎</span> to change one.</p>
+              <section class="card">
+                <ul id="home-actions" class="actions"></ul>
+                <p id="home-none" class="muted" hidden></p>
+                <form id="home-add" class="add-action home-add">
+                  <input id="home-add-text" maxlength="200" placeholder="Add an action item" aria-label="New action item">
+                  <select id="home-add-class" aria-label="Which list"></select>
+                  <button type="submit" class="chip">Add</button>
+                </form>
+              </section>
+              </section>
+              <section class="home-sec" aria-label="RTNC ideas">
+              <div class="home-head">
+                <h2>RTNC ideas</h2>
+                <button id="ideas-export" type="button" class="chip ideas-export" title="Save every idea in a text file you can share">Export as text</button>
+                <button id="ideas-clear" type="button" class="chip ideas-clear" title="Delete every idea">Clear</button>
+              </div>
+              <p class="muted">Ideas for the Roaming the Numerals Classroom, jotted here or from the Notes on any board.</p>
+              <section class="card">
+                <form id="home-idea" class="add-action">
+                  <input id="home-idea-text" maxlength="500" placeholder="An idea for the classroom…" aria-label="New RTNC idea">
+                  <button type="submit" class="chip">Add</button>
+                </form>
+                <ul class="idea-list home-ideas"></ul>
+                <p id="home-ideas-none" class="muted" hidden>No ideas yet.</p>
+              </section>
+              </section>
+            </div>
+            <div class="home-col">
+              <section class="home-sec" aria-label="Tags">
+              <div class="home-head">
+                <h2>Tags</h2>
+              </div>
+              <p class="muted">The tags on resources, files, skill checks, and strengths, growths and weaknesses. A new tag typed anywhere joins this list.</p>
+              <section class="card">
+                <details id="tg-box" class="tg-box">
+                  <summary>Manage tags</summary>
+                  <form id="tg-add" class="add-action">
+                    <input id="tg-add-text" maxlength="40" placeholder="Add a tag…" aria-label="New tag">
+                    <button type="submit" class="chip">Add</button>
+                  </form>
+                  <input id="tg-q" class="search res-q" type="search" placeholder="Search tags…" autocomplete="off" aria-label="Search tags">
+                  <p class="muted tg-help">The number is how many things have the tag. <span aria-hidden="true">✎</span> renames it everywhere (typing another tag's name merges them), Merge folds it into another, <span aria-hidden="true">×</span> deletes it everywhere.</p>
+                  <div id="tg-list" class="tg-list"></div>
+                </details>
+              </section>
+              </section>
+              <section class="home-sec" aria-label="Resources">
+              <div class="home-head">
+                <h2>Resources</h2>
+                <button id="res-new-folder" type="button" class="chip res-new">+ New folder</button>
+                <button id="res-add" type="button" class="chip">Add files…</button>
+              </div>
+              <p class="muted">Drop pictures and PDFs from your computer here, or tick Resource next to a classroom's file. Drag them between folders, or drop one on another to stack them. On a canvas, open Resources to drag them onto the board.</p>
+              <section class="card">
+                <input id="res-q" class="search res-q" type="search" placeholder="Search resources by name or tag…" autocomplete="off" aria-label="Search resources">
+                <div id="res-folders" class="res-folders"></div>
+                <p id="res-none" class="muted" hidden>No resources yet. Drop pictures or PDFs here, or open a classroom and tick <strong>Resource</strong> next to any of its files.</p>
+              </section>
+              </section>
+            </div>
           </div>
-          <p class="muted">Everything on your lists, from every classroom, and your Main list. Drag <span aria-hidden="true">⠿</span> to change the order, or press <span aria-hidden="true">✎</span> to change one.</p>
-          <section class="card">
-            <ul id="home-actions" class="actions"></ul>
-            <p id="home-none" class="muted" hidden></p>
-            <form id="home-add" class="add-action home-add">
-              <input id="home-add-text" maxlength="200" placeholder="Add an action item" aria-label="New action item">
-              <select id="home-add-class" aria-label="Which list"></select>
-              <button type="submit" class="chip">Add</button>
-            </form>
-          </section>
-
-          <div class="home-head">
-            <h2>RTNC ideas</h2>
-            <button id="ideas-export" type="button" class="chip ideas-export" title="Save every idea in a text file you can share">Export as text</button>
-            <button id="ideas-clear" type="button" class="chip ideas-clear" title="Delete every idea">Clear</button>
-          </div>
-          <p class="muted">Ideas for the Roaming the Numerals Classroom, jotted here or from the Notes on any board.</p>
-          <section class="card">
-            <form id="home-idea" class="add-action">
-              <input id="home-idea-text" maxlength="500" placeholder="An idea for the classroom…" aria-label="New RTNC idea">
-              <button type="submit" class="chip">Add</button>
-            </form>
-            <ul class="idea-list home-ideas"></ul>
-            <p id="home-ideas-none" class="muted" hidden>No ideas yet.</p>
-          </section>
-
-          <div class="home-head">
-            <h2>Tags</h2>
-          </div>
-          <p class="muted">The tags on resources, files, skill checks, and strengths, growths and weaknesses. A new tag typed anywhere joins this list.</p>
-          <section class="card">
-            <details id="tg-box" class="tg-box">
-              <summary>Manage tags</summary>
-              <form id="tg-add" class="add-action">
-                <input id="tg-add-text" maxlength="40" placeholder="Add a tag…" aria-label="New tag">
-                <button type="submit" class="chip">Add</button>
-              </form>
-              <input id="tg-q" class="search res-q" type="search" placeholder="Search tags…" autocomplete="off" aria-label="Search tags">
-              <p class="muted tg-help">The number is how many things have the tag. <span aria-hidden="true">✎</span> renames it everywhere (typing another tag's name merges them), Merge folds it into another, <span aria-hidden="true">×</span> deletes it everywhere.</p>
-              <div id="tg-list" class="tg-list"></div>
-            </details>
-          </section>
-
-          <div class="home-head">
-            <h2>Resources</h2>
-            <button id="res-new-folder" type="button" class="chip res-new">+ New folder</button>
-            <button id="res-add" type="button" class="chip">Add files…</button>
-          </div>
-          <p class="muted">Drop pictures and PDFs from your computer here, or tick Resource next to a classroom's file. Drag them between folders, or drop one on another to stack them. On a canvas, open Resources to drag them onto the board.</p>
-          <section class="card">
-            <input id="res-q" class="search res-q" type="search" placeholder="Search resources by name or tag…" autocomplete="off" aria-label="Search resources">
-            <div id="res-folders" class="res-folders"></div>
-            <p id="res-none" class="muted" hidden>No resources yet. Drop pictures or PDFs here, or open a classroom and tick <strong>Resource</strong> next to any of its files.</p>
-          </section>
-
         </article>
 
         <article id="settings-view" class="home settings-view" hidden>
@@ -131,6 +150,44 @@
           <div class="home-head">
             <h2>Settings</h2>
           </div>
+          <section class="card set-card">
+            <h3>Appearance</h3>
+            <div class="set-seg set-theme" role="group" aria-label="Light or dark">
+              <button type="button" data-theme-pick="auto">Match my computer</button>
+              <button type="button" data-theme-pick="light">Light</button>
+              <button type="button" data-theme-pick="dark">Dark</button>
+            </div>
+            <p class="muted card-note">Dark changes this page and your side of the canvas, which becomes brown paper. Your students' screens stay as they are, and your ink looks the same to them.</p>
+          </section>
+          <section class="card set-card">
+            <h3>On a canvas</h3>
+            <p class="muted card-note">Every canvas opens like this. You can still change any of it on the canvas.</p>
+            <div class="set-grid">
+              <span class="set-l">Toolbar</span>
+              <div class="set-seg" id="set-tb" role="group" aria-label="Where the toolbar goes">
+                <button type="button" data-v="bottom">Bottom</button>
+                <button type="button" data-v="left">Left side</button>
+                <button type="button" data-v="right">Right side</button>
+              </div>
+              <span class="set-l">Pen</span>
+              <div class="set-ink"><div id="set-pen" class="swatches small" role="group" aria-label="Pen colour"></div><div class="set-seg" id="set-pen-size" role="group" aria-label="Pen thickness"></div></div>
+              <span class="set-l">Highlighter</span>
+              <div class="set-ink"><div id="set-hl" class="swatches small" role="group" aria-label="Highlighter colour"></div><div class="set-seg" id="set-hl-size" role="group" aria-label="Highlighter thickness"></div></div>
+              <label class="set-l" for="set-paper">Paper for a new canvas</label>
+              <div><select id="set-paper" class="set-select"></select></div>
+            </div>
+          </section>
+          <section class="card set-card">
+            <h3>Students</h3>
+            <div class="set-grid">
+              <span class="set-l">A new student starts with</span>
+              <div class="set-seg" id="set-stu" role="group" aria-label="What a new student starts with">
+                <button type="button" data-v="laser">The laser pointer, tools locked</button>
+                <button type="button" data-v="pen">A pen, every tool free</button>
+              </div>
+            </div>
+            <p class="muted card-note">Students you've already let in keep what you last gave them.</p>
+          </section>
           <section class="card set-card">
             <h3>Praise on correct steps</h3>
             <label class="toggle"><input type="checkbox" id="set-praise" class="praise-on"> When you mark a step Correct, the student also sees a word of praise</label>
@@ -145,6 +202,8 @@
           </section>
           <section class="card set-card">
             <h3>reMarkable pen</h3>
+            <label class="toggle"><input type="checkbox" id="set-rm-auto"> Look for the reMarkable pen whenever a canvas opens</label>
+            <p class="muted card-note">Off, the pen is switched on from the <strong>…</strong> menu on the canvas when you want it.</p>
             <p class="muted card-note">Write on the board with the reMarkable. A small helper (the bridge) on this computer reads the pen over the USB cable and passes it to the classroom page. On Windows:</p>
             <ol class="set-steps">
               <li>Make the bridge files: <button id="set-rm-save" type="button" class="chip">Make the bridge files</button>
@@ -203,9 +262,21 @@
               <p id="sk-empty" class="muted">No skill checks yet. On a canvas, pick the <strong>Skill check</strong> tool to mark a problem and each step the student takes.</p>
               <div id="sk-body" class="sk-body" hidden>
                 <div id="sk-review" class="sk-review" hidden></div>
-                <h4>Over time</h4>
+                <div class="sk-graph-head">
+                  <h4>Over time</h4>
+                  <select id="sk-range" aria-label="Which lesson days the graph shows">
+                    <option value="all">All time</option>
+                    <option value="4w">Last 4 weeks</option>
+                    <option value="3m">Last 3 months</option>
+                    <option value="6m">Last 6 months</option>
+                    <option value="custom">Dates I choose…</option>
+                  </select>
+                </div>
+                <div id="sk-dates" class="sk-dates" hidden>
+                  <label>From <input type="date" id="sk-from"></label>
+                  <label>to <input type="date" id="sk-to"></label>
+                </div>
                 <div id="sk-graph" class="sk-graph"></div>
-                <p id="sk-graph-note" class="muted sk-graph-note"></p>
                 <div id="sk-tags" class="sk-tags"></div>
                 <h4>By tag</h4>
                 <div id="sk-bytag"></div>
@@ -251,6 +322,17 @@
             </div>
             <p class="muted card-note">The skill checks on this canvas, in the same order as the Skill check window on its board. Drag <span aria-hidden="true">⠿</span> to change the order; click one to open it.</p>
             <p id="cz-sk-empty" class="muted" hidden>No skill checks on this canvas yet. Open the canvas and pick the Skill check tool.</p>
+            <div id="cz-graphbox" class="cz-graphbox" hidden>
+              <div class="sk-graph-head">
+                <h4>Problem by problem</h4>
+                <span class="sk-dates">
+                  <label>Problems <input type="number" id="cz-from" min="1" step="1" class="sk-num" aria-label="From problem"></label>
+                  <label>to <input type="number" id="cz-to" min="1" step="1" class="sk-num" aria-label="To problem"></label>
+                  <button id="cz-range-all" type="button" class="link-btn">All</button>
+                </span>
+              </div>
+              <div id="cz-graph" class="sk-graph"></div>
+            </div>
             <div id="cz-skills"></div>
           </section>
           <section class="card">
@@ -325,8 +407,8 @@
   </div>
 
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-  <script src="classroom.js?v=22"></script>
-  <script src="tags.js?v=22"></script>
-  <script src="teach.js?v=22"></script>
+  <script src="classroom.js?v=29"></script>
+  <script src="tags.js?v=29"></script>
+  <script src="teach.js?v=29"></script>
 </body>
 </html>

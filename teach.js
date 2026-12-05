@@ -186,10 +186,35 @@
   const MAIN = { code: 'main', main: true, name: 'Main', actions: [], ideas: [], notes: '', tags: { add: [], hide: [] }, settings: {} };
   // Settings (on Home): praise for correct steps, and its phrases.
   const PRAISE = ['Nice!', 'Wow!', 'Great work!', 'Awesome!', 'Well done!', 'Yes!', 'Nailed it!', 'Exactly!', 'Perfect!', 'You got it!', 'Brilliant!', 'Way to go!', 'Smart move!', 'Love it!'];
+  // Colours painted onto the page with the paintbrush: { selector: { bg, fg, bd, ring } }.
+  const HEX = /^#[0-9a-f]{6}$/i;
+  function tidyPaint(o) {
+    const out = {};
+    if (!o || typeof o !== 'object') return out;
+    for (const [k, v] of Object.entries(o).slice(0, 400)) {
+      if (typeof k !== 'string' || !k || k.length > 600 || /[{}<]/.test(k) || !v || typeof v !== 'object') continue;
+      const r = {};
+      for (const f of ['bg', 'fg', 'bd']) if (HEX.test(v[f])) r[f] = v[f].toLowerCase();
+      if (r.bd && v.ring) r.ring = true;
+      if (Object.keys(r).length) out[k] = r;
+    }
+    return out;
+  }
   const tidySettings = j => {
     const o = j && typeof j === 'object' ? j : {};
     const ph = Array.isArray(o.phrases) ? o.phrases.map(v => String(v || '').replace(/\s+/g, ' ').trim().slice(0, 40)).filter(Boolean) : PRAISE.slice();
-    return { praise: !!o.praise, phrases: ph };
+    const one = (v, list, d) => (list.includes(v) ? v : d);
+    const size = (v, d) => ([0, 1, 2].includes(v) ? v : d);
+    const cols = B.colors.map(c => c[0]), papers = B.papers.map(p => p[0]);
+    return { praise: !!o.praise, phrases: ph,
+      // How a canvas opens: the toolbar's spot, the pens, the paper of a new canvas, the reMarkable, new students.
+      tb: one(o.tb, ['bottom', 'left', 'right'], 'bottom'),
+      pen: one(o.pen, cols, '#1d1b2e'), penSize: size(o.penSize, 1),
+      hl: one(o.hl, cols, '#f5c400'), hlSize: size(o.hlSize, 1),
+      paper: one(o.paper, papers, B.defaultPaper),
+      rmAuto: !!o.rmAuto,
+      stuStart: one(o.stuStart, ['laser', 'pen'], 'laser'),
+      paint: tidyPaint(o.paint) };
   };
   async function loadMain() {
     const j = await readJson(data, 'main.json', null) || {};
@@ -537,7 +562,22 @@
     $('#cz-sk-count').textContent = list.length ? `${list.length} problem${list.length > 1 ? 's' : ''}` : '';
     $('#cz-sk-empty').hidden = list.length > 0;
     $('#cz-skills').replaceChildren(...(list.length ? [checkList(c, S, list, k => openCheck(c, k), () => renderCanvasSkills(id), 'cz-sk-list')] : []));
+    // The graph: problem by problem, in the order they were done, from one problem number to another.
+    if (czRange.id !== id) czRange = { id, from: 0, to: 0 };
+    $('#cz-graphbox').hidden = !list.length;
+    if (!list.length) return;
+    const n = list.length;
+    let from = clampN(czRange.from || 1, 1, n), to = clampN(czRange.to || n, 1, n);
+    if (from > to) [from, to] = [to, from];
+    for (const [i, v] of [['#cz-from', from], ['#cz-to', to]]) { const e = $(i); e.max = n; if (document.activeElement !== e) e.value = v; }
+    const nums = [], shown = [];
+    list.forEach((k, i) => { if (i + 1 >= from && i + 1 <= to) { nums.push(i + 1); shown.push(k); } });
+    const whole = from === 1 && to === n;
+    drawGraph($('#cz-graph'), shown, { by: 'problem', nums,
+      title: `Percent of steps by problem · ${whole ? (n === 1 ? 'the one problem' : `all ${n} problems`) : from === to ? `problem ${from}` : `problems ${from} to ${to}`} · ${$('#cz-name').value || 'this canvas'}` });
   }
+  let czRange = { id: null, from: 0, to: 0 };
+  const clampN = (v, a, b) => Math.min(b, Math.max(a, Math.round(+v) || a));
 
   // ---------- opening a canvas: the board ----------
   // While a canvas opens (its pictures can take a moment), a loading card covers the page.
@@ -572,6 +612,7 @@
     const written = new Set();          // picture files already in the folder
     let uploading = Promise.resolve();  // one upload at a time, so stacks.json and file names don't clash
     B.host({
+      prefs: { ...MAIN.settings },
       room: c.code,
       title: `${nameOf(c)} · ${info.name}`,
       canvas: `${c.code}/${id}`,
@@ -922,9 +963,36 @@
     saveSoon(MAIN);
     renderSettings();
   }
+  function setSetting(k, v) { MAIN.settings[k] = v; saveSoon(MAIN); renderSettings(); }
+  // Settings › On a canvas, Students, reMarkable: the buttons are made once, then only marked.
+  function buildCanvasSettings() {
+    const seg = (box, k) => { for (const b of $$('button', box)) b.addEventListener('click', () => setSetting(k, b.dataset.v)); };
+    seg($('#set-tb'), 'tb');
+    seg($('#set-stu'), 'stuStart');
+    for (const [box, k] of [['#set-pen', 'pen'], ['#set-hl', 'hl']]) for (const [c, n] of B.colors) {
+      const b = el('button', { type: 'button', class: 'swatch', 'aria-label': n, title: n, 'data-v': c });
+      b.style.setProperty('--c', c);
+      b.addEventListener('click', () => setSetting(k, c));
+      $(box).append(b);
+    }
+    for (const [box, k] of [['#set-pen-size', 'penSize'], ['#set-hl-size', 'hlSize']]) B.sizeNames.forEach((n, i) => {
+      const b = el('button', { type: 'button', 'data-v': String(i) }, n);
+      b.addEventListener('click', () => setSetting(k, i));
+      $(box).append(b);
+    });
+    for (const [k, n] of B.papers) $('#set-paper').append(el('option', { value: k }, n));
+    $('#set-paper').addEventListener('change', e => setSetting('paper', e.target.value));
+    $('#set-rm-auto').addEventListener('change', e => setSetting('rmAuto', e.target.checked));
+  }
   function renderSettings() {
     const S = MAIN.settings;
+    applyPaint();
     for (const b of $$('.praise-on')) b.checked = !!S.praise;
+    const mark = (box, v) => { for (const b of $$('[data-v]', $(box))) b.setAttribute('aria-pressed', String(b.dataset.v === String(v))); };
+    mark('#set-tb', S.tb); mark('#set-stu', S.stuStart);
+    mark('#set-pen', S.pen); mark('#set-hl', S.hl); mark('#set-pen-size', S.penSize); mark('#set-hl-size', S.hlSize);
+    $('#set-paper').value = S.paper;
+    $('#set-rm-auto').checked = !!S.rmAuto;
     const ul = $('#set-phrases');
     if (!ul) return;
     ul.replaceChildren(...S.phrases.map((ph, i) => {
@@ -936,6 +1004,178 @@
     }));
     $('#set-phrases-none').hidden = S.phrases.length > 0;
     $('#set-phrase-reset').hidden = PRAISE.every(p => S.phrases.includes(p));
+  }
+
+  // ---------- the paintbrush: colour any part of the page ----------
+  // A small brush on the right edge opens the RTN palette. Click a part of the page to choose it (Bigger and Smaller
+  // step out to what holds it, and back), then a colour for its fill, its words or its border. A part is remembered by
+  // where it sits on the page, not by which classroom is showing, so colouring part of one classroom's page colours it
+  // on every classroom's page (the canvas pages too); a part of a list (a canvas card, a to-do) colours them all.
+  // The palette: sixteen families chosen to sit beside the logo's magenta, cyan and indigo rather than repeat them
+  // (warm corals, golds and greens to answer the cool blues and pinks, then browns and greys to rest the eye), each
+  // from nearly white to nearly black in even steps of lightness. Rows scroll sideways.
+  const PAINT_PALETTE = [
+    ['Rose', ['#fbf5f7','#fedde8','#ffc5da','#ffaccc','#fe91be','#fe73b0','#f25ea2','#e44b93','#d33a85','#c12a77','#ae1a69','#9b0b5b','#87004e','#710141','#5d0034','#480128','#33051c','#1e0610']],
+    ['Coral', ['#fcf5f3','#ffdfd9','#fec9bf','#feb2a5','#fe9a8a','#ff7f6c','#fa6350','#ea5341','#d84433','#c53627','#b2291c','#9e1e12','#89150a','#740e06','#5f0a04','#490904','#340905','#1e0805']],
+    ['Apricot', ['#fcf5f1','#ffe0cd','#ffcbaa','#feb684','#fe9e58','#f58b35','#e47c22','#d36e0b','#bf6305','#ab5805','#974d04','#844203','#713802','#5f2e01','#4e2400','#3c1b01','#2c1201','#190c04']],
+    ['Marigold', ['#fbf6ee','#ffe3b5','#ffcf7e','#febb2f','#efab05','#dc9d01','#c99006','#b78307','#a57505','#936802','#825c05','#714f00','#614301','#513800','#422c00','#332100','#251700','#160e02']],
+    ['Lime', ['#f6f8ef','#e1f0ab','#cfe474','#bfd649','#b0c72c','#a2b710','#94a804','#869808','#788902','#6b7a02','#5e6c01','#525e00','#455001','#394202','#2e3500','#232900','#181d00','#0e1103']],
+    ['Sage', ['#f5f8f5','#daeeda','#c1e2c1','#abd5ab','#97c897','#84ba85','#74ac75','#659d67','#588f59','#4b804d','#3f7142','#356337','#2b552d','#224724','#1b391c','#142b15','#0e1e0f','#0a120a']],
+    ['Jade', ['#f3f8f6','#c9f2df','#a2eaca','#7edfb6','#5ad3a4','#33c694','#04b785','#09a679','#06966c','#058660','#047655','#046649','#04573e','#004933','#023b28','#002d1e','#002015','#02140c']],
+    ['Lagoon', ['#f2f8f8','#c2f2f4','#96e8ec','#6bdde3','#3fd0d7','#10c1c9','#0db1b8','#04a1a7','#079197','#078186','#057277','#026367','#045458','#014649','#01393b','#022b2d','#001f21','#021314']],
+    ['Sky', ['#f3f7fa','#cfecfe','#ade0fe','#87d3fe','#66c5f9','#47b6f0','#25a8e4','#0399d3','#0789be','#017bab','#056c97','#025e84','#005071','#03425e','#02354d','#00293c','#011d2c','#02111b']],
+    ['Indigo', ['#f5f7fb','#dee7fe','#c9d7fe','#b3c6ff','#9eb6ff','#8aa5fe','#7693fe','#6482f8','#5672ec','#4963de','#3d54ce','#3245bb','#2938a7','#202d90','#182377','#111a5d','#0c1342','#070d25']],
+    ['Violet', ['#f7f6fb','#ebe2ff','#decefe','#d2bafe','#c6a6ff','#ba91ff','#ae7cfa','#a16aef','#935ae1','#864ad2','#783bc0','#692ead','#5b2399','#4c1983','#3e126c','#2f0e54','#210b3b','#130922']],
+    ['Orchid', ['#f9f5fa','#fcdafd','#f9c2fc','#f3aaf7','#eb94f0','#e07fe6','#d46bdb','#c659ce','#b749bf','#a73aaf','#962c9e','#85208d','#74167a','#620e68','#500955','#3d0841','#2b082e','#19071a']],
+    ['Kraft', ['#f8f6f5','#f3e4d7','#ead3bd','#e0c2a6','#d5b291','#c8a27e','#ba936e','#ab8560','#9c7752','#8d6946','#7d5c3b','#6e4f31','#5f4328','#4f371f','#402c18','#312212','#22180d','#140e09']],
+    ['Stone', ['#f7f6f6','#ebe6e4','#ded5d2','#d1c6c1','#c3b6b0','#b5a7a0','#a79891','#998983','#8b7b74','#7d6e67','#6f605a','#61534d','#534741','#453a36','#382f2b','#2a2320','#1e1917','#110f0e']],
+    ['Slate', ['#f6f7f8','#e3e8ee','#d0d8e3','#bfc9d7','#aebacb','#9eacbe','#8e9db0','#7f8fa2','#718094','#647386','#576577','#4b5868','#3f4b5a','#343e4b','#29323d','#1f262e','#161a21','#0d1013']],
+    ['Graphite', ['#f7f7f7','#e7e7e9','#d7d7db','#c8c7cd','#b9b8bf','#aaa9b1','#9b9ba2','#8d8c94','#7f7e86','#717078','#63636a','#56555c','#49494f','#3d3c42','#313035','#252528','#1a1a1c','#0f0f11']],
+  ];
+  const PAINT_STATE = new Set(['on', 'dragging', 'done', 'open', 'archived', 'drop-here', 'stack-here', 'going', 'has-pic', 'boxed', 'sel']);
+  const paint = { on: false, el: null, sel: '', trail: [], what: 'bg' };
+  // The chosen part, found again if the page has redrawn it (a list is drawn afresh after a change).
+  function paintEl() {
+    if (paint.el && !paint.el.isConnected && paint.sel) { try { paint.el = document.querySelector(paint.sel); } catch { paint.el = null; } paint.trail = []; }
+    return paint.el;
+  }
+  // Where a part sits: from the nearest named part down, by kind and class; among look-alike neighbours, which one it
+  // is (but every item of a list is the same).
+  function paintSel(e) {
+    const parts = [];
+    for (let n = e; n && n !== document.body; n = n.parentElement) {
+      if (n.id) { parts.unshift('#' + CSS.escape(n.id)); break; }
+      const tag = n.tagName.toLowerCase(), cls = [...n.classList].filter(c => !PAINT_STATE.has(c));
+      let s = tag + cls.map(c => '.' + CSS.escape(c)).join('');
+      const par = n.parentElement;
+      if (par && !['UL', 'OL'].includes(par.tagName)) {
+        const kin = [...par.children].filter(k => k.tagName === n.tagName);
+        if (kin.filter(k => cls.every(c => k.classList.contains(c))).length > 1) s += `:nth-of-type(${kin.indexOf(n) + 1})`;
+      }
+      parts.unshift(s);
+    }
+    return parts.join(' > ');
+  }
+  function applyPaint() {
+    let st = document.getElementById('rtn-paint');
+    if (!st) { st = el('style', { id: 'rtn-paint' }); document.head.append(st); }
+    const rules = [];
+    for (const [sel, r] of Object.entries((MAIN.settings && MAIN.settings.paint) || {})) {
+      try { document.querySelector(sel); } catch { continue; }
+      if (r.bg) rules.push(`${sel}{background:${r.bg}!important}`);
+      if (r.fg) rules.push(`${sel}{color:${r.fg}!important;--ink:${r.fg};--muted:color-mix(in srgb,${r.fg} 78%,transparent)}`);
+      if (r.bd) rules.push(r.ring ? `${sel}{box-shadow:inset 0 0 0 2px ${r.bd}!important}` : `${sel}{border-color:${r.bd}!important}`);
+    }
+    st.textContent = rules.join('\n');
+  }
+  const KIND_NAMES = { BUTTON: 'Button', A: 'Link', H1: 'Heading', H2: 'Heading', H3: 'Heading', H4: 'Heading', P: 'Words', SPAN: 'Words', STRONG: 'Words', LABEL: 'Label', LI: 'List item', UL: 'List', OL: 'List', INPUT: 'Box', SELECT: 'Menu', TEXTAREA: 'Box', IMG: 'Picture', ASIDE: 'Side bar', HEADER: 'Top bar' };
+  function paintName(n) {
+    const kind = KIND_NAMES[n.tagName] || (n.classList.contains('card') ? 'Card' : 'Area');
+    const named = n.querySelector('.ci-name,.cc-name,h2,h3,h4');
+    const head = named ? named.textContent : n.matches('h1,h2,h3,h4,button,a,label,span,strong,p') ? n.textContent : n.getAttribute('aria-label') || '';
+    const t = String(head || '').replace(/\s+/g, ' ').trim();
+    let many = 0;
+    try { many = document.querySelectorAll(paintSel(n)).length; } catch { /* one */ }
+    return `${kind}${t ? ` “${t.length > 28 ? t.slice(0, 27) + '…' : t}”` : ''}${many > 1 ? ` (and ${many - 1} like it)` : ''}`;
+  }
+  function paintBox(box, n) {
+    if (!n) { box.hidden = true; return; }
+    const r = n.getBoundingClientRect();
+    box.hidden = false;
+    Object.assign(box.style, { left: r.left - 3 + 'px', top: r.top - 3 + 'px', width: r.width + 6 + 'px', height: r.height + 6 + 'px' });
+  }
+  function paintChoose(n) {
+    paint.el = n;
+    paint.sel = n ? paintSel(n) : '';
+    paintBox($('#paint-sel'), n);
+    $('#paint-chosen').textContent = n ? paintName(n) : 'Click any part of the page to choose it.';
+    $('#paint-bigger').disabled = !n || !n.parentElement || n.parentElement === $('#dash');
+    $('#paint-smaller').disabled = !paint.trail.length;
+    $('#paint-clear').disabled = !n || !(MAIN.settings.paint || {})[paintSel(n)];
+    for (const b of $$('#paint-pop .paint-sw')) b.disabled = !n;
+  }
+  function paintSet(col) {
+    const n = paintEl();
+    if (!n) return;
+    const sel = paintSel(n), P = MAIN.settings.paint || (MAIN.settings.paint = {}), r = { ...(P[sel] || {}) };
+    r[paint.what] = col;
+    if (paint.what === 'bd') r.ring = !(parseFloat(getComputedStyle(n).borderTopWidth) > 0);
+    P[sel] = r;
+    saveSoon(MAIN);
+    applyPaint();
+    requestAnimationFrame(() => paintChoose(paintEl()));
+  }
+  function paintMode(on) {
+    paint.on = on;
+    $('#paint-pop').hidden = !on;
+    $('#paint-btn').setAttribute('aria-expanded', String(on));
+    document.body.classList.toggle('painting', on);
+    if (!on) { paint.el = null; paint.trail = []; $('#paint-sel').hidden = $('#paint-hover').hidden = true; }
+    else paintChoose(null);
+  }
+  function buildPaint() {
+    const dash = $('#dash');
+    const btn = el('button', { id: 'paint-btn', type: 'button', class: 'paint-btn', 'aria-expanded': 'false', 'aria-controls': 'paint-pop', title: 'Paint the page with the RTN colours', 'aria-label': 'Paint the page' });
+    btn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 0 0 0 18c1.1 0 1.6-.8 1.6-1.6 0-.5-.2-.8-.5-1.2-.3-.3-.5-.7-.5-1.2 0-.9.7-1.6 1.6-1.6h1.9A4.9 4.9 0 0 0 21 10.5C21 6.4 17 3 12 3z" fill="#fff" stroke="currentColor" stroke-width="1.5"/><circle cx="7.5" cy="11" r="1.5" fill="#fa6350"/><circle cx="10" cy="7.2" r="1.5" fill="#febb2f"/><circle cx="14.6" cy="7.2" r="1.5" fill="#04b785"/><circle cx="17.3" cy="10.8" r="1.5" fill="#4963de"/></svg>';
+    const pop = el('aside', { id: 'paint-pop', class: 'paint-pop', 'aria-label': 'Paint the page', hidden: '' });
+    pop.innerHTML = `
+      <div class="paint-head"><h2>Paint the page</h2><button id="paint-x" type="button" class="x" aria-label="Stop painting">×</button></div>
+      <p id="paint-chosen" class="paint-chosen"></p>
+      <div class="paint-row"><button id="paint-bigger" type="button" class="chip">Bigger</button><button id="paint-smaller" type="button" class="chip">Smaller</button></div>
+      <div id="paint-what" class="paint-what" role="group" aria-label="What to colour">
+        <button type="button" data-w="bg">Fill</button><button type="button" data-w="fg">Words</button><button type="button" data-w="bd">Border</button>
+      </div>
+      <div id="paint-scroll" class="paint-scroll"><div id="paint-grid" class="paint-grid" role="group" aria-label="The palette"></div></div>
+      <label class="paint-own">Any colour <input id="paint-pick" type="color" value="#313b88"></label>
+      <div class="paint-row"><button id="paint-clear" type="button" class="link-btn">Clear this part</button><button id="paint-all" type="button" class="link-btn danger">Clear everything</button></div>
+      <p class="muted paint-note">Colouring part of a classroom's page colours it on every classroom; the same for the canvas pages.</p>`;
+    const hover = el('div', { id: 'paint-hover', class: 'paint-hover', hidden: '' }), chosen = el('div', { id: 'paint-sel', class: 'paint-mark', hidden: '' });
+    dash.append(btn, pop, hover, chosen);
+    const grid = $('#paint-grid');
+    grid.style.setProperty('--n', PAINT_PALETTE[0][1].length);
+    for (const [name, row] of PAINT_PALETTE) {
+      grid.append(el('span', { class: 'paint-fam' }, name));
+      row.forEach((c, k) => {
+        const b = el('button', { type: 'button', class: 'paint-sw', title: `${name} ${k + 1} · ${c}`, 'aria-label': `${name} ${k + 1}` });
+        b.style.setProperty('--c', c);
+        b.addEventListener('click', () => paintSet(c));
+        grid.append(b);
+      });
+    }
+    // The wheel scrolls the palette sideways (like the recent canvases), until it reaches an end.
+    const wrap = $('#paint-scroll');
+    wrap.addEventListener('wheel', e => {
+      if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      const max = wrap.scrollWidth - wrap.clientWidth, x = wrap.scrollLeft;
+      if ((e.deltaY > 0 && x >= max - 1) || (e.deltaY < 0 && x <= 0)) return;
+      e.preventDefault();
+      wrap.scrollLeft = x + e.deltaY;
+    }, { passive: false });
+    const markWhat = () => { for (const b of $$('#paint-what button')) b.setAttribute('aria-pressed', String(b.dataset.w === paint.what)); };
+    for (const b of $$('#paint-what button')) b.addEventListener('click', () => { paint.what = b.dataset.w; markWhat(); });
+    markWhat();
+    $('#paint-pick').addEventListener('change', e => paintSet(e.target.value));
+    btn.addEventListener('click', () => paintMode(!paint.on));
+    $('#paint-x').addEventListener('click', () => paintMode(false));
+    $('#paint-bigger').addEventListener('click', () => { const n = paint.el; if (n && n.parentElement) { paint.trail.push(n); paintChoose(n.parentElement); } });
+    $('#paint-smaller').addEventListener('click', () => { if (paint.trail.length) paintChoose(paint.trail.pop()); });
+    $('#paint-clear').addEventListener('click', () => { if (!paintEl() || !MAIN.settings.paint) return; delete MAIN.settings.paint[paint.sel]; saveSoon(MAIN); applyPaint(); requestAnimationFrame(() => paintChoose(paintEl())); });
+    $('#paint-all').addEventListener('click', () => {
+      const n = Object.keys(MAIN.settings.paint || {}).length;
+      if (!n || !confirm(`Clear every colour you've painted (${n} part${n > 1 ? 's' : ''})? The page goes back to its own colours.`)) return;
+      MAIN.settings.paint = {}; saveSoon(MAIN); applyPaint(); paintChoose(paint.el);
+    });
+    // While painting, a click chooses a part of the page instead of doing what it usually does.
+    const part = e => paint.on && e.target instanceof Element && e.target.closest('#dash') && !e.target.closest('#paint-pop, #paint-btn');
+    for (const t of ['pointerdown', 'mousedown', 'mouseup', 'dblclick', 'dragstart', 'submit', 'change', 'input']) document.addEventListener(t, e => { if (part(e)) { e.preventDefault(); e.stopPropagation(); } }, true);
+    document.addEventListener('click', e => { if (!part(e)) return; e.preventDefault(); e.stopPropagation(); paint.trail = []; paintChoose(e.target); }, true);
+    document.addEventListener('mousemove', e => { if (!paint.on) return; paintBox(hover, part(e) ? e.target : null); }, true);
+    document.addEventListener('scroll', () => { if (paint.on) { paintBox(chosen, paintEl()); hover.hidden = true; } }, true);
+    addEventListener('resize', () => { if (paint.on) paintBox(chosen, paintEl()); });
+    // Whenever the page redraws a part, the outline follows it.
+    new MutationObserver(() => { if (paint.on && paint.el && !paint.el.isConnected) paintChoose(paintEl()); }).observe($('#detail'), { childList: true, subtree: true });
+    new MutationObserver(() => { if (paint.on && paint.el && !paint.el.isConnected) paintChoose(paintEl()); }).observe($('.dash-list'), { childList: true, subtree: true });
+    addEventListener('keydown', e => { if (paint.on && e.key === 'Escape') paintMode(false); });
   }
 
   // The reMarkable pen: the bridge files, made next to the Classroom Data folder.
@@ -1374,6 +1614,27 @@
 
   // ---------- skills on the classroom's page ----------
   const skFilters = new Set();        // problem tags the graph is showing (none: every problem)
+  // Which lesson days the classroom graph shows: all, the last few weeks or months, or dates chosen.
+  let skRange = { pick: 'all', from: '', to: '' };
+  try { skRange = { ...skRange, ...JSON.parse(localStorage.getItem('rtn-teach-sk-range') || '{}') }; } catch { /* the default */ }
+  const isoOf = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  function rangeDates() {
+    const now = new Date(), back = { '4w': () => now.setDate(now.getDate() - 28), '3m': () => now.setMonth(now.getMonth() - 3), '6m': () => now.setMonth(now.getMonth() - 6) };
+    if (back[skRange.pick]) { const to = isoOf(new Date()); back[skRange.pick](); return { from: isoOf(now), to }; }
+    if (skRange.pick === 'custom') {
+      let { from, to } = skRange;
+      if (from && to && from > to) [from, to] = [to, from];
+      return { from, to };
+    }
+    return { from: '', to: '' };
+  }
+  function saveRange() { localStorage.setItem('rtn-teach-sk-range', JSON.stringify(skRange)); renderSkills(); }
+  // Sep 1 – Dec 5, 2026 (the year once, when both are in it).
+  function spanText(a, b) {
+    if (!b || a === b) return dayText(a);
+    const A = dayText(a), B = dayText(b);
+    return a.slice(0, 4) === b.slice(0, 4) ? `${A.replace(/,? \d{4}$/, '')} – ${B}` : `${A} – ${B}`;
+  }
   let skReviewAt = 0, skStepSort = localStorage.getItem('rtn-teach-sk-sort') || 'used';
   async function renderSkills() {
     const c = current, S = await skillsOf(c);
@@ -1410,8 +1671,19 @@
     const ptags = new Map();
     for (const k of checks) for (const t of k.tags) { const key = tagKey(t); if (!ptags.has(key)) ptags.set(key, { tag: t, n: 0 }); ptags.get(key).n++; }
     for (const k of [...skFilters]) if (!ptags.has(k)) skFilters.delete(k);
-    drawGraph(checks.filter(k => !skFilters.size || k.tags.some(t => skFilters.has(tagKey(t)))));
-    $('#sk-graph-note').textContent = skFilters.size ? `Showing problems tagged ${[...skFilters].map(k => ptags.get(k).tag).join(' or ')}.` : 'Showing every problem.';
+    const rg = rangeDates();
+    const shown = checks.filter(k => (!skFilters.size || k.tags.some(t => skFilters.has(tagKey(t)))) && (!rg.from || k.date >= rg.from) && (!rg.to || k.date <= rg.to));
+    $('#sk-range').value = skRange.pick;
+    $('#sk-dates').hidden = skRange.pick !== 'custom';
+    $('#sk-from').value = skRange.from || '';
+    $('#sk-to').value = skRange.to || '';
+    // The title: what's measured, along what, for which problems, over which days.
+    const days = shown.map(k => k.date).filter(Boolean).sort();
+    const from = rg.from || days[0], to = rg.to || days[days.length - 1];
+    const tagText = skFilters.size ? `problems tagged ${[...skFilters].map(k => ptags.get(k).tag).join(' or ')}` : 'every problem';
+    drawGraph($('#sk-graph'), shown, { by: 'date',
+      title: `Percent of steps by lesson day · ${tagText}${from ? ' · ' + spanText(from, to) : ''}`,
+      empty: checks.length ? 'No steps captured on these days for these problems.' : 'No steps captured yet.' });
     // Problems by tag.
     const by = $('#sk-bytag');
     by.replaceChildren();
@@ -1485,36 +1757,43 @@
     all.append(fhead, ptags.size ? plist : el('p', { class: 'muted' }, 'No problem tags yet.'),
       shead, stags.size ? slist : el('p', { class: 'muted' }, 'None yet. Tag a step when you capture it, or open a problem.'));
   }
-  // Percent of correct steps, corrected mistakes and mistakes over time: stacked bands across the lesson days,
-  // placed by date (a gap of weeks looks like weeks), with the key on the right.
-  function drawGraph(checks) {
-    const days = new Map();
-    for (const k of checks) {
-      const n = countSteps(k), d = days.get(k.date) || { ok: 0, fix: 0, miss: 0, probs: 0 };
-      d.ok += n.ok; d.fix += n.fix; d.miss += n.miss; d.probs++;
-      days.set(k.date, d);
-    }
-    const pts = [...days.entries()].filter(([, d]) => d.ok + d.fix + d.miss > 0).sort((a, b) => a[0].localeCompare(b[0]));
-    const box = $('#sk-graph');
-    if (!pts.length) { box.replaceChildren(el('p', { class: 'muted' }, 'No steps captured for these problems yet.')); return; }
+  // Percent of correct steps, corrected mistakes and mistakes: stacked bands across the lesson days (placed by date, so
+  // a gap of weeks looks like weeks), or across the problems of one canvas in the order they were done; the key on
+  // the right, and a title above saying what's shown.
+  function drawGraph(box, checks, o = {}) {
+    const byProb = o.by === 'problem';
     const dayN = iso => { const [y, m, d] = String(iso).split('-').map(Number); return Date.UTC(y || 1970, (m || 1) - 1, d || 1) / 864e5; };
+    let pts;
+    if (byProb) pts = checks.map((k, i) => { const n = countSteps(k); return { key: o.nums[i], pos: o.nums[i], ok: n.ok, fix: n.fix, miss: n.miss, probs: 1 }; });
+    else {
+      const days = new Map();
+      for (const k of checks) {
+        const n = countSteps(k), d = days.get(k.date) || { key: k.date, pos: dayN(k.date), ok: 0, fix: 0, miss: 0, probs: 0 };
+        d.ok += n.ok; d.fix += n.fix; d.miss += n.miss; d.probs++;
+        days.set(k.date, d);
+      }
+      pts = [...days.values()];
+    }
+    pts = pts.filter(d => d.ok + d.fix + d.miss > 0).sort((a, b) => a.pos - b.pos);
+    const head = el('p', { class: 'sk-graph-title' }, o.title || '');
+    if (!pts.length) { box.replaceChildren(head, el('p', { class: 'muted' }, o.empty || 'No steps captured for these problems yet.')); return; }
     const W = 660, H = 300, l = 46, r = 172, t = 34, b = 44, iw = W - l - r, ih = H - t - b;
-    const t0 = dayN(pts[0][0]), t1 = dayN(pts[pts.length - 1][0]), span = Math.max(1, t1 - t0);
-    // One day only: a flat band across the whole graph.
+    const t0 = pts[0].pos, t1 = pts[pts.length - 1].pos, span = Math.max(1, t1 - t0);
+    // One point only: a flat band across the whole graph.
     const one = pts.length === 1;
-    const X = iso => l + (one ? 0 : ((dayN(iso) - t0) / span) * iw), Y = v => t + ih - (v / 100) * ih;
+    const X = pos => l + (one ? 0 : ((pos - t0) / span) * iw), Y = v => t + ih - (v / 100) * ih;
     const NS = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(NS, 'svg');
     svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
     svg.setAttribute('class', 'sk-svg');
     svg.setAttribute('role', 'img');
-    svg.setAttribute('aria-label', 'Percent of correct steps, corrected mistakes and mistakes over time');
+    svg.setAttribute('aria-label', o.title || 'Percent of correct steps, corrected mistakes and mistakes');
     const mk = (tag, attrs, text, parent = svg) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); if (text != null) e.textContent = text; parent.append(e); return e; };
     mk('text', { x: 0, y: 14, class: 'sk-ytitle' }, 'Percent of steps');
     // The bands: correct at the bottom, corrected mistakes in the middle, mistakes on top.
     const ORDER = ['ok', 'fix', 'miss'];
-    const xs = one ? [l, l + iw] : pts.map(([day]) => X(day));
-    const rows = (one ? [pts[0], pts[0]] : pts).map(([, d]) => {
+    const xs = one ? [l, l + iw] : pts.map(p => X(p.pos));
+    const rows = (one ? [pts[0], pts[0]] : pts).map(d => {
       const total = d.ok + d.fix + d.miss;
       let acc = 0;
       return ORDER.map(k => { const lo = acc; acc += (d[k] / total) * 100; return [lo, k === 'miss' ? 100 : acc]; });
@@ -1529,27 +1808,29 @@
       mk('text', { x: l - 8, y: Y(v) + 4, 'text-anchor': 'end', class: 'sk-lab' }, String(v));
     }
     mk('line', { x1: l, x2: l + iw, y1: Y(0), y2: Y(0), class: 'sk-axis' });
-    // Each lesson day: a tick, and a strip to hover for that day's numbers.
-    pts.forEach(([day, d], i) => {
-      const x = one ? l + iw / 2 : X(day), total = d.ok + d.fix + d.miss;
+    // Each point: a tick, and a strip to hover for its numbers.
+    pts.forEach((d, i) => {
+      const x = one ? l + iw / 2 : X(d.pos), total = d.ok + d.fix + d.miss;
       mk('line', { x1: x, x2: x, y1: Y(0), y2: Y(0) + 5, class: 'sk-axis' });
-      const prev = i ? X(pts[i - 1][0]) : l, next = i < pts.length - 1 ? X(pts[i + 1][0]) : l + iw;
+      const prev = i ? X(pts[i - 1].pos) : l, next = i < pts.length - 1 ? X(pts[i + 1].pos) : l + iw;
       const x0 = one ? l : i ? (prev + x) / 2 : l, x1 = one ? l + iw : i < pts.length - 1 ? (x + next) / 2 : l + iw;
       const hit = mk('rect', { x: x0, y: t, width: Math.max(1, x1 - x0), height: ih, class: 'sk-hit' });
       const pc = k => Math.round((d[k] / total) * 100);
-      mk('title', {}, `${dayText(day)}: ${pc('ok')}% correct, ${pc('fix')}% corrected, ${pc('miss')}% mistakes (${total} steps, ${d.probs} problem${d.probs > 1 ? 's' : ''})`, hit);
+      const who = byProb ? `Problem ${d.key}` : dayText(d.key), more = byProb ? `${total} steps` : `${total} steps, ${d.probs} problem${d.probs > 1 ? 's' : ''}`;
+      mk('title', {}, `${who}: ${pc('ok')}% correct, ${pc('fix')}% corrected, ${pc('miss')}% mistakes (${more})`, hit);
     });
-    // Dates along the bottom, placed by time; any that would crowd the one before are left out.
+    // Along the bottom: the dates (or problem numbers), placed by time; any that would crowd the one before are left out.
     let lastX = -Infinity;
-    const lastI = pts.length - 1, short = iso => dayText(iso).replace(/, \d{4}$/, '');
-    pts.forEach(([day], i) => {
-      const x = one ? l + iw / 2 : X(day);
-      if (x - lastX < 58 && i !== lastI) return;
-      if (i === lastI && x - lastX < 58 && lastX > -Infinity) return;
+    const lastI = pts.length - 1, short = iso => dayText(iso).replace(/, \d{4}$/, ''), gap = byProb ? 22 : 58;
+    pts.forEach((d, i) => {
+      const x = one ? l + iw / 2 : X(d.pos);
+      if (x - lastX < gap && i !== lastI) return;
+      if (i === lastI && x - lastX < gap && lastX > -Infinity) return;
       lastX = x;
-      mk('text', { x, y: H - b + 20, 'text-anchor': i === 0 && !one ? 'start' : i === lastI && !one ? 'end' : 'middle', class: 'sk-lab' }, short(day));
+      mk('text', { x, y: H - b + 20, 'text-anchor': byProb || one ? 'middle' : i === 0 ? 'start' : i === lastI ? 'end' : 'middle', class: 'sk-lab' }, byProb ? String(d.key) : short(d.key));
     });
-    if (!one && new Date(t0 * 864e5).getUTCFullYear() !== new Date(t1 * 864e5).getUTCFullYear()) {
+    if (byProb) mk('text', { x: l + iw / 2, y: H - 4, 'text-anchor': 'middle', class: 'sk-lab' }, 'Problem, in the order you did them');
+    else if (!one && new Date(t0 * 864e5).getUTCFullYear() !== new Date(t1 * 864e5).getUTCFullYear()) {
       mk('text', { x: l, y: H - 4, class: 'sk-lab' }, String(new Date(t0 * 864e5).getUTCFullYear()));
       mk('text', { x: l + iw, y: H - 4, 'text-anchor': 'end', class: 'sk-lab' }, String(new Date(t1 * 864e5).getUTCFullYear()));
     }
@@ -1559,7 +1840,7 @@
       mk('rect', { x: l + iw + 22, y: y - 11, width: 14, height: 14, rx: 3, class: 'sk-key' }, null, g);
       mk('text', { x: l + iw + 44, y, class: 'sk-key-lab' }, KINDS[k][0] + 's', g);
     });
-    box.replaceChildren(svg);
+    box.replaceChildren(head, svg);
   }
   // A problem the student did, in full.
   function openCheck(c, k) {
@@ -2452,9 +2733,11 @@
     th.addEventListener('click', () => openPreview(L, it));
     const name = el('button', { type: 'button', class: 'res-name', title: 'Preview and tag' }, it.name);
     name.addEventListener('click', () => openPreview(L, it));
-    const main = el('div', { class: 'res-main' });
-    main.append(name);
-    if (where) main.append(el('span', { class: 'muted res-where' }, L.folderOf(it) ? `in ${L.folderPath(it.folder)}` : 'Not in a folder'));
+    // Two lines: the name and its tags, then where it's from and what can be done with it.
+    const main = el('div', { class: 'res-main' }), top = el('div', { class: 'res-top' }), acts = el('div', { class: 'res-acts' });
+    main.append(top, acts);
+    top.append(name);
+    if (where) top.append(el('span', { class: 'muted res-where' }, L.folderOf(it) ? `in ${L.folderPath(it.folder)}` : 'Not in a folder'));
     if (tagsOf(it).length) {
       const tg = el('div', { class: 'res-tags' });
       for (const t of tagsOf(it)) {
@@ -2462,7 +2745,7 @@
         b.addEventListener('click', () => { if (o.q) { o.q.value = t; drawLib(L, o); o.q.focus(); } });
         tg.append(b);
       }
-      main.append(tg);
+      top.append(tg);
     }
     const tagBtn = el('button', { type: 'button', class: 'link-btn' }, 'Tags');
     tagBtn.title = 'Add or remove tags';
@@ -2483,7 +2766,8 @@
       await dropItem(L, it);
       await L.save(); L.redraw();
     });
-    li.append(el('span', { class: 'drag', 'aria-hidden': 'true' }, '⠿'), th, main, el('span', { class: 'muted file-size' }, placeOf(L, it)));
+    li.append(el('span', { class: 'drag', 'aria-hidden': 'true' }, '⠿'), th, main);
+    acts.append(el('span', { class: 'muted file-size' }, placeOf(L, it)));
     if (L !== R) {
       // Keep a copy with your resources (a stack as one stacked resource).
       const lab = el('label', { class: 'res-check', title: 'Keep a copy with your resources' });
@@ -2495,16 +2779,17 @@
         box.disabled = false;
       });
       lab.append(box, ' Resource');
-      li.append(lab);
+      acts.append(lab);
     }
-    li.append(tagBtn, ren);
+    acts.append(tagBtn, ren);
     if (isStack(it)) {
       const un = el('button', { type: 'button', class: 'link-btn' }, 'Unstack');
       un.title = 'Split this stack back into separate files';
       un.addEventListener('click', () => unstack(L, it));
-      li.append(un);
+      acts.append(un);
     }
-    li.append(move, x);
+    acts.append(move);
+    li.append(x);
     return li;
   }
   async function newFolder(L, parent = null) {
@@ -2605,6 +2890,7 @@
 
   // Home: the boards worked on last, from every classroom.
   let recentRun = 0;
+  let recentSeen = null;
   async function renderRecent() {
     const run = ++recentRun;
     const all = [];
@@ -2612,25 +2898,40 @@
       if (c.archived) continue;
       for (const z of await listCanvases(c.code)) all.push({ c, z });
     }
+    if (run !== recentRun) return;
     all.sort((a, b) => (b.z.updated || 0) - (a.z.updated || 0));
-    const top = all.slice(0, 6);
-    const thumbs = await Promise.all(top.map(({ c, z }) => firstPage(c.code, z.id)));
-    if (run !== recentRun) { thumbs.forEach(u => u && URL.revokeObjectURL(u)); return; }
     const keep = urlPool('recent');
     const ul = $('#recent-list');
+    if (recentSeen) recentSeen.disconnect();
+    // A card's first page is read only when the card scrolls into view, so a long row stays quick.
+    recentSeen = new IntersectionObserver(es => {
+      for (const e of es) {
+        if (!e.isIntersecting) continue;
+        recentSeen.unobserve(e.target);
+        const th = e.target, { code, id } = th.dataset;
+        firstPage(code, id).then(u => { if (!u) return; if (run !== recentRun) { URL.revokeObjectURL(u); return; } th.append(el('img', { alt: '', src: keep(u) })); });
+      }
+    }, { root: ul, rootMargin: '0px 300px' });
     ul.replaceChildren();
-    top.forEach(({ c, z }, i) => {
+    for (const { c, z } of all) {
       const b = el('button', { type: 'button', class: 'canvas-card', title: `Open ${z.name}` });
-      const th = el('span', { class: 'cc-thumb' });
-      if (thumbs[i]) th.append(el('img', { alt: '', src: keep(thumbs[i]) }));
+      const th = el('span', { class: 'cc-thumb', 'data-code': c.code, 'data-id': z.id });
       b.append(th, el('span', { class: 'cc-name' }, nameOf(c)), el('span', { class: 'cc-meta' }, `${z.name} · ${whenText(z.updated || Date.now())}`));
       b.addEventListener('click', () => openCanvas(c.code, z.id));
       const li = el('li');
       li.append(b);
       ul.append(li);
-    });
-    $('#recent').hidden = !top.length;
+      recentSeen.observe(th);
+    }
+    $('#recent').hidden = !all.length;
   }
+  // The mouse wheel scrolls the row sideways.
+  $('#recent-list').addEventListener('wheel', e => {
+    const ul = e.currentTarget;
+    if (Math.abs(e.deltaY) <= Math.abs(e.deltaX) || ul.scrollWidth <= ul.clientWidth) return;
+    e.preventDefault();
+    ul.scrollLeft += e.deltaY;
+  }, { passive: false });
 
   // Picture links made for one part of the screen, let go when that part is drawn again.
   const pools = new Map();
@@ -2761,6 +3062,34 @@
   $('#new-class').addEventListener('click', newClassroom);
   $('#home-btn').addEventListener('click', showHome);
   $('#set-open').addEventListener('click', showSettings);
+  buildCanvasSettings();
+  buildPaint();
+  // Light, dark, or whatever the computer is set to. Kept in this browser; the head of the page puts it on before drawing.
+  const darkQ = matchMedia('(prefers-color-scheme: dark)');
+  const themePick = () => { try { return localStorage.getItem('rtn-theme') || 'auto'; } catch { return 'auto'; } };
+  function applyTheme() {
+    const t = themePick(), dark = t === 'dark' || (t === 'auto' && darkQ.matches);
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    for (const b of $$('[data-theme-pick]')) b.setAttribute('aria-pressed', String(b.dataset.themePick === t));
+    dispatchEvent(new Event('rtn-theme'));       // the board redraws its paper
+  }
+  for (const b of $$('[data-theme-pick]')) b.addEventListener('click', () => { localStorage.setItem('rtn-theme', b.dataset.themePick); applyTheme(); });
+  darkQ.addEventListener('change', applyTheme);
+  applyTheme();
+  // The graphs' ranges.
+  $('#sk-range').addEventListener('change', e => {
+    skRange.pick = e.target.value;
+    if (skRange.pick === 'custom' && !skRange.from && !skRange.to) { const d = new Date(); skRange.to = isoOf(d); d.setMonth(d.getMonth() - 1); skRange.from = isoOf(d); }
+    saveRange();
+  });
+  $('#sk-from').addEventListener('change', e => { skRange.from = e.target.value; saveRange(); });
+  $('#sk-to').addEventListener('change', e => { skRange.to = e.target.value; saveRange(); });
+  for (const [sel, key] of [['#cz-from', 'from'], ['#cz-to', 'to']]) $(sel).addEventListener('input', e => {
+    if (!shownCanvas || e.target.value === '') return;
+    czRange[key] = +e.target.value;
+    renderCanvasSkills(shownCanvas.id);
+  });
+  $('#cz-range-all').addEventListener('click', () => { if (!shownCanvas) return; czRange = { id: shownCanvas.id, from: 0, to: 0 }; renderCanvasSkills(shownCanvas.id); });
   $('#set-back').addEventListener('click', showHome);
   $('#home-done').addEventListener('change', renderHome);
   $('#home-add').addEventListener('submit', e => {

@@ -10,7 +10,7 @@
 
   // Browsers keep each file of the site for a while, so right after an update a page can arrive older than this
   // script. If the page doesn't match, load it again, fresh (once).
-  const BUILD = '22';
+  const BUILD = '29';
   const pageBuild = document.querySelector('meta[name="rtn-build"]');
   if (!pageBuild || pageBuild.content !== BUILD) {
     const u = new URL(location.href);
@@ -355,14 +355,15 @@
     if (!dirty) return;
     dirty = false;
     placed();
+    onKraft = kraft();
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = '#e9ebf2';
+    ctx.fillStyle = onKraft ? KRAFT.desk : '#e9ebf2';
     ctx.fillRect(0, 0, W, H);
     const px = -cam.x * cam.z, py = -cam.y * cam.z, pw = PAGE_W * cam.z, ph = PAGE_H * cam.z;
-    ctx.fillStyle = '#fff';
+    ctx.fillStyle = onKraft ? KRAFT.page : '#fff';
     ctx.fillRect(px, py, pw, ph);
-    ctx.strokeStyle = '#cfd3e3'; ctx.lineWidth = 1;
+    ctx.strokeStyle = onKraft ? KRAFT.edge : '#cfd3e3'; ctx.lineWidth = 1;
     ctx.strokeRect(Math.round(px) - 0.5, Math.round(py) - 0.5, Math.round(pw) + 1, Math.round(ph) + 1);
     ctx.setTransform(dpr * cam.z, 0, 0, dpr * cam.z, -cam.x * cam.z * dpr, -cam.y * cam.z * dpr);
     const vr = [cam.x, cam.y, cam.x + W / cam.z, cam.y + H / cam.z];
@@ -386,6 +387,25 @@
     if (lyOpen) drawLayerCards(t);
     if (skillPend) placeSkillMenu();
     if (textEdit) placeText();
+    onKraft = false;                     // pictures and PDFs made from the board stay on white paper
+  }
+  // Dark mode, on the teacher's own screen only: the page is brown paper (like Numberphile's), the ink keeps its
+  // colours, so black is still black and "the red one" is the same red the students see.
+  const KRAFT = { page: '#cfab7c', desk: '#25221f', edge: '#5d4a33', line: [84, 56, 26] };
+  const kraft = () => !!role.host && document.documentElement.dataset.theme === 'dark';
+  let onKraft = false;
+  addEventListener('rtn-theme', () => { mmT = -1e9; dirty = true; });
+  // A paper line's colour on the brown paper: the same line, in a darker brown, as strong as it was on white.
+  const kraftLines = new Map();
+  function kraftLine(col) {
+    let v = kraftLines.get(col);
+    if (!v) {
+      const m = /^#([0-9a-f]{6})$/i.exec(col), n = m ? parseInt(m[1], 16) : 0xa6b4d6;
+      const lum = (0.3 * (n >> 16) + 0.59 * ((n >> 8) & 255) + 0.11 * (n & 255)) / 255;
+      v = `rgba(${KRAFT.line.join(',')},${Math.min(0.75, 0.1 + (1 - lum) * 0.85).toFixed(2)})`;
+      kraftLines.set(col, v);
+    }
+    return v;
   }
 
   // ---------- mini map (bottom right): the whole page and where you are on it ----------
@@ -434,7 +454,7 @@
   function drawMapInk(k) {
     const c = mmInk.getContext('2d');
     c.setTransform(1, 0, 0, 1, 0, 0);
-    c.fillStyle = '#fff';
+    c.fillStyle = onKraft ? KRAFT.page : '#fff';
     c.fillRect(0, 0, mmInk.width, mmInk.height);
     c.setTransform(k, 0, 0, k, 0, 0);
     c.save();
@@ -509,7 +529,7 @@
       if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; }
       const x = c.getContext('2d'), k = cw / PAGE_W;
       x.setTransform(1, 0, 0, 1, 0, 0);
-      x.fillStyle = '#fff'; x.fillRect(0, 0, cw, ch);
+      x.fillStyle = onKraft ? KRAFT.page : '#fff'; x.fillRect(0, 0, cw, ch);
       x.setTransform(k, 0, 0, k, 0, 0);
       x.save();
       clipSheet(x);
@@ -649,7 +669,7 @@
   }
   function drawPaper(c, kind, r, k) {
     for (const g of paperGroups(kind, r, k)) {
-      c.strokeStyle = c.fillStyle = g.color;
+      c.strokeStyle = c.fillStyle = onKraft ? kraftLine(g.color) : g.color;
       if (g.segs.length) {
         c.lineWidth = g.w;
         c.setLineDash(g.dash || []);
@@ -703,21 +723,22 @@
   // Highlighter: a light tint of its colour, laid on with "darken", so where it crosses itself (or another stroke of
   // the same colour) it stays the same colour, the way one stroke over itself does. Over white it looks just as before.
   const tints = new Map();
-  function hlTint(col) {
-    let t = tints.get(col);
+  function hlTint(col, strong) {
+    const key = col + (strong ? '+' : '');
+    let t = tints.get(key);
     if (!t) {
-      const m = /^#([0-9a-f]{6})$/i.exec(col), n = m ? parseInt(m[1], 16) : 0;
-      const mix = v => Math.round(v * 0.35 + 255 * 0.65);
+      const m = /^#([0-9a-f]{6})$/i.exec(col), n = m ? parseInt(m[1], 16) : 0, a = strong ? 0.42 : 0.35;
+      const mix = v => Math.round(v * a + 255 * (1 - a));
       t = '#' + [n >> 16, (n >> 8) & 255, n & 255].map(v => mix(v).toString(16).padStart(2, '0')).join('');
-      tints.set(col, t);
+      tints.set(key, t);
     }
     return t;
   }
   function inkStyle(c, s) {
     const hl = s.tool === 'hl';
     c.globalAlpha = 1;
-    c.globalCompositeOperation = hl ? 'darken' : 'source-over';
-    c.strokeStyle = c.fillStyle = hl ? hlTint(s.color) : s.color;
+    c.globalCompositeOperation = hl ? (onKraft ? 'multiply' : 'darken') : 'source-over';
+    c.strokeStyle = c.fillStyle = hl ? hlTint(s.color, onKraft) : s.color;
   }
   function drawStrokes(c, v, list, minW) {
     for (const pass of ['hl', 'pen']) {          // highlighter underneath, ink on top
@@ -3561,15 +3582,19 @@
   // Where it was put, for an upright screen (p) and a wide one (l): { v: column?, x, y: centre as a share of the screen }
   const tbPos = { p: store.get('rtn-class-tb-p', 0) || null, l: store.get('rtn-class-tb-l', 0) || null };
   const orient = () => (innerWidth >= innerHeight ? 'l' : 'p');
-  const tbHome = () => (orient() === 'l' ? { v: true, x: 0, y: 0.5, home: true } : null);
+  // The teacher's toolbar goes where Settings say (the bottom, unless chosen otherwise); a student's stands on the left
+  // of a wide screen.
+  let tbPref = null, stuPen = false;
+  const tbHome = () => (role.host && tbPref ? (tbPref === 'bottom' ? null : { v: true, x: tbPref === 'right' ? 1 : 0, y: 0.5, home: true })
+    : orient() === 'l' ? { v: true, x: 0, y: 0.5, home: true } : null);
   function placeToolbar() {
     const tb = $('#toolbar');
     let pos = framed() ? null : tbPos[orient()] || tbHome();      // in the frame on a computer, the tools sit in the bottom bar
     tb.classList.toggle('vertical', !!(pos && pos.v));
     tb.style.left = tb.style.top = tb.style.bottom = tb.style.transform = '';
     if (pos && pos.home && role.host && rm.scr && tb.offsetHeight + 16 <= rm.scr.h) {
-      // Inside the left of the reMarkable page, so the pen can tap the tools.
-      Object.assign(tb.style, { left: Math.round(rm.scr.x + 8) + 'px', top: Math.round(rm.scr.y + rm.scr.h / 2 - tb.offsetHeight / 2) + 'px', bottom: 'auto', transform: 'none' });
+      // Inside the left (or right) of the reMarkable page, so the pen can tap the tools.
+      Object.assign(tb.style, { left: Math.round(pos.x ? rm.scr.x + rm.scr.w - tb.offsetWidth - 8 : rm.scr.x + 8) + 'px', top: Math.round(rm.scr.y + rm.scr.h / 2 - tb.offsetHeight / 2) + 'px', bottom: 'auto', transform: 'none' });
       pos = false;
     }
     if (pos) {
@@ -3581,6 +3606,12 @@
       // Inside the bottom of the reMarkable page, so the pen can tap the tools.
       tb.style.left = Math.round(rm.scr.x + rm.scr.w / 2) + 'px';
       tb.style.bottom = Math.round(Math.max(8, H - (rm.scr.y + rm.scr.h) + 8)) + 'px';
+    }
+    // Windows open on the right (Students, Notes…): a column of tools there steps out to their left.
+    if (tb.classList.contains('vertical') && document.body.classList.contains('panel-open') && innerWidth > 700) {
+      const r = tb.getBoundingClientRect(), pw = parseFloat(getComputedStyle(document.body).getPropertyValue('--panels-w')) || 332;
+      const edge = innerWidth - pw - 12 - 8;
+      if (r.right > edge) Object.assign(tb.style, { left: Math.round(Math.max(4, edge - r.width)) + 'px', transform: 'none' });
     }
     // A window open on the left (the teacher page's skill check): the tools step out from under it.
     if (leftInset) {
@@ -4806,8 +4837,10 @@
     return {
       sid, name: name || 'Student', color, admitted: false, online: false, conn: null, view: null,
       sw: 0, sh: 0, lastSeen: 0, dragT: 0, q: [], pumpT: null, loading: false,
-      // New students start with the laser pointer, and their tools locked until the teacher hands them a pen.
-      settings: { tool: { type: 'laser', color: COLORS[0][0], size: 1 }, lockTools: true, lockView: false, paused: false },
+      // New students start with the laser pointer and their tools locked until the teacher hands them a pen
+      // (or, if the teacher's Settings say so, with a pen and every tool free).
+      settings: stuPen ? { tool: { type: 'pen', color: COLORS[0][0], size: 1 }, lockTools: false, lockView: false, paused: false }
+        : { tool: { type: 'laser', color: COLORS[0][0], size: 1 }, lockTools: true, lockView: false, paused: false },
     };
   }
 
@@ -4821,6 +4854,17 @@
       if (k[t] && COLOR_SET.has(k[t].color)) inks[t].color = k[t].color;
       if (k[t] && [0, 1, 2].includes(k[t].size)) inks[t].size = k[t].size;
     } }
+    // The teacher's Settings: each canvas opens with these pens, this toolbar spot, and (for a new canvas) this paper.
+    const P = opts.prefs && typeof opts.prefs === 'object' ? opts.prefs : null;
+    if (P) {
+      if (COLOR_SET.has(P.pen)) inks.pen.color = P.pen;
+      if (COLOR_SET.has(P.hl)) inks.hl.color = P.hl;
+      if ([0, 1, 2].includes(P.penSize)) inks.pen.size = P.penSize;
+      if ([0, 1, 2].includes(P.hlSize)) inks.hl.size = P.hlSize;
+      tbPref = ['bottom', 'left', 'right'].includes(P.tb) ? P.tb : 'bottom';
+      tbPos.p = tbPos.l = null;
+      stuPen = P.stuStart === 'pen';
+    }
     { const t = store.get('rtn-class-rmtool', null); if (t && typeof t === 'object') {
       if (['pen', 'hl', 'eraser', 'laser', 'select', 'win', 'hand', 'shape', 'text'].includes(t.tool)) rmT.tool = t.tool;
       if (SH_KINDS.includes(t.shape)) rmT.shape = t.shape;
@@ -4844,7 +4888,8 @@
         page.lys = cleanLys(saved.page.lys);
       }
     }
-    rm.enabled = true;               // the reMarkable pen is chosen, and looked for, whenever a canvas opens
+    if (P && PAPER[P.paper] && !(saved && saved.page)) page.paper = [P.paper];   // a new canvas: the paper from Settings
+    rm.enabled = P ? !!P.rmAuto : true;   // the reMarkable pen is looked for when a canvas opens, if Settings say so
     startApp();
     buildPaperMenu();
     buildLayers();
@@ -6281,6 +6326,7 @@
     document.body.classList.toggle('panel-open', open);
     rmFit();
     syncFollowers();
+    placeToolbar();
     dirty = true;
   }
 
@@ -7044,12 +7090,14 @@
   if (TEACH_PAGE) {
     window.RTNBoard = {
       build: BUILD,
+      // For the teacher's Settings: the pen colours, sizes and papers to choose from.
+      colors: COLORS, sizeNames: SIZE_NAMES, papers: Object.entries(PAPER).map(([k, v]) => [k, v.name]), defaultPaper: DEFAULT_PAPER,
       srcKey, studentLink, randCode, cleanCode, convertHeic, isHeic,
       host(opts) { net = hostNet; startHost(opts); },
       // Add pictures or PDFs to the board: where they were dropped (screen position), or in view.
       insert(files, clientX, clientY, opts = {}) { insertFiles(files, clientX == null ? null : toWorld(clientX - cvL, clientY - cvT), false, typeof opts === 'boolean' ? { stack: opts } : opts); },
       // A panel opened or closed: the board's free area changed.
-      layout() { rmFit(); syncFollowers(); dirty = true; },
+      layout() { rmFit(); syncFollowers(); placeToolbar(); dirty = true; },
       pdfCover,
       // A picture of part of the board: the teacher drags a box (or, free, a loop). Resolves { blob, w, h, pg }, or
       // null if another tool was picked instead.
