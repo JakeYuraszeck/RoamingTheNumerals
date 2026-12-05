@@ -10,7 +10,7 @@
 
   // Browsers keep each file of the site for a while, so right after an update a page can arrive older than this
   // script. If the page doesn't match, load it again, fresh (once).
-  const BUILD = '13';
+  const BUILD = '21';
   const pageBuild = document.querySelector('meta[name="rtn-build"]');
   if (!pageBuild || pageBuild.content !== BUILD) {
     const u = new URL(location.href);
@@ -23,13 +23,13 @@
   const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
   const COLORS = [
     ['#1d1b2e', 'Black'], ['#313b88', 'Blue'], ['#d62839', 'Red'], ['#2a9d55', 'Green'],
-    ['#f08c00', 'Orange'], ['#c2185b', 'Pink'], ['#f5c400', 'Yellow'],
+    ['#cd6e14', 'Orange'], ['#c2185b', 'Pink'], ['#f5c400', 'Yellow'],
   ];
-  const COLOR_SET = new Set(COLORS.map(c => c[0]));
+  const COLOR_SET = new Set(COLORS.map(c => c[0]).concat('#f08c00'));   // and the old orange, for writing from before
   const SIZES = { pen: [2, 4, 8], hl: [14, 24, 36] };   // line thickness on the board, the same at every zoom
   const SIZE_NAMES = ['Thin', 'Medium', 'Thick'];
-  const BOX_COLORS = ['#c2185b', '#2a9d55', '#f08c00', '#7b3fb5', '#0089b8', '#d62839'];
-  const TOOL_NAMES = { pen: 'pen', hl: 'highlighter', eraser: 'eraser', laser: 'laser pointer', select: 'select tool', hand: 'move tool', text: 'text tool', snip: 'snip tool' };
+  const BOX_COLORS = ['#c2185b', '#2a9d55', '#cd6e14', '#7b3fb5', '#0089b8', '#d62839'];
+  const TOOL_NAMES = { pen: 'pen', hl: 'highlighter', eraser: 'eraser', laser: 'laser pointer', select: 'select tool', win: 'window tool', hand: 'move tool', text: 'text tool', snip: 'snip tool', skill: 'skill check' };
   const STUDENT_TOOLS = ['pen', 'hl', 'eraser', 'laser', 'select', 'hand'];
   // Paper for each page. Spacing is in board units (a page is PAGE_W by PAGE_H).
   const PAPER = {
@@ -86,16 +86,23 @@
   let hostOpts = null;           // { room, title, data, save(state), upload(file), back() } from the teacher page
 
   // ---------- board state (shared by teacher and student) ----------
-  const role = { host: false, sid: 'T' };
+  const role = { host: false, sid: 'T', preview: false };
   const strokes = new Map();       // id -> stroke, in drawing order
   const lasers = new Map();        // key -> { color, pts: [[x, y, time]] }
   const cam = { x: 0, y: 0, z: 1 };   // world point at the top-left of the screen, and zoom
-  const me = { tool: 'pen', color: COLORS[0][0], size: 1 };
+  // The pen and the highlighter each keep their own colour and thickness (text and shapes use the pen's).
+  const inks = { pen: { color: COLORS[0][0], size: 1 }, hl: { color: '#f5c400', size: 1 } };
+  const inkFor = t => inks[t === 'hl' ? 'hl' : 'pen'];
+  const me = { tool: 'pen' };
+  Object.defineProperties(me, {
+    color: { get: () => inkFor(me.tool).color, set: v => { inkFor(me.tool).color = v; }, enumerable: true },
+    size: { get: () => inkFor(me.tool).size, set: v => { inkFor(me.tool).size = v; }, enumerable: true },
+  });
   // The reMarkable pen keeps its own tool, colour and thickness, apart from the mouse's. A tap with the pen on the
   // toolbar changes the pen's; a click with the mouse changes the mouse's.
   const rmT = { tool: 'pen', shape: 'axes' };
-  // The pen writes in the same colour and thickness as the mouse.
-  Object.defineProperties(rmT, { color: { get: () => me.color, set: v => { me.color = v; } }, size: { get: () => me.size, set: v => { me.size = v; } } });
+  // The pen writes with the same colours and thicknesses as the mouse.
+  Object.defineProperties(rmT, { color: { get: () => inkFor(rmT.tool).color, set: v => { inkFor(rmT.tool).color = v; } }, size: { get: () => inkFor(rmT.tool).size, set: v => { inkFor(rmT.tool).size = v; } } });
   let fromPen = false;
   const tgt = () => (fromPen && role.host ? rmT : me);
   const locks = { tools: false, view: false, paused: false, follow: false };   // set by the teacher, students only
@@ -250,7 +257,7 @@
     srcKeys.set(src, k);
     return k;
   }
-  const holdsKey = (im, k) => (im.web ? srcKey(pageSrc(im)) === k : im.srcs.some(v => srcKey(v) === k));
+  const holdsKey = (im, k) => (im.live ? srcKey(pageSrc(im)) === k : im.srcs.some(v => srcKey(v) === k));
   // The picture holding the stroke's page: its own picture, or one the page has moved to (stacked, or taken out).
   function anchorImg(s) {
     const a = images.get(s.on);
@@ -375,10 +382,9 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     if (role.host) { drawRmFrame(); drawBoxes(); drawPtrs(); }
     drawHover();
-    if (snapHide) { const im = images.get(snapHide); if (im) ctx.clearRect((im.x - cam.x) * cam.z, (im.y - cam.y) * cam.z, im.w * cam.z, im.h * cam.z); }
     drawMinimap(t);
     if (lyOpen) drawLayerCards(t);
-    placeEmbeds();
+    if (skillPend) placeSkillMenu();
     if (textEdit) placeText();
   }
 
@@ -585,8 +591,7 @@
     if (!n) return;
     const step = Math.max(1, Math.floor(n / 40));
     c.lineCap = c.lineJoin = 'round';
-    c.globalAlpha = s.tool === 'hl' ? 0.35 : 1;
-    c.strokeStyle = s.color;
+    inkStyle(c, s);
     c.lineWidth = Math.max(s.w, minW);
     c.beginPath();
     c.moveTo(p[0], p[1]);
@@ -695,6 +700,25 @@
       drawStrokes(c, v, one ? ink.loose : ink.loose.filter(s => lyOf(s) === L), minW);
     }
   }
+  // Highlighter: a light tint of its colour, laid on with "darken", so where it crosses itself (or another stroke of
+  // the same colour) it stays the same colour, the way one stroke over itself does. Over white it looks just as before.
+  const tints = new Map();
+  function hlTint(col) {
+    let t = tints.get(col);
+    if (!t) {
+      const m = /^#([0-9a-f]{6})$/i.exec(col), n = m ? parseInt(m[1], 16) : 0;
+      const mix = v => Math.round(v * 0.35 + 255 * 0.65);
+      t = '#' + [n >> 16, (n >> 8) & 255, n & 255].map(v => mix(v).toString(16).padStart(2, '0')).join('');
+      tints.set(col, t);
+    }
+    return t;
+  }
+  function inkStyle(c, s) {
+    const hl = s.tool === 'hl';
+    c.globalAlpha = 1;
+    c.globalCompositeOperation = hl ? 'darken' : 'source-over';
+    c.strokeStyle = c.fillStyle = hl ? hlTint(s.color) : s.color;
+  }
   function drawStrokes(c, v, list, minW) {
     for (const pass of ['hl', 'pen']) {          // highlighter underneath, ink on top
       for (const s of list) {
@@ -705,13 +729,13 @@
       }
     }
     c.globalAlpha = 1;
+    c.globalCompositeOperation = 'source-over';
   }
 
   function drawStroke(c, s) {
     const p = s.pts, n = p.length / 2;
     if (!n) return;
-    c.globalAlpha = s.tool === 'hl' ? 0.35 : 1;
-    c.strokeStyle = c.fillStyle = s.color;
+    inkStyle(c, s);
     c.lineWidth = s.w;
     c.lineCap = 'round';
     c.lineJoin = 'round';
@@ -848,6 +872,7 @@
   const touchPtrs = () => [...ptrs].filter(([, q]) => q.type === 'touch');
 
   function onDown(e) {
+    if (role.preview) return;           // the teacher's student view only looks
     const touch = e.pointerType === 'touch';
     if (e.pointerType === 'pen') { penSeen = true; penDown = true; penT = now(); }
     if (e.pointerType === 'mouse' && e.button > 2) return;
@@ -901,15 +926,24 @@
     else if (me.tool === 'text' && role.host) {
       e.preventDefault();
       const [x, y] = toWorld(p.x, p.y), hit = textAt(x, y, 2 / cam.z);
-      if (textEdit) closeText();
-      else if (hit) openText(0, 0, hit);
-      else openText(x, y);
-      act = { kind: 'none', pid: e.pointerId };
+      if (textEdit) { closeText(); act = { kind: 'none', pid: e.pointerId }; }
+      else if (hit) { openText(0, 0, hit); act = { kind: 'none', pid: e.pointerId }; }
+      else act = { kind: 'tbox', pid: e.pointerId, a: [x, y], b: [x, y] };
     }
-    else if (me.tool === 'snip' && role.host) { const q = toWorld(p.x, p.y); act = { kind: 'snip', pid: e.pointerId, a: q, b: q }; }
+    else if ((me.tool === 'snip' || me.tool === 'skill') && role.host) {
+      const q = toWorld(p.x, p.y);
+      if (me.tool === 'skill') skillDrop();
+      act = { kind: 'snip', pid: e.pointerId, a: q, b: q, poly: snipFree(me.tool) ? [q[0], q[1]] : null };
+    }
+    else if (me.tool === 'win' && role.host) {
+      const [x, y] = toWorld(p.x, p.y);
+      act = Object.assign(winStart(x, y, 12 / cam.z) || { kind: 'none' }, { pid: e.pointerId });
+      updateCursor();
+      dirty = true;
+    }
     else if (me.tool === 'select') {
       const [x, y] = toWorld(p.x, p.y);
-      act = Object.assign(imgGrab(x, y, 12 / cam.z) || selHandleGrab(x, y, 4 / cam.z) || shapeGrab(x, y, 12 / cam.z) || selectStart(x, y, 4 / cam.z), { pid: e.pointerId });
+      act = Object.assign(selHandleGrab(x, y, 4 / cam.z) || shapeGrab(x, y, 12 / cam.z) || selectStart(x, y, 4 / cam.z), { pid: e.pointerId });
       updateCursor();
       dirty = true;
     }
@@ -972,7 +1006,8 @@
       case 'move': if (mine) { const [x, y] = toWorld(evX(e), evY(e)); selectMove(act, x, y, 3 / cam.z); } break;
       case 'img': if (mine) { const [x, y] = toWorld(evX(e), evY(e)); imgDrag(act, x, y); } break;
       case 'shape': if (mine) { const [x, y] = toWorld(evX(e), evY(e)); shapeDrag(act, x, y, e.altKey); } break;
-      case 'snip': if (mine) { act.b = toWorld(evX(e), evY(e)); dirty = true; } break;
+      case 'tbox': if (mine) { act.b = toWorld(evX(e), evY(e)); dirty = true; } break;
+      case 'snip': if (mine) { act.b = toWorld(evX(e), evY(e)); if (act.poly) act.poly.push(act.b[0], act.b[1]); if (me.tool === 'skill') skNetBox(act); dirty = true; } break;
       case 'mkshape': if (mine) { const [x, y] = toWorld(evX(e), evY(e)); act.b = snapPt(x, y, e.altKey); act.free = e.altKey; dirty = true; } break;
       case 'pan': if (mine) setCam(act.cx - (evX(e) - act.sx) / cam.z, act.cy - (evY(e) - act.sy) / cam.z, cam.z); break;
       case 'pinch': movePinch(); break;
@@ -996,7 +1031,7 @@
   function onWheel(e) {
     e.preventDefault();
     const mouseWheel = e.deltaMode === 1 || (e.deltaX === 0 && Number.isInteger(e.deltaY) && Math.abs(e.deltaY) >= 40);
-    if (role.host && (imgCrop || (picked() && picked().web)) && wheelPicture(e, mouseWheel)) return;
+    if (role.host && imgCrop && wheelPicture(e, mouseWheel)) return;
     if (viewLocked()) return;
     if (e.ctrlKey || e.metaKey) zoomAt(evX(e), evY(e), cam.z * Math.exp(-e.deltaY * 0.01));   // trackpad pinch
     else if (mouseWheel) zoomAt(evX(e), evY(e), cam.z * Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0015)));
@@ -1013,10 +1048,17 @@
     if (e.key === ' ') { e.preventDefault(); if (!spaceDown) { spaceDown = true; updateCursor(); } return; }
     if (draft && e.key === 'Enter') { e.preventDefault(); finishPoly(); return; }
     if (draft && e.key === 'Backspace') { e.preventDefault(); draft.pts.splice(-2); if (!draft.pts.length) draft = null; dirty = true; return; }
-    if (e.key === 'Escape') { if (draft) { draft = null; dirty = true; return; } closePops(); clearSel(); return; }
+    if (e.key === 'Escape') {
+      if (skillPend) { skillDrop(); return; }
+      // A loop, box or shape still being dragged out stops, and nothing is selected.
+      if (act && ['lasso', 'snip', 'mkshape'].includes(act.kind)) { act = { kind: 'none', pid: act.pid }; dirty = true; updateCursor(); return; }
+      if (rm.act && ['lasso', 'snip', 'mkshape'].includes(rm.act.kind)) { rm.act = { kind: 'none' }; dirty = true; return; }
+      if (draft) { draft = null; dirty = true; return; }
+      closePops(); clearSel(); return;
+    }
     if ((e.key === 'Delete' || e.key === 'Backspace') && (sel.ids.size || imgSel || shSel)) { e.preventDefault(); deleteSel(); return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    const t = { p: 'pen', h: 'hl', e: 'eraser', l: 'laser', s: 'select', v: 'hand' }[e.key.toLowerCase()];
+    const t = { p: 'pen', h: 'hl', e: 'eraser', l: 'laser', s: 'select', w: role.host ? 'win' : null, v: 'hand' }[e.key.toLowerCase()];
     if (t) setTool(t);
   }
 
@@ -1222,27 +1264,32 @@
     const b = selBox();
     return !!b && x >= b[0] - pad && x <= b[2] + pad && y >= b[1] - pad && y <= b[3] + pad;
   }
-  // The corner handle of the selection box at (x, y): 0 top left, 1 top right, 2 bottom right, 3 bottom left.
+  // The handles of the selection box: 0 top left, 1 top right, 2 bottom right, 3 bottom left (resize, keeping the
+  // shape), then the middles of the sides, 4 top, 5 right, 6 bottom, 7 left (stretch or squish one way).
+  function selHandles(b = selBox()) {
+    if (!b) return [];
+    const m = selPad(), l = b[0] - m, t = b[1] - m, r = b[2] + m, d = b[3] + m, mx = (l + r) / 2, my = (t + d) / 2;
+    return [[l, t], [r, t], [r, d], [l, d], [mx, t], [r, my], [mx, d], [l, my]];
+  }
+  // The handle at (x, y) (the nearest, when they are close together), or -1.
   function selCorner(x, y, pad) {
-    const b = selBox();
-    if (!b) return -1;
-    const m = selPad(), cs = [[b[0] - m, b[1] - m], [b[2] + m, b[1] - m], [b[2] + m, b[3] + m], [b[0] - m, b[3] + m]];
-    for (let c = 0; c < 4; c++) if (Math.abs(x - cs[c][0]) <= pad && Math.abs(y - cs[c][1]) <= pad) return c;
-    return -1;
+    let best = -1, bd = Infinity;
+    selHandles().forEach(([hx, hy], i) => { const d = Math.max(Math.abs(x - hx), Math.abs(y - hy)); if (d <= pad && d < bd) { bd = d; best = i; } });
+    return best;
   }
   function selectStart(x, y, pad) {
-    const h = selRotHandle();
-    if (h && Math.hypot(x - h[0], y - h[1]) <= pad * 3) {
+    const h = selRotHandle(), hc = selCorner(x, y, pad * 3), hp = hc >= 0 ? selHandles()[hc] : null;
+    if (h && Math.hypot(x - h[0], y - h[1]) <= pad * 3 && (!hp || Math.hypot(x - h[0], y - h[1]) <= Math.hypot(x - hp[0], y - hp[1]))) {
       // Drag the round handle to turn the selection around its middle.
       const list = selList(), shs = selShapes(), b = selBox(list, shs), cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
       return { kind: 'rot', list, shs, cx, cy, a0: Math.atan2(y - cy, x - cx), ang: 0, snap: list.map(plain), shSnap: shs.map(shCopy), last: 0 };
     }
-    const c = selCorner(x, y, pad * 3);
+    const c = hc;
     if (c >= 0) {
-      // Drag a corner to make the writing bigger or smaller, around the opposite corner.
-      const list = selList(), shs = selShapes(), b = selBox(list, shs), m = selPad();
-      const ax = c === 0 || c === 3 ? b[2] + m : b[0] - m, ay = c === 0 || c === 1 ? b[3] + m : b[1] - m;
-      return { kind: 'scale', list, shs, corner: c, ax, ay, bw: b[2] - b[0] + 2 * m, bh: b[3] - b[1] + 2 * m, k: 1, snap: list.map(plain), shSnap: shs.map(shCopy), last: 0 };
+      // Drag a corner to make the writing bigger or smaller, or a side to stretch or squish it, around the far side.
+      const list = selList(), shs = selShapes(), hs = selHandles(selBox(list, shs));
+      const [ax, ay] = hs[[2, 3, 0, 1, 6, 7, 4, 5][c]], [hx, hy] = hs[c];
+      return { kind: 'scale', list, shs, h: c, ax, ay, hx, hy, kx: 1, ky: 1, snap: list.map(plain), shSnap: shs.map(shCopy), last: 0 };
     }
     if (inSel(x, y, pad)) { const shs = selShapes(); return { kind: 'move', list: selList(), shs, shSnap: shs.map(shCopy), sx: x, sy: y, ax: 0, ay: 0, pdx: 0, pdy: 0, last: Date.now() }; }
     clearSel();
@@ -1253,15 +1300,21 @@
       const n = a.poly.length;
       if (Math.hypot(x - a.poly[n - 2], y - a.poly[n - 1]) >= minStep) a.poly.push(x, y);
     } else if (a.kind === 'scale') {
-      const k = r4(clamp(Math.max(Math.abs(x - a.ax) / a.bw, Math.abs(y - a.ay) / a.bh), 0.05, 20));
-      if (k === a.k) return;
-      a.k = k;
-      a.list.forEach((s, i) => { restoreStroke(s, a.snap[i]); xfStrokes([s], k, a.ax, a.ay, 0, 0); });
-      shSetAll(a, o => shScale(o, k, a.ax, a.ay));
+      const dx0 = a.hx - a.ax, dy0 = a.hy - a.ay;
+      const fx = Math.abs(dx0) > 1e-6 ? (x - a.ax) / dx0 : 1, fy = Math.abs(dy0) > 1e-6 ? (y - a.ay) / dy0 : 1;
+      const lim = v => (Math.abs(v) < 0.02 ? (v < 0 ? -0.02 : 0.02) : clamp(v, -20, 20));
+      let kx = 1, ky = 1;
+      if (a.h < 4) kx = ky = lim(Math.max(fx, fy, 0.02));       // a corner keeps the shape
+      else if (a.h === 5 || a.h === 7) kx = lim(fx);             // a side stretches one way; past the far side, it flips
+      else ky = lim(fy);
+      if (kx === a.kx && ky === a.ky) return;
+      a.kx = kx; a.ky = ky;
+      const wk = Math.sqrt(Math.abs(kx * ky)), f = (px, py) => [a.ax + (px - a.ax) * kx, a.ay + (py - a.ay) * ky];
+      a.list.forEach((s, i) => { restoreStroke(s, a.snap[i]); mapStroke(s, f, wk); });
+      shSetAll(a, o => shAffine(o, kx, ky, a.ax, a.ay));
+      if (Date.now() - a.last > 50) { a.last = Date.now(); for (const s of a.list) if (strokes.has(s.id)) sendRepts(s); }
     } else if (a.kind === 'rot') {
-      let ang = Math.atan2(y - a.cy, x - a.cx) - a.a0;
-      const step = Math.PI / 12, near = Math.round(ang / step) * step;
-      if (Math.abs(ang - near) < 0.06) ang = near;           // settles on every 15 degrees
+      const ang = Math.atan2(y - a.cy, x - a.cx) - a.a0;
       if (ang === a.ang) return;
       a.ang = ang;
       a.list.forEach((s, i) => { restoreStroke(s, a.snap[i]); rotStroke(s, ang, a.cx, a.cy); });
@@ -1282,10 +1335,6 @@
   function selectEnd(a) {
     if (a.kind === 'lasso') {
       const poly = a.poly;
-      if (role.host && !shareSid && polySpan(poly) < 10 / cam.z) {
-        const im = imageAt(poly[0], poly[1]);
-        if (im) { imgSel = im.id; if (im.web) openWebPanel(im.id); dirty = true; return; }
-      }
       if (poly.length >= 6) {
         placed();
         for (const s of strokes.values()) if (canErase(s) && shown(s) && onLayer(s) && insideShare(s.pts, poly) >= 0.6) sel.ids.add(s.id);
@@ -1293,17 +1342,9 @@
         if (sel.shapes.size === 1 && !sel.ids.size) shSel = [...sel.shapes][0];      // one shape: its handles too
       }
       if (!sel.ids.size && !sel.shapes.size && poly.length >= 6) toast(role.host && !shareSid ? 'Nothing inside that loop.' : 'You can select and move your own writing.');
-    } else if (a.kind === 'scale') {
+    } else if (a.kind === 'scale' || a.kind === 'rot') {
       const list = a.list.filter(s => strokes.has(s.id)), parts = [];
-      if (a.k !== 1 && list.length) {
-        net.xf(list, a.k, r2(a.ax), r2(a.ay), 0, 0);
-        parts.push({ type: 'xf', ids: list.map(s => s.id), k: a.k, ox: r2(a.ax), oy: r2(a.ay), dx: 0, dy: 0 });
-      }
-      if (a.k !== 1) shDone(a, parts);
-      if (parts.length) pushUndo(parts.length === 1 ? parts[0] : { type: 'multi', parts });
-    } else if (a.kind === 'rot') {
-      const list = a.list.filter(s => strokes.has(s.id)), parts = [];
-      if (a.ang) {
+      if (a.kind === 'rot' ? a.ang : a.kx !== 1 || a.ky !== 1) {
         if (list.length) {
           for (const s of list) sendRepts(s);
           const snap = new Map(a.snap.map(o => [o.id, o]));
@@ -1346,12 +1387,25 @@
     else { o.ox += dx; o.oy += dy; }
     return o;
   };
-  const shScale = (o, k, ax, ay) => {
-    const X = v => ax + (v - ax) * k, Y = v => ay + (v - ay) * k;
-    if (o.kind === 'text') { o.x = X(o.x); o.y = Y(o.y); o.fs *= k; }
-    else if (o.kind === 'circle') { o.cx = X(o.cx); o.cy = Y(o.cy); o.r *= k; }
+  // Stretch a shape by kx across and ky down around (ax, ay); a minus flips it. Text and circles keep their shape
+  // (sized by the overall change) and move with their middle.
+  const shAffine = (o, kx, ky, ax, ay) => {
+    const X = v => ax + (v - ax) * kx, Y = v => ay + (v - ay) * ky, k = Math.sqrt(Math.abs(kx * ky)), flip = kx * ky < 0;
+    if (o.kind === 'text') {
+      const b = shapeBox(o), mx = (b[0] + b[2]) / 2, my = (b[1] + b[3]) / 2;
+      o.x = X(mx) + (o.x - mx) * k; o.y = Y(my) + (o.y - my) * k; o.fs *= k;
+      if (o.bw) o.bw *= k;
+      if (flip && o.rot) o.rot = -o.rot;
+    } else if (o.kind === 'circle') { o.cx = X(o.cx); o.cy = Y(o.cy); o.r *= k; }
     else if (o.kind === 'poly') o.pts = o.pts.map((v, i) => (i % 2 ? Y(v) : X(v)));
-    else { o.ox = X(o.ox); o.oy = Y(o.oy); o.step *= k; o.x0 *= k; o.x1 *= k; o.y0 *= k; o.y1 *= k; }
+    else {
+      o.ox = X(o.ox); o.oy = Y(o.oy);
+      let x0 = o.x0 * Math.abs(kx), x1 = o.x1 * Math.abs(kx), y0 = o.y0 * Math.abs(ky), y1 = o.y1 * Math.abs(ky);
+      if (kx < 0) [x0, x1] = [-x1, -x0];
+      if (ky < 0) [y0, y1] = [-y1, -y0];
+      Object.assign(o, { x0, x1, y0, y1, step: o.step * k });
+      if (flip && o.rot) o.rot = -o.rot;
+    }
     return o;
   };
   const shRot = (o, ang, cx, cy) => {
@@ -1369,11 +1423,37 @@
     const ws = s.n ? s.n.ws : s.ws;
     setPts(s, q, ws ? ws.slice() : null);
   }
-  // Everyone gets a stroke's new points.
+  // Move every point of a stroke with f (board points in, board points out); wk changes its thickness.
+  function mapStroke(s, f, wk = 1) {
+    if (s.hid) return;
+    const p = s.pts, q = [];
+    for (let i = 0; i + 1 < p.length; i += 2) q.push(...nat(s, ...f(p[i], p[i + 1])));
+    const ws = s.n ? s.n.ws : s.ws;
+    if (wk !== 1) { if (s.n) s.n.w = clamp(r4(s.n.w * wk), 0.01, 5000); else s.w = clamp(r4(s.w * wk), 0.05, 500); }
+    setPts(s, q, ws ? ws.map(w => (wk === 1 ? w : clamp(r4(w * wk), 0.01, 5000))) : null);
+  }
+  // Flip the selection across (h) or upside down, around its middle.
+  function flipSel(h) {
+    const list = selList().filter(s => strokes.has(s.id)), shs = selShapes(), b = selBox(list, shs);
+    if (!b) return;
+    const cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2, before = list.map(plain);
+    const a = { shs, shSnap: shs.map(shCopy) }, parts = [];
+    for (const s of list) { mapStroke(s, (x, y) => (h ? [2 * cx - x, y] : [x, 2 * cy - y])); sendRepts(s); }
+    if (list.length) { parts.push({ type: 'pts', before, after: list.map(plain) }); save(); }
+    if (shs.length) { shSetAll(a, o => shAffine(o, h ? -1 : 1, h ? 1 : -1, cx, cy)); shDone(a, parts); }
+    if (parts.length) pushUndo(parts.length === 1 ? parts[0] : { type: 'multi', parts });
+    dirty = true;
+  }
+  // Everyone gets a stroke's new points (and thickness).
   function sendRepts(s) {
-    const o = plain(s);
-    if (!role.host) { send(o.ws ? { t: 'srepts', id: s.id, p: o.pts, ws: o.ws } : { t: 'srepts', id: s.id, p: o.pts }); return; }
-    hostBroadcast(o.ws ? { t: 'repts', id: s.id, p: o.pts, ws: o.ws } : { t: 'repts', id: s.id, p: o.pts });
+    const o = plain(s), m = { id: s.id, p: o.pts, w: o.w };
+    if (o.ws) m.ws = o.ws;
+    if (!role.host) { send({ t: 'srepts', ...m }); return; }
+    hostBroadcast({ t: 'repts', ...m });
+  }
+  function setW(s, w) {
+    if (w == null || !isFinite(+w)) return;
+    if (s.n) s.n.w = clamp(+w, 0.01, 5000); else s.w = clamp(+w, 0.05, 500);
   }
   function flushMove(a) {
     if (a.pdx || a.pdy) net.move(a.list.filter(s => strokes.has(s.id)), a.pdx, a.pdy);
@@ -1429,7 +1509,7 @@
     let list = selList();
     if (im && !list.length) list = [...strokes.values()].filter(s => s.n && s.im === im.id && !s.hid);
     if (!im && !shs.length && !list.length) return false;
-    clip = { strokes: list.map(plainLoose), img: im ? { ...im, srcs: im.srcs.slice(), view: im.view && { ...im.view }, web: im.web && { ...im.web } } : null, shapes: shs.map(shCopy), n: 0 };
+    clip = { strokes: list.map(plainLoose), img: im ? { ...im, srcs: im.live && liveFrames.get(im.id) ? [liveFrames.get(im.id).src] : im.srcs.slice(), view: im.view && { ...im.view }, live: im.live && { ...im.live, on: false } } : null, shapes: shs.map(shCopy), n: 0 };
     return true;
   }
   function copyBtn() {
@@ -1464,7 +1544,7 @@
     let picId = null;
     if (clip.img && role.host && !shareSid) {
       const o = clip.img;
-      const im = { ...o, id: 'T:' + randCode(8), pg: page.cur, ly: curLayer() || undefined, x: r2(o.x + dx), y: r2(o.y + dy), srcs: o.srcs.slice(), view: o.view && { ...o.view }, web: o.web && { ...o.web } };
+      const im = { ...o, id: 'T:' + randCode(8), pg: page.cur, ly: curLayer() || undefined, x: r2(o.x + dx), y: r2(o.y + dy), srcs: o.srcs.slice(), view: o.view && { ...o.view }, live: o.live && { ...o.live, on: false } };
       images.set(im.id, im);
       imgNet.put(im);
       imgsChanged();
@@ -1499,7 +1579,7 @@
     pushUndo(parts.length === 1 ? parts[0] : { type: 'multi', parts });
     // Select what was pasted, ready to drag into place.
     if (canChooseTools()) {
-      setTool('select');
+      setTool(picId && role.host ? 'win' : 'select');
       clearSel();
       if (picId) imgSel = picId;
       else {
@@ -1583,14 +1663,8 @@
       const pad = sb0 ? selPad() : 0;
       if (crop) {
         // The whole page, faint, so you can see what the window leaves out.
-        const e = pic.web ? { naturalWidth: 1 } : imgEl(pic);
-        if (pic.web) {
-          const r = contentRect(pic), hs = 10 / cam.z;
-          c.setLineDash([]); c.lineWidth = 1.5 / cam.z; c.strokeStyle = 'rgba(49,59,136,.55)'; c.strokeRect(r.x, r.y, r.w, r.h);
-          c.fillStyle = '#fff';
-          for (const [hx, hy] of [[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w, r.y + r.h], [r.x, r.y + r.h]]) { c.fillRect(hx - hs / 2, hy - hs / 2, hs, hs); c.strokeRect(hx - hs / 2, hy - hs / 2, hs, hs); }
-        }
-        else if (e.naturalWidth) {
+        const e = pic.live ? { naturalWidth: 0 } : imgEl(pic);
+        if (e.naturalWidth) {
           const r = contentRect(pic);
           c.globalAlpha = 0.25; c.drawImage(e, r.x, r.y, r.w, r.h); c.globalAlpha = 1;
           c.setLineDash([]); c.lineWidth = 1 / cam.z; c.strokeStyle = 'rgba(49,59,136,.45)';
@@ -1624,9 +1698,13 @@
         c.setLineDash([]);
         const hs = 10 / cam.z;
         c.fillStyle = '#fff'; c.strokeStyle = '#313b88'; c.lineWidth = 1.5 / cam.z;
-        for (const [hx, hy] of [[b[0] - pad, b[1] - pad], [b[2] + pad, b[1] - pad], [b[2] + pad, b[3] + pad], [b[0] - pad, b[3] + pad]]) {
-          c.beginPath(); c.arc(hx, hy, hs / 2, 0, Math.PI * 2); c.fill(); c.stroke();
-        }
+        selHandles(b).forEach(([hx, hy], i) => {
+          c.beginPath();
+          if (i < 4) c.arc(hx, hy, hs / 2, 0, Math.PI * 2);
+          else if (i % 2 === 0) c.rect(hx - hs * 0.8, hy - hs * 0.3, hs * 1.6, hs * 0.6);
+          else c.rect(hx - hs * 0.3, hy - hs * 0.8, hs * 0.6, hs * 1.6);
+          c.fill(); c.stroke();
+        });
         // The turn handle, on a short stem above the middle of the top edge.
         const rh = selRotHandle(b);
         if (rh) {
@@ -1677,12 +1755,14 @@
   const sameSrcs = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
   function mkImage(o) {
     if (!o) return null;
-    if (o.web) {
-      const web = cleanWeb(o.web);
-      return web && { id: String(o.id), by: 'T', pg: clamp(Math.round(num(o.pg)), 0, MAX_PAGES - 1), x: num(o.x), y: num(o.y),
-        w: clamp(num(o.w, 100), 2, 1e5), h: clamp(num(o.h, 100), 2, 1e5), srcs: [], cur: 0, view: cleanView(o.view), web,
+    if (o.live) {
+      const live = cleanLive(o.live);
+      const srcs = (Array.isArray(o.srcs) ? o.srcs : []).filter(v => typeof v === 'string' && SRC_RE.test(v)).slice(0, 1);
+      return live && { id: String(o.id), by: 'T', pg: clamp(Math.round(num(o.pg)), 0, MAX_PAGES - 1), x: num(o.x), y: num(o.y),
+        w: clamp(num(o.w, 100), 2, 1e5), h: clamp(num(o.h, 100), 2, 1e5), srcs, cur: 0, view: null, live,
         bc: typeof o.bc === 'string' && /^#[0-9a-f]{6}$/i.test(o.bc) ? o.bc : undefined, ly: o.ly ? cleanLy(o.ly) : undefined };
     }
+    if (o.web) return null;            // the old web page windows are gone
     const srcs = (Array.isArray(o.srcs) ? o.srcs : [o.src]).filter(v => typeof v === 'string' && SRC_RE.test(v)).slice(0, MAX_PICTURE_PAGES);
     if (!srcs.length) return null;
     return {
@@ -1751,7 +1831,7 @@
   function dropEls(id) { for (const k of [...imgEls.keys()]) if (k.startsWith(id + '#')) imgEls.delete(k); }
   // Where the picture's current page sits on the board (it may reach past the window, which hides the rest).
   function contentRect(im) {
-    const e = im.web ? null : imgEl(im), a = im.web ? im.web.ch / im.web.cw : e.naturalWidth ? e.naturalHeight / e.naturalWidth : im.h / im.w;
+    const e = im.live ? null : imgEl(im), a = im.live ? im.live.ch / im.live.cw : e.naturalWidth ? e.naturalHeight / e.naturalWidth : im.h / im.w;
     if (!im.view) {
       const w = Math.min(im.w, im.h / a), h = w * a;
       return { x: im.x + (im.w - w) / 2, y: im.y + (im.h - h) / 2, w, h };
@@ -1766,7 +1846,7 @@
     im.view = { x: r4((x - im.x) / im.w), y: r4((y - im.y) / im.w), s: r4(cr.w / im.w) };
   }
   function drawImage(c, im) {
-    if (im.web) { drawWebCard(c, im, c === ctx); return; }
+    if (im.live) { drawLive(c, im); return; }
     const e = imgEl(im);
     c.save();
     c.beginPath(); c.rect(im.x, im.y, im.w, im.h); c.clip();
@@ -1798,7 +1878,7 @@
   function stackTarget(x, y, except) {
     let hit = null;
     for (const im of images.values()) {
-      if (im.id === except || im.pg !== page.cur || im.web || !onLayer(im)) continue;
+      if (im.id === except || im.pg !== page.cur || im.live || !onLayer(im)) continue;
       if (x >= im.x + im.w * 0.2 && x <= im.x + im.w * 0.8 && y >= im.y + im.h * 0.2 && y <= im.y + im.h * 0.8) hit = im;
     }
     return hit;
@@ -1809,6 +1889,17 @@
   // On the selected picture, a corner resizes it and anywhere else inside moves it.
   // While cropping, a corner moves that corner of the window (the page stays put), and dragging inside the window,
   // or along the scroll bars, scrolls the page behind it.
+  // The window tool: grab the selected picture or window (move, resize, crop), or pick the one under the pointer.
+  function winStart(x, y, pad) {
+    if (!role.host || shareSid) return null;
+    const g = imgGrab(x, y, pad);
+    if (g) return g;
+    const im = imageAt(x, y);
+    if (!im) { clearSel(); return null; }
+    if (imgSel !== im.id) { clearSel(); imgSel = im.id; if (im.live && !$('#live-panel').hidden) openLivePanel(im.id); }
+    dirty = true;
+    return imgGrab(x, y, pad);
+  }
   function imgGrab(x, y, pad) {
     const im = role.host && !shareSid && imgSel && images.get(imgSel);
     if (!im || im.pg !== page.cur || sel.ids.size || !onLayer(im)) return null;
@@ -1820,18 +1911,12 @@
       key0: geomKey(im), before: [imgSnap(im.id)], lastSend: 0, target: null };
     if (imgCrop === im.id) {
       if (corner >= 0) return Object.assign(a, { mode: 'crop' });
-      if (im.web) {
-        // The faint page around the window: its corners make the page bigger or smaller (like resizing a browser window).
-        const cr = a.cr0, oc = [[cr.x, cr.y], [cr.x + cr.w, cr.y], [cr.x + cr.w, cr.y + cr.h], [cr.x, cr.y + cr.h]];
-        for (let c = 0; c < 4; c++) if (Math.abs(x - oc[c][0]) <= pad && Math.abs(y - oc[c][1]) <= pad) return Object.assign(a, { mode: 'vp', corner: c, k0: webK(im) });
-      }
       const sb = scrollBars(im);
       if (sb.h && inBox(x, y, sb.h.track, pad / 2)) return Object.assign(a, { mode: 'sbx', sb: sb.h });
       if (sb.v && inBox(x, y, sb.v.track, pad / 2)) return Object.assign(a, { mode: 'sby', sb: sb.v });
-      if (im.web && inBox(x, y, [a.cr0.x, a.cr0.y, a.cr0.w, a.cr0.h])) return Object.assign(a, { mode: 'pan' });
       return inside ? Object.assign(a, { mode: 'pan' }) : null;
     }
-    if (corner >= 0) return Object.assign(a, { mode: 'resize', whole: isWhole(im), k0: im.web ? webK(im) : 0 });
+    if (corner >= 0) return Object.assign(a, { mode: 'resize' });
     return inside ? Object.assign(a, { mode: 'move' }) : null;
   }
   function imgDrag(a, x, y) {
@@ -1840,28 +1925,7 @@
     const r = a.r0, dx = x - a.sx, dy = y - a.sy, c = a.corner;
     if (a.mode === 'move') {
       im.x = r2(r.x + dx); im.y = r2(r.y + dy);
-      a.target = im.web ? null : stackTarget(x, y, im.id);
-    } else if (a.mode === 'resize' && a.whole) {
-      // A web window showing its whole page: any shape, and the page is laid out to fit it.
-      const ax = c === 0 || c === 3 ? r.x + r.w : r.x, ay = c === 0 || c === 1 ? r.y + r.h : r.y;
-      const k = a.k0;
-      const cw = clamp(Math.round(Math.max(60, Math.abs(x - ax)) / k), WEB_MIN_W, WEB_MAX_W), ch = clamp(Math.round(Math.max(45, Math.abs(y - ay)) / k), WEB_MIN_H, 12000);
-      const w = cw * k, h = ch * k;
-      im.web = { ...im.web, cw, ch };
-      im.w = r2(w); im.h = r2(h);
-      im.x = r2(c === 0 || c === 3 ? ax - w : ax);
-      im.y = r2(c === 0 || c === 1 ? ay - h : ay);
-      im.view = { x: 0, y: 0, s: 1 };
-    } else if (a.mode === 'vp') {
-      // The page behind a cropped window: resize it around its opposite corner; the window stays where it is, inside it.
-      const R = a.cr0, k = a.k0;
-      const ax = c === 0 || c === 3 ? R.x + R.w : R.x, ay = c === 0 || c === 1 ? R.y + R.h : R.y;
-      const cw = clamp(Math.round(Math.max(60, Math.abs(x - ax)) / k), WEB_MIN_W, WEB_MAX_W), ch = clamp(Math.round(Math.max(45, Math.abs(y - ay)) / k), WEB_MIN_H, 12000);
-      const w = cw * k, h = ch * k, cx = c === 0 || c === 3 ? ax - w : ax, cy = c === 0 || c === 1 ? ay - h : ay;
-      im.web = { ...im.web, cw, ch };
-      const ww = Math.min(r.w, w), wh = Math.min(r.h, h);
-      im.x = r2(clamp(r.x, cx, cx + w - ww)); im.y = r2(clamp(r.y, cy, cy + h - wh)); im.w = r2(ww); im.h = r2(wh);
-      im.view = { x: r4((cx - im.x) / im.w), y: r4((cy - im.y) / im.w), s: r4(w / im.w) };
+      a.target = im.live ? null : stackTarget(x, y, im.id);
     } else if (a.mode === 'resize') {
       // Resize around the opposite corner, keeping the picture's shape.
       const k = r.h / r.w;
@@ -1871,8 +1935,7 @@
       im.x = r2(c === 0 || c === 3 ? ax - w : ax);
       im.y = r2(c === 0 || c === 1 ? ay - w * k : ay);
     } else if (a.mode === 'crop') {
-      // Move one corner of the window; the page behind it stays where it is. A web window stays on its page.
-      if (im.web) { x = clamp(x, a.cr0.x, a.cr0.x + a.cr0.w); y = clamp(y, a.cr0.y, a.cr0.y + a.cr0.h); }
+      // Move one corner of the window; the page behind it stays where it is.
       const ax = c === 0 || c === 3 ? r.x + r.w : r.x, ay = c === 0 || c === 1 ? r.y + r.h : r.y;
       const nx = c === 0 || c === 3 ? Math.min(x, ax - 20) : Math.max(x, ax + 20);
       const ny = c === 0 || c === 1 ? Math.min(y, ay - 20) : Math.max(y, ay + 20);
@@ -1923,6 +1986,7 @@
       if (!im) {
         if (cur) {
           images.delete(id); dropEls(id); imgNet.del([id]);
+          if (liveShares.has(id)) liveEnd(id, true);
           if (imgSel === id) imgSel = null;
           if (imgCrop === id) { imgCrop = null; cropStart = null; }
         }
@@ -1930,15 +1994,15 @@
       }
       const o = { ...im };
       images.set(id, o);
-      if (cur && sameSrcs(cur.srcs, o.srcs) && JSON.stringify(cur.web) === JSON.stringify(o.web)) imgNet.geom(o); else imgNet.put(o);
+      if (cur && sameSrcs(cur.srcs, o.srcs) && JSON.stringify(cur.live) === JSON.stringify(o.live)) imgNet.geom(o); else imgNet.put(o);
     }
     saveImages();
     imgsChanged();
-    refreshWebPanel();
+    refreshLivePanel();
   }
   const imgNet = {
-    put(im) { if (role.host) hostBroadcast({ t: 'img', img: im }); },
-    geom(im) { if (role.host) hostBroadcast({ t: 'imgset', id: im.id, x: im.x, y: im.y, w: im.w, h: im.h, cur: im.cur, view: im.view, ...(im.web ? { web: im.web } : {}) }); },
+    put(im) { if (role.host) for (const st of [...students.values(), ...pvWins.values()]) if (st.admitted) sendImgs(st, [im]); },
+    geom(im) { if (role.host) hostBroadcast({ t: 'imgset', id: im.id, x: im.x, y: im.y, w: im.w, h: im.h, cur: im.cur, view: im.view, ...(im.live ? { live: im.live } : {}) }); },
     del(ids) { if (role.host) hostBroadcast({ t: 'imgdel', ids }); },
   };
   const picked = () => (imgSel && images.get(imgSel)) || null;
@@ -1993,21 +2057,6 @@
     const on = $('.toc-item.on', list);
     if (on) on.scrollIntoView({ block: 'nearest' });
   }
-  function webZoom(dir) {
-    const im = picked();
-    if (!im || !im.web) return;
-    const cr = contentRect(im), pct = webK(im) * 100;
-    const next = dir > 0 ? WEB_ZOOMS.find(z => z > pct + 0.5) : [...WEB_ZOOMS].reverse().find(z => z < pct - 0.5);
-    if (!next) return;
-    const cw = Math.round(cr.w / (next / 100)), ch = Math.round(cr.h / (next / 100));
-    if (cw < WEB_MIN_W || cw > WEB_MAX_W || ch < WEB_MIN_H || ch > 12000) { toast(dir > 0 ? 'That is as far as it zooms in at this size. Make the window bigger first.' : 'That is as far as it zooms out at this size.', 3000); return; }
-    const before = [imgSnap(im.id)];
-    im.web = { ...im.web, cw, ch };
-    imgNet.geom(im);
-    pushUndo({ type: 'imgs', before, after: [imgSnap(im.id)] });
-    saveImages();
-    imgsChanged();
-  }
   function zoomContent(im, f, px, py) {
     const cr = contentRect(im);
     const w = clamp(cr.w * f, im.w * 0.1, im.w * 20), k = w / cr.w;
@@ -2022,8 +2071,6 @@
     if (!im) return false;
     const [x, y] = toWorld(evX(e), evY(e));
     if (x < im.x || x > im.x + im.w || y < im.y || y > im.y + im.h) return false;
-    // A selected web page scrolls with the wheel (and zooms with Ctrl, or a pinch).
-    if (im.web && !(e.ctrlKey || e.metaKey) && mouseWheel) { e = { deltaX: 0, deltaY: e.deltaY * (e.deltaMode === 1 ? 40 : 1), shiftKey: e.shiftKey, ctrlKey: false, metaKey: false }; mouseWheel = false; }
     if (e.ctrlKey || e.metaKey || mouseWheel) zoomContent(im, Math.exp(-e.deltaY * (e.ctrlKey || e.metaKey ? 0.01 : e.deltaMode === 1 ? 0.05 : 0.0015)), x, y);
     else {
       const cr = contentRect(im);
@@ -2066,8 +2113,7 @@
     endCrop();
     imgCrop = im.id;
     cropStart = imgSnap(im.id);
-    toast(im.web ? 'Drag a corner of the window to choose what shows. Drag a corner of the faint page to make the page bigger or smaller. Press Done when it looks right.'
-      : 'Drag a corner to choose what shows. Drag inside, or along the bars, to scroll. + and − zoom. Press Done when it looks right.', 6000);
+    toast('Drag a corner to choose what shows. Drag inside, or along the bars, to scroll. + and − zoom. Press Done when it looks right.', 6000);
     dirty = true;
     updateCursor();
   }
@@ -2079,7 +2125,7 @@
     dirty = true;
     updateCursor();
   }
-  // The little bar above the selected picture: page turning and Crop (and for a web window its zoom and Show students).
+  // The little bar above the selected picture: page turning and Crop (for a shared tab, its panel instead).
   // Everything else is behind ⋯, which stays open or shut as the teacher left it.
   let picMore = !!store.get('rtn-class-picmore', false);
   function placePicBar(pic, moving) {
@@ -2090,9 +2136,8 @@
     $('#pic-pages').hidden = !multi;
     $('#pic-more').hidden = !picMore;
     $('#pic-more-btn').setAttribute('aria-expanded', String(picMore));
-    $('#pic-wzoom').hidden = !pic.web;
-    $('#pic-show').hidden = !pic.web;
-    if (pic.web) $('#pic-wzval').textContent = Math.round(webK(pic) * 100) + '%';
+    $('#pic-crop').hidden = !!pic.live;
+    $('#pic-live').hidden = !pic.live;
     // A PDF's pages are labelled with their page in the PDF, as Chrome's PDF viewer counts them.
     $('#pic-page').textContent = pic.pdf ? `p. ${pic.pdf.pages[pic.cur] + 1} · ${pic.cur + 1}/${pic.srcs.length}` : `${pic.cur + 1} / ${pic.srcs.length}`;
     $('#pic-page').title = pic.pdf ? `Page ${pic.pdf.pages[pic.cur] + 1} of ${pic.pdf.name || 'the PDF'}; page ${pic.cur + 1} of ${pic.srcs.length} in this picture` : '';
@@ -2100,10 +2145,10 @@
     $('#pic-next').disabled = pic.cur >= pic.srcs.length - 1;
     $('#pic-crop').textContent = crop ? 'Done' : 'Crop';
     $('#pic-crop').setAttribute('aria-pressed', String(crop));
-    $('#pic-zoom').hidden = !crop || !!pic.web;
+    $('#pic-zoom').hidden = !crop;
     $('#pic-toc').hidden = !pic.toc || crop;
     $('#pic-choose').hidden = !pic.pdf || crop;
-    $('#pic-web').hidden = !pic.web || crop;
+    $('#pic-files').hidden = !!pic.live || crop || !(hostOpts && hostOpts.upload);
     if (!pic.toc && !$('#toc-pop').hidden) closePops();
     const r = bar.getBoundingClientRect();
     bar.style.left = Math.round(clamp((pic.x - cam.x) * cam.z, 8, Math.max(8, W - r.width - 8))) + 'px';
@@ -2137,6 +2182,7 @@
     if (a.kind === 'shape') shapeDone(a);
     if (a.kind === 'mkshape') addShape(shapeFromDrag(me.shape, a.a, a.b, a.free), me);
     if (a.kind === 'snip') snipDone(a);
+    if (a.kind === 'tbox') tboxDone(a);
     if (a.kind === 'draw') {
       flushOut(a);
       pushUndo({ type: 'add', ids: [a.s.id] });
@@ -2231,20 +2277,26 @@
   const undo = () => history(undoStack, redoStack);
   const redo = () => history(redoStack, undoStack);
 
+  // The pointer over a selection handle: corners resize, sides stretch.
+  const hCursor = h => (h >= 4 ? (h % 2 ? 'ew-resize' : 'ns-resize') : h % 2 ? 'nesw-resize' : 'nwse-resize');
   function updateCursor(hit) {
     let c;
     if (act && act.kind === 'pan') c = 'grabbing';
     else if (act && act.kind === 'box') c = act.mode === 'move' ? 'grabbing' : (act.corner % 2 ? 'nesw-resize' : 'nwse-resize');
     else if (hit) c = hit.mode === 'move' ? 'grab' : (hit.corner % 2 ? 'nesw-resize' : 'nwse-resize');
-    else if (act && act.kind === 'scale') c = act.corner % 2 ? 'nesw-resize' : 'nwse-resize';
+    else if (act && act.kind === 'scale') c = hCursor(act.h);
     else if (act && act.kind === 'rot') c = 'grabbing';
     else if (act && (act.kind === 'move' || act.kind === 'img')) c = act.mode === 'resize' || act.mode === 'crop' ? (act.corner % 2 ? 'nesw-resize' : 'nwse-resize') : 'grabbing';
     else if (spaceDown || me.tool === 'hand') c = viewLocked() ? 'default' : 'grab';
-    else if (me.tool === 'select') {
+    else if (me.tool === 'win') {
       const [hx, hy] = hover ? toWorld(hover.x, hover.y) : [NaN, NaN];
       const g = hover && imgGrab(hx, hy, 12 / cam.z);
       c = g ? (g.mode === 'move' ? 'move' : g.mode === 'pan' ? 'grab' : g.mode === 'sbx' || g.mode === 'sby' ? 'default' : (g.corner % 2 ? 'nesw-resize' : 'nwse-resize'))
-        : !hover ? 'default' : (sc => (sc >= 0 ? (sc % 2 ? 'nesw-resize' : 'nwse-resize') : inSel(hx, hy, 4 / cam.z) ? 'move' : 'default'))(selCorner(hx, hy, 12 / cam.z));
+        : hover && imageAt(hx, hy) ? 'pointer' : 'default';
+    }
+    else if (me.tool === 'select') {
+      const [hx, hy] = hover ? toWorld(hover.x, hover.y) : [NaN, NaN];
+      c = !hover ? 'default' : (sc => (sc >= 0 ? hCursor(sc) : inSel(hx, hy, 4 / cam.z) ? 'move' : 'default'))(selCorner(hx, hy, 12 / cam.z));
     }
     else if (me.tool === 'eraser' || me.tool === 'laser') c = 'none';
     else if (me.tool === 'text') c = 'text';
@@ -2253,15 +2305,15 @@
   }
 
   // ---------- math shapes: coordinate axes, circles and polygons (the teacher makes them; everyone sees them) ----------
-  // They stay editable: with the select tool, tap one, then drag its handles (or drag it to move it). Points snap to
-  // the paper's grid; hold Alt to place them freely.
+  // They stay editable: with the select tool, tap one, then drag its handles (or drag it to move it). Everything goes
+  // exactly where it is dragged: nothing snaps.
   const shapes = new Map();          // id -> { id, pg, kind, color, w, ...where it is }
   let shSel = null;                  // the shape the teacher has selected
   let draft = null;                  // a polygon being made: { pts: [x, y, ...], hover: [x, y] }
   const SH_KINDS = ['axes', 'circle', 'poly'];
   const SH_HELP = {
-    axes: 'Drag a box where the axes should go, or tap for a standard size. Hold Alt to skip the grid.',
-    circle: 'Press at the centre and drag out to the radius. Hold Alt to skip the grid.',
+    axes: 'Drag a box where the axes should go, or tap for a standard size.',
+    circle: 'Press at the centre and drag out to the radius.',
     poly: 'Tap each corner. Tap the first corner again (or press Enter) to finish. Backspace takes the last one back.',
   };
   function cleanShape(o) {
@@ -2275,6 +2327,7 @@
       const t = String(o.t == null ? '' : o.t).replace(/\r/g, '').slice(0, 5000);
       if (!t.trim()) return null;
       Object.assign(s, { x: c(o.x), y: c(o.y), fs: clamp(r2(num(o.fs, 28)), 4, 2000), t });
+      if (num(o.bw) > 0) s.bw = clamp(r2(num(o.bw)), 4, 1e5);
       const rot = num(o.rot) % (2 * Math.PI);
       if (Math.abs(rot) > 1e-4 && Math.abs(Math.abs(rot) - 2 * Math.PI) > 1e-4) s.rot = r4(rot);
     }
@@ -2294,8 +2347,7 @@
   const shCopy = s => (s ? { ...s, pts: s.pts ? s.pts.slice() : undefined } : null);
   // The grid the shapes snap to: the page's paper, or 40 if it has none.
   function snapStep() { const P = PAPER[paperOf(page.cur)] || {}; return P.grid || P.dots || 40; }
-  const snapV = (v, g) => r2(Math.round(v / g) * g);
-  const snapPt = (x, y, free) => (free ? [r2(x), r2(y)] : [snapV(x, snapStep()), snapV(y, snapStep())]);
+  const snapPt = (x, y) => [r2(x), r2(y)];
 
   // What coordinate axes are drawn with, in board units: lines, arrowheads, and number labels.
   function axesParts(s) {
@@ -2369,11 +2421,44 @@
   let textSize = clamp(Math.round(num(store.get('rtn-class-textsize', 28), 28)), 8, 400);
   let textEdit = null;               // the text being typed: { ta, id (null for new), x, y, fs, color, rot }
   let measCtx = null;
-  const textLines = s => String(s.t).split('\n');
-  const textMeasure = new Map();
+  // A text box (bw, its width) wraps its words at the edge, like a text box anywhere; text without one doesn't.
+  const textLines = s => (s.bw ? wrapText(String(s.t), s.fs, s.bw) : String(s.t).split('\n'));
+  const textMeasure = new Map(), textWraps = new Map();
+  function wrapText(t, fs, bw) {
+    const key = fs + '|' + bw + '|' + t;
+    let out = textWraps.get(key);
+    if (out) return out;
+    if (!measCtx) measCtx = document.createElement('canvas').getContext('2d');
+    measCtx.font = `${fs}px ${TEXT_FONT}`;
+    const fits = v => measCtx.measureText(v).width <= bw;
+    out = [];
+    for (const para of t.split('\n')) {
+      let line = '';
+      for (const tok of para.split(/(\s+)/)) {
+        if (!tok) continue;
+        if (fits(line + tok) || (!line && /^\s+$/.test(tok))) { line += tok; continue; }
+        if (/^\s+$/.test(tok)) { out.push(line); line = ''; continue; }   // spaces at the edge start the next line
+        if (line.trim()) out.push(line.replace(/\s+$/, ''));
+        line = '';
+        // A word longer than the box breaks where it reaches the edge.
+        let word = tok;
+        while (!fits(word) && word.length > 1) {
+          let n = word.length - 1;
+          while (n > 1 && !fits(word.slice(0, n))) n--;
+          out.push(word.slice(0, n));
+          word = word.slice(n);
+        }
+        line = word;
+      }
+      out.push(line.replace(/\s+$/, ''));
+    }
+    if (textWraps.size > 300) textWraps.clear();
+    textWraps.set(key, out);
+    return out;
+  }
   // The width and height of a text shape before it is turned, in board units.
   function textDims(s) {
-    const key = s.fs + '|' + s.t;
+    const key = s.fs + '|' + (s.bw || '') + '|' + s.t;
     let d = textMeasure.get(key);
     if (d) return d;
     if (!measCtx) measCtx = document.createElement('canvas').getContext('2d');
@@ -2381,7 +2466,7 @@
     let w = 0;
     const L = textLines(s);
     for (const l of L) w = Math.max(w, measCtx.measureText(l).width);
-    d = [Math.max(w, s.fs * 0.4), L.length * s.fs * 1.2];
+    d = [s.bw ? s.bw : Math.max(w, s.fs * 0.4), L.length * s.fs * 1.2];
     if (textMeasure.size > 500) textMeasure.clear();
     textMeasure.set(key, d);
     return d;
@@ -2396,12 +2481,14 @@
     return hit;
   }
   // Start typing at a board point, or into a text already on the board.
-  function openText(x, y, sh) {
+  function openText(x, y, sh, bw) {
     if (!role.host) return;
     closeText();
     const ta = el('textarea', { class: 'text-edit', spellcheck: 'false', 'aria-label': 'Text', rows: '1' });
     ta.value = sh ? sh.t : '';
-    textEdit = { ta, id: sh ? sh.id : null, x: sh ? sh.x : r2(x), y: sh ? sh.y : r2(y), fs: sh ? sh.fs : textSize, color: sh ? sh.color : me.color, rot: sh ? sh.rot || 0 : 0 };
+    textEdit = { ta, id: sh ? sh.id : null, x: sh ? sh.x : r2(x), y: sh ? sh.y : r2(y), fs: sh ? sh.fs : textSize, color: sh ? sh.color : me.color, rot: sh ? sh.rot || 0 : 0,
+      bw: sh ? sh.bw || 0 : r2(bw || 0) };
+    ta.classList.toggle('boxed', !!textEdit.bw);
     if (sh) { clearSel(); shSel = sh.id; }
     $('#app').append(ta);
     ta.addEventListener('input', placeText);
@@ -2423,14 +2510,22 @@
     const z = cam.z, ta = t.ta, px = t.fs * z;
     if (!measCtx) measCtx = document.createElement('canvas').getContext('2d');
     measCtx.font = `${px}px ${TEXT_FONT}`;
-    const lines = ta.value.split('\n');
+    const lines = t.bw ? wrapText(ta.value, t.fs, t.bw) : ta.value.split('\n');
     let w = 0;
-    for (const l of lines) w = Math.max(w, measCtx.measureText(l).width);
+    if (t.bw) w = t.bw * z;
+    else for (const l of lines) w = Math.max(w, measCtx.measureText(l).width);
     Object.assign(ta.style, {
       left: cvL + (t.x - cam.x) * z + 'px', top: cvT + (t.y - cam.y) * z + 'px', font: `${px}px ${TEXT_FONT}`, color: t.color,
-      width: Math.ceil(Math.max(px * 1.5, w + px * 0.6)) + 'px', height: Math.ceil(lines.length * px * 1.2 + 2) + 'px',
+      width: (t.bw ? Math.ceil(w) : Math.ceil(Math.max(px * 1.5, w + px * 0.6))) + 'px', height: Math.ceil(Math.max(1, lines.length) * px * 1.2 + 2) + 'px',
       transform: t.rot ? `rotate(${t.rot}rad)` : '',
     });
+  }
+  // A new text box: as wide as was dragged across, or (after a click) as wide as fits on the screen, within reason.
+  function tboxDone(a) {
+    const x0 = Math.min(a.a[0], a.b[0]), y0 = Math.min(a.a[1], a.b[1]), w = Math.abs(a.b[0] - a.a[0]);
+    if (w * cam.z >= 16) { openText(x0, y0, null, Math.max(w, textSize * 2)); return; }
+    const right = toWorld(W - 24, 0)[0];
+    openText(a.a[0], a.a[1], null, clamp(right - a.a[0], textSize * 5, textSize * 22));
   }
   // Done typing: the text goes on the board (or changes, or goes away if it was emptied).
   function closeText() {
@@ -2447,7 +2542,7 @@
         else { s.t = text; shNet.put(s); save(); pushUndo({ type: 'shapes', before: [{ id: s.id, sh: before }], after: [{ id: s.id, sh: shCopy(s) }] }); }
       }
     } else if (text.trim()) {
-      const s = cleanShape({ kind: 'text', id: 'S' + randCode(8), pg: page.cur, ly: curLayer(), x: t.x, y: t.y, t: text, fs: t.fs, color: t.color, w: 1 });
+      const s = cleanShape({ kind: 'text', id: 'S' + randCode(8), pg: page.cur, ly: curLayer(), x: t.x, y: t.y, t: text, fs: t.fs, color: t.color, w: 1, ...(t.bw ? { bw: t.bw } : {}) });
       if (s) {
         shapes.set(s.id, s);
         shNet.put(s);
@@ -2500,7 +2595,7 @@
     $('#tx-smaller').addEventListener('click', () => stepTextSize(-1));
     $('#tx-bigger').addEventListener('click', () => stepTextSize(1));
     $('#text-bar').addEventListener('pointerdown', e => { e.stopPropagation(); if (e.target.tagName !== 'SELECT') e.preventDefault(); });
-    $('#text-add').addEventListener('click', () => { closePops(); setTool('text'); toast('Click where the text goes, then type. Double-click a text with the select tool to change it.', 5000); });
+    $('#text-add').addEventListener('click', () => { closePops(); setTool('text'); toast('Drag across where the text box goes (or just click), then type: the words wrap at its edge. Drag the dot on its right to make it wider or narrower.', 6000); });
     $('#snip-add').addEventListener('click', () => { closePops(); snipBack = tgt().tool === 'snip' ? snipBack : tgt().tool; setTool('snip'); toast('Drag a box round what you want: it is copied to your clipboard as a picture.', 5000); });
     cv.addEventListener('dblclick', e => {
       if (!role.host || !(me.tool === 'select' || me.tool === 'text')) return;
@@ -2511,22 +2606,44 @@
 
   // ---------- snip: drag a box on the board, and a picture of it goes to the clipboard ----------
   let snipBack = 'pen';
+  // The teacher page asking for a picture of part of the board (the skill checker): { free, resolve }.
+  let capture = null;
+  function startCapture(o = {}) {
+    return new Promise(res => {
+      if (capture) capture.resolve(null);
+      if (tgt().tool !== 'snip') snipBack = tgt().tool;
+      capture = { free: !!o.free, resolve: res };
+      setTool('snip');
+      dirty = true;
+    });
+  }
+  function endCapture() {
+    const cap = capture;
+    capture = null;
+    if (cap) { cap.resolve(null); if (tgt().tool === 'snip') setTool(snipBack || 'pen'); }
+  }
+  // A box or loop for the skill check is free form when the Skill check window says so; a snip, when the teacher page asked.
+  const snipFree = t => (t === 'skill' ? !!(skillHook && skillHook.free()) : !!(capture && capture.free));
   function snipDone(a) {
-    const x0 = Math.min(a.a[0], a.b[0]), y0 = Math.min(a.a[1], a.b[1]), w = Math.abs(a.b[0] - a.a[0]), h = Math.abs(a.b[1] - a.a[1]);
+    if ((a.byPen ? rmT.tool : me.tool) === 'skill' && skillHook) { skillSnip(a); return; }
+    let x0, y0, w, h;
+    if (a.poly && a.poly.length >= 6) {
+      const b = [Infinity, Infinity, -Infinity, -Infinity];
+      for (let i = 0; i + 1 < a.poly.length; i += 2) { b[0] = Math.min(b[0], a.poly[i]); b[1] = Math.min(b[1], a.poly[i + 1]); b[2] = Math.max(b[2], a.poly[i]); b[3] = Math.max(b[3], a.poly[i + 1]); }
+      [x0, y0, w, h] = [b[0], b[1], b[2] - b[0], b[3] - b[1]];
+    } else {
+      a.poly = null;
+      x0 = Math.min(a.a[0], a.b[0]); y0 = Math.min(a.a[1], a.b[1]); w = Math.abs(a.b[0] - a.a[0]); h = Math.abs(a.b[1] - a.a[1]);
+    }
+    const small = w * cam.z < 6 || h * cam.z < 6;
+    if (small && capture) { dirty = true; return; }          // missed: the tool stays, to try again
+    const cap = capture;
+    capture = null;
     fromPen = a.byPen;
     try { setTool(snipBack || 'pen'); } finally { fromPen = false; }
-    if (w * cam.z < 6 || h * cam.z < 6) { dirty = true; return; }
-    const k = clamp(Math.max(2, dpr), 1, 6000 / Math.max(w, h));
-    const c = document.createElement('canvas');
-    c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
-    const x = c.getContext('2d');
-    x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
-    x.setTransform(k, 0, 0, k, -x0 * k, -y0 * k);
-    x.save();
-    clipSheet(x);
-    drawPaper(x, paperOf(page.cur), [x0, y0, x0 + w, y0 + h], k);
-    drawBoard(x, [x0, y0, x0 + w, y0 + h]);
-    x.restore();
+    if (small) { dirty = true; return; }
+    const c = snipCanvas(a, x0, y0, w, h);
+    if (cap) { c.toBlob(b => cap.resolve(b ? { blob: b, w: c.width, h: c.height, pg: page.cur } : null), 'image/png'); dirty = true; return; }
     const blob = new Promise(res => c.toBlob(res, 'image/png'));
     try {
       if (!navigator.clipboard || !window.ClipboardItem) throw new Error('no clipboard');
@@ -2539,20 +2656,198 @@
     }
     dirty = true;
   }
+  // The part of the board in the box (or loop), as a picture.
+  function snipBox(a) {
+    if (a.poly && a.poly.length >= 6) {
+      const b = [Infinity, Infinity, -Infinity, -Infinity];
+      for (let i = 0; i + 1 < a.poly.length; i += 2) { b[0] = Math.min(b[0], a.poly[i]); b[1] = Math.min(b[1], a.poly[i + 1]); b[2] = Math.max(b[2], a.poly[i]); b[3] = Math.max(b[3], a.poly[i + 1]); }
+      return [b[0], b[1], b[2] - b[0], b[3] - b[1]];
+    }
+    a.poly = null;
+    return [Math.min(a.a[0], a.b[0]), Math.min(a.a[1], a.b[1]), Math.abs(a.b[0] - a.a[0]), Math.abs(a.b[1] - a.a[1])];
+  }
+  function snipCanvas(a, x0, y0, w, h) {
+    const k = clamp(Math.max(2, dpr), 1, 6000 / Math.max(w, h));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+    const x = c.getContext('2d');
+    if (!a.poly) { x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); }
+    x.setTransform(k, 0, 0, k, -x0 * k, -y0 * k);
+    if (a.poly) {
+      // A free-form loop: just what's inside it, on white; the rest of the picture is see-through.
+      x.beginPath(); x.moveTo(a.poly[0], a.poly[1]);
+      for (let i = 2; i + 1 < a.poly.length; i += 2) x.lineTo(a.poly[i], a.poly[i + 1]);
+      x.closePath(); x.clip();
+      x.fillStyle = '#fff'; x.fillRect(x0, y0, w, h);
+    }
+    x.save();
+    clipSheet(x);
+    drawPaper(x, paperOf(page.cur), [x0, y0, x0 + w, y0 + h], k);
+    drawBoard(x, [x0, y0, x0 + w, y0 + h]);
+    x.restore();
+    return c;
+  }
+
+  // ---------- the skill check tool ----------
+  // With the Skill check tool, each box or loop drawn on the board stays marked, with a column of choices beside it:
+  // a new problem, a correct step, a corrected mistake, a mistake, or discard. The teacher page keeps them.
+  let skillHook = null;              // { open(), free(), hasCheck(), pick(kind, { blob, w, h, pg }), praise() } from the teacher page
+  let skillPend = null;              // the part picked, waiting for a choice: { a, box, c, pg }
+  // Students see the part being picked (in grey), and then a soft flash in the colour of what it was marked.
+  let skNetT = 0;
+  const skWire = a => ({ t: 'skbox', pg: page.cur, a: a.a.map(r2), b: a.b.map(r2), ...(a.poly ? { poly: a.poly.slice(0, 2000).map(r2) } : {}) });
+  function skNetBox(a, now_) {
+    if (!role.host) return;
+    const t = Date.now();
+    if (!now_ && t - skNetT < 70) return;
+    skNetT = t;
+    hostBroadcast(skWire(a));
+  }
+  function skillSnip(a) {
+    const [x0, y0, w, h] = snipBox(a);
+    if (w * cam.z < 6 || h * cam.z < 6) { if (role.host) hostBroadcast({ t: 'skclear' }); dirty = true; return; }      // just a tap: nothing picked
+    skNetBox(a, true);
+    skillPend = { a, box: [x0, y0, w, h], c: snipCanvas(a, x0, y0, w, h), pg: page.cur };
+    const m = $('#skill-menu'), has = skillHook.hasCheck();
+    for (const b of $$('button[data-k]', m)) if (b.dataset.k !== 'new' && b.dataset.k !== 'discard') {
+      b.disabled = !has;
+      b.title = has ? '' : 'Start a new problem first';
+    }
+    m.hidden = false;
+    placeSkillMenu();
+    dirty = true;
+  }
+  function placeSkillMenu() {
+    const m = $('#skill-menu');
+    if (!skillPend || m.hidden) return;
+    const [x0, y0, w, h] = skillPend.box, r = m.getBoundingClientRect(), g = 10;
+    let x = (x0 + w - cam.x) * cam.z + g, y = (y0 - cam.y) * cam.z;
+    if (x + r.width > W - 8) x = (x0 - cam.x) * cam.z - g - r.width;      // no room on the right: on the left
+    m.style.left = clamp(x, 8, Math.max(8, W - r.width - 8)) + cvL + 'px';
+    m.style.top = clamp(y, 8, Math.max(8, H - r.height - 8)) + cvT + 'px';
+  }
+  function skillDrop(quiet) {
+    if (!skillPend) return;
+    skillPend = null;
+    if (!quiet && role.host) hostBroadcast({ t: 'skclear' });
+    $('#skill-menu').hidden = true;
+    dirty = true;
+  }
+  function skillChoose(k) {
+    const p = skillPend;
+    if (!p || !skillHook) return;
+    if (k === 'discard') { skillDrop(); return; }
+    if (k !== 'new' && !skillHook.hasCheck()) return;
+    if (role.host) {
+      const say = k === 'ok' && skillHook.praise ? String(skillHook.praise() || '').slice(0, 40) : '';
+      hostBroadcast({ t: 'skflash', k, ...(say ? { say } : {}) });
+    }
+    skillDrop(true);
+    p.c.toBlob(b => { if (b) skillHook.pick(k, { blob: b, w: p.c.width, h: p.c.height, pg: p.pg }); }, 'image/png');
+  }
+  function buildSkillMenu() {
+    const m = $('#skill-menu');
+    for (const b of $$('button[data-k]', m)) b.addEventListener('click', () => skillChoose(b.dataset.k));
+    m.addEventListener('pointerdown', e => e.stopPropagation());
+  }
+
+  // On a student's board: the part the teacher is marking, then the flash. { pg, a, b, poly, k, t0 }
+  let skShow = null;
+  const SK_FLASH = { new: ['#313b88', ''], ok: ['#2a9d55', '✓'], fix: ['#e0ac00', '✎'], miss: ['#8a8799', '✗'] };
+  function drawSkShow(c) {
+    const s = skShow;
+    if (!s || s.pg !== page.cur) return;
+    const x0 = Math.min(s.a[0], s.b[0]), y0 = Math.min(s.a[1], s.b[1]), w = Math.abs(s.b[0] - s.a[0]), h = Math.abs(s.b[1] - s.a[1]);
+    let col = '#6b6880', fill = 0.07, line = 0.85, icon = '', v = 1;
+    if (s.k) {
+      const f = SK_FLASH[s.k] || SK_FLASH.new, p = (now() - s.t0) / (s.say ? 2200 : 1500);
+      if (p >= 1) { skShow = null; dirty = true; return; }
+      // Up quickly, then a slow fade: once, softly.
+      v = p < 0.15 ? p / 0.15 : 1 - (p - 0.15) / 0.85;
+      col = f[0]; fill = 0.16 * v; line = 0.75 * v; icon = f[1];
+      dirty = true;
+    }
+    const z = cam.z;
+    c.save();
+    c.beginPath();
+    if (s.poly && s.poly.length >= 6) { c.moveTo(s.poly[0], s.poly[1]); for (let i = 2; i + 1 < s.poly.length; i += 2) c.lineTo(s.poly[i], s.poly[i + 1]); c.closePath(); }
+    else c.rect(x0, y0, w, h);
+    c.fillStyle = col; c.globalAlpha = fill; c.fill();
+    c.globalAlpha = line; c.strokeStyle = col; c.lineWidth = 2 / z;
+    if (!s.k) c.setLineDash([7 / z, 5 / z]);
+    c.stroke();
+    c.setLineDash([]);
+    if (icon) {
+      // A small round mark in the top right corner.
+      const b = s.poly && s.poly.length >= 6 ? polyBox(s.poly) : [x0, y0, w, h];
+      const r = Math.min(11 / z, Math.min(b[2], b[3]) / 3), pad = Math.min(5 / z, r * 0.5);
+      const cx = b[0] + b[2] - r - pad, cy = b[1] + r + pad;
+      c.globalAlpha = 0.85 * v;
+      c.fillStyle = col;
+      c.beginPath(); c.arc(cx, cy, r, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#fff';
+      c.font = `700 ${r * 1.25}px system-ui, sans-serif`;
+      c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText(icon, cx, cy + r * 0.05);
+      if (s.say) {
+        // A word of praise just above the corner.
+        const fs = 16 / z;
+        c.font = `700 ${fs}px system-ui, sans-serif`;
+        c.textAlign = 'right'; c.textBaseline = 'bottom';
+        const tx = b[0] + b[2], ty = b[1] - 6 / z;
+        c.globalAlpha = Math.min(1, v * 1.3);
+        c.lineJoin = 'round'; c.lineWidth = 4 / z; c.strokeStyle = '#fff';
+        c.strokeText(s.say, tx, ty);
+        c.fillStyle = col;
+        c.fillText(s.say, tx, ty);
+      }
+    }
+    c.restore();
+  }
+  function polyBox(p) {
+    const b = [Infinity, Infinity, -Infinity, -Infinity];
+    for (let i = 0; i + 1 < p.length; i += 2) { b[0] = Math.min(b[0], p[i]); b[1] = Math.min(b[1], p[i + 1]); b[2] = Math.max(b[2], p[i]); b[3] = Math.max(b[3], p[i + 1]); }
+    return [b[0], b[1], b[2] - b[0], b[3] - b[1]];
+  }
+
   function drawSnip(c) {
+    if (!role.host) drawSkShow(c);
+    if (skillPend && skillPend.pg === page.cur) drawSnipShape(c, skillPend.a, true);
     for (const a of [act, rm.act]) {
-      if (!a || a.kind !== 'snip') continue;
+      if (a && a.kind === 'snip') drawSnipShape(c, a);
+      if (a && a.kind === 'tbox' && Math.abs(a.b[0] - a.a[0]) * cam.z >= 4) {
+        // The text box being dragged out: its width, and a line's height.
+        const x0 = Math.min(a.a[0], a.b[0]), y0 = Math.min(a.a[1], a.b[1]), w = Math.abs(a.b[0] - a.a[0]);
+        const h = Math.max(Math.abs(a.b[1] - a.a[1]), textSize * 1.2);
+        c.save();
+        c.setLineDash([6 / cam.z, 4 / cam.z]); c.lineWidth = 1.5 / cam.z; c.strokeStyle = 'rgba(49,59,136,.7)';
+        c.strokeRect(x0, y0, w, h);
+        c.restore();
+      }
+    }
+  }
+  function drawSnipShape(c, a, held) {
+    {
       const x0 = Math.min(a.a[0], a.b[0]), y0 = Math.min(a.a[1], a.b[1]), w = Math.abs(a.b[0] - a.a[0]), h = Math.abs(a.b[1] - a.a[1]);
       c.save();
-      c.fillStyle = 'rgba(49,59,136,.08)'; c.fillRect(x0, y0, w, h);
+      c.fillStyle = held ? 'rgba(152,4,83,.07)' : 'rgba(49,59,136,.08)';
       c.setLineDash([7 / cam.z, 5 / cam.z]); c.lineWidth = 2 / cam.z; c.strokeStyle = '#980453';
-      c.strokeRect(x0, y0, w, h);
+      if (a.poly) {
+        c.beginPath(); c.moveTo(a.poly[0], a.poly[1]);
+        for (let i = 2; i + 1 < a.poly.length; i += 2) c.lineTo(a.poly[i], a.poly[i + 1]);
+        c.closePath(); c.fill(); c.stroke();
+      } else { c.fillRect(x0, y0, w, h); c.strokeRect(x0, y0, w, h); }
       c.restore();
     }
   }
 
   function shapeHandles(s) {
-    if (s.kind === 'text') return [];
+    if (s.kind === 'text') {
+      const [w, h] = textDims(s);
+      const hd = { h: 'bw', x: s.x + w, y: s.y + h / 2 };
+      if (s.rot) [hd.x, hd.y] = rotP(hd.x, hd.y, s.x, s.y, s.rot);
+      return [hd];
+    }
     if (s.kind === 'circle') return [{ h: 'c', x: s.cx, y: s.cy }, { h: 'r', x: s.cx + s.r, y: s.cy }];
     if (s.kind === 'poly') { const out = []; for (let i = 0; i < s.pts.length; i += 2) out.push({ h: i / 2, x: s.pts[i], y: s.pts[i + 1] }); return out; }
     const hs = [{ h: 'o', x: s.ox, y: s.oy }, { h: 'x0', x: s.ox + s.x0, y: s.oy }, { h: 'x1', x: s.ox + s.x1, y: s.oy }, { h: 'y0', x: s.ox, y: s.oy + s.y0 }, { h: 'y1', x: s.ox, y: s.oy + s.y1 }];
@@ -2620,7 +2915,7 @@
   function shapeDrag(a, x, y, free) {
     const s = shapes.get(a.id), o = a.s0;
     if (!s) return;
-    const g = free ? 0 : snapStep(), sn = v => (g ? snapV(v, g) : r2(v));
+    const g = 0, sn = v => r2(v);
     const dx = x - a.sx, dy = y - a.sy;
     if (a.h === 'move') {
       const mx = sn(dx), my = sn(dy);
@@ -2628,6 +2923,8 @@
       else if (s.kind === 'circle') { s.cx = r2(o.cx + mx); s.cy = r2(o.cy + my); }
       else if (s.kind === 'poly') s.pts = o.pts.map((v, i) => r2(v + (i % 2 ? my : mx)));
       else { s.ox = r2(o.ox + mx); s.oy = r2(o.oy + my); }
+    } else if (s.kind === 'text') {
+      if (a.h === 'bw') { const [lx] = rotP(x, y, o.x, o.y, -(o.rot || 0)); s.bw = r2(Math.max(o.fs * 2, lx - o.x)); }
     } else if (s.kind === 'circle') {
       if (a.h === 'c') { s.cx = sn(o.cx + dx); s.cy = sn(o.cy + dy); }
       else s.r = Math.max(g || 4, sn(Math.hypot(x - s.cx, y - s.cy)));
@@ -2737,13 +3034,13 @@
     const g = snapStep();
     if (kind === 'circle') {
       let r = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      r = r < 4 ? g * 3 : free ? r2(r) : Math.max(g, snapV(r, g));
+      r = r < 4 ? g * 3 : r2(r);
       return { kind, cx: a[0], cy: a[1], r };
     }
     let x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]), y0 = Math.min(a[1], b[1]), y1 = Math.max(a[1], b[1]);
     if (x1 - x0 < g * 2 && y1 - y0 < g * 2) { x0 = a[0] - g * 8; x1 = a[0] + g * 8; y0 = a[1] - g * 6; y1 = a[1] + g * 6; }
-    const ox = snapV((x0 + x1) / 2, g), oy = snapV((y0 + y1) / 2, g);
-    return { kind: 'axes', ox, oy, step: g, x0: Math.min(-g, snapV(x0 - ox, g)), x1: Math.max(g, snapV(x1 - ox, g)), y0: Math.min(-g, snapV(y0 - oy, g)), y1: Math.max(g, snapV(y1 - oy, g)) };
+    const ox = r2((x0 + x1) / 2), oy = r2((y0 + y1) / 2);
+    return { kind: 'axes', ox, oy, step: g, x0: Math.min(-g, r2(x0 - ox)), x1: Math.max(g, r2(x1 - ox)), y0: Math.min(-g, r2(y0 - oy)), y1: Math.max(g, r2(y1 - oy)) };
   }
   // What is being made, drawn faintly until it is done.
   function drawDraft(c) {
@@ -2790,405 +3087,345 @@
     return [b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad];
   }
 
-  // ---------- web pages in a window on the board ----------
-  // A web page sits on the board like a picture: a window you can move, resize and crop, with the page behind it.
-  // The page is shown at a set size (cw by ch screen pixels, like a computer, tablet or phone), so the same part shows
-  // for everyone. Students see the address and the part in the window; only the teacher can click inside it
-  // ("Use the site" on the Web page panel), and what they do in there shows on their screen alone.
-  // The page is laid out at cw by ch CSS pixels: the size of the window (uncropped), like a browser window that size.
-  // Zooming the page (like Ctrl + and Ctrl − in a browser) makes its pixels bigger, so fewer fit across.
-  const WEB_MIN_W = 200, WEB_MAX_W = 4000, WEB_MIN_H = 150;
-  const WEB_ZOOMS = [25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500];
-  const webK = im => contentRect(im).w / im.web.cw;            // board units per CSS pixel of the page
-  // Not cropped: the window shows the whole page, so resizing the window resizes the page.
-  const isWhole = im => !!im.web && (!im.view || (Math.abs(im.view.x) < 1e-3 && Math.abs(im.view.y) < 1e-3 && Math.abs(im.view.s - 1) < 1e-3
-    && Math.abs(im.h / im.w - im.web.ch / im.web.cw) < 0.01));
-  function safeUrl(u) {
-    try { const x = new URL(String(u || '')); return /^https?:$/.test(x.protocol) ? x.href.slice(0, 2000) : ''; } catch { return ''; }
-  }
-  function cleanWeb(o) {
+  // ---------- a browser tab, shared live in a window on the board ----------
+  // The teacher shares a tab (any site, signed in or not) and picks, in the Shared tab panel, the part of it the
+  // students see. Every 2 seconds, if that part has changed, a sharp picture of it goes to everyone and shows in the
+  // window; writing on the window stays put. When the sharing stops, the last picture stays, like any picture.
+  // im.live = { on, cw, ch (the size of the part shown, in the tab's pixels), crop: { x, y, w, h } (parts of the tab) }.
+  // The newest picture is kept apart from im.srcs (which is saved): it goes into im.srcs every few minutes, and when
+  // the sharing stops, so a lesson's worth of pictures doesn't pile up in the canvas's folder.
+  const LIVE_MS = 2000, LIVE_KEEP_MS = 5 * 60000, LIVE_MAX = 1920;
+  const pageSrc = im => (im.live ? 'live:' + im.id : im.srcs[im.cur]);
+  const liveFrames = new Map();      // window id -> { src, el }: the newest picture (everyone)
+  const liveMsgs = new Map();        // window id -> the message that sent it, for students who join later (teacher)
+  const liveShares = new Map();      // window id -> the sharing behind it (teacher)
+  let liveCur = null;                // the window the Shared tab panel shows
+  function cleanLive(o) {
     if (!o || typeof o !== 'object') return null;
-    return { url: safeUrl(o.url), cw: clamp(Math.round(num(o.cw, 1280)), WEB_MIN_W, WEB_MAX_W), ch: clamp(Math.round(num(o.ch, 800)), WEB_MIN_H, 12000) };
+    const c = o.crop && typeof o.crop === 'object' ? o.crop : {};
+    const x = clamp(num(c.x), 0, 0.98), y = clamp(num(c.y), 0, 0.98);
+    return { on: !!o.on, cw: clamp(Math.round(num(o.cw, 1280)), 1, 20000), ch: clamp(Math.round(num(o.ch, 800)), 1, 20000),
+      crop: { x: r4(x), y: r4(y), w: r4(clamp(num(c.w, 1), 0.02, 1 - x)), h: r4(clamp(num(c.h, 1), 0.02, 1 - y)) } };
   }
-  // What the teacher typed, made into an address a window can show (a YouTube link becomes its embed player).
-  function webAddress(text) {
-    let t = String(text || '').trim();
-    if (!t) return '';
-    if (!/^[a-z][\w+.-]*:/i.test(t)) t = (/^[\w-]+(\.[\w-]+)+(:\d+)?(\/|$)/.test(t) ? 'https://' : 'https://www.google.com/search?igu=1&q=') + (/^[\w-]+(\.[\w-]+)+/.test(t) ? t : encodeURIComponent(t));
-    let u;
-    try { u = new URL(t); } catch { return ''; }
-    const yt = u.hostname.replace(/^(www|m)\./, '');
-    let id = '';
-    if (yt === 'youtube.com' && u.pathname === '/watch') id = u.searchParams.get('v') || '';
-    else if (yt === 'youtu.be') id = u.pathname.slice(1);
-    else if (yt === 'youtube.com' && u.pathname.startsWith('/shorts/')) id = u.pathname.split('/')[2] || '';
-    if (/^[\w-]{6,20}$/.test(id)) {
-      const start = parseInt(u.searchParams.get('t') || u.searchParams.get('start') || '', 10);
-      return `https://www.youtube.com/embed/${id}${start > 0 ? '?start=' + start : ''}`;
-    }
-    return safeUrl(u.href);
+  // The picture to show: the newest one, or (after a reload) the one kept with the canvas.
+  function liveEl(im) {
+    const f = liveFrames.get(im.id);
+    if (f && f.el.complete && f.el.naturalWidth) return f.el;
+    if (!im.srcs.length) return null;
+    const e = imgEl(im, 0);
+    return e.complete && e.naturalWidth ? e : null;
   }
-  const pageSrc = im => (im.web ? 'web:' + im.web.url : im.srcs[im.cur]);
-  const hostOf = url => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; } };
-  // The windows' frames sit under the board, which leaves a hole where each window is (so writing shows on top).
-  // While the teacher uses a site, its frame comes up over the board.
-  const embeds = new Map();          // picture id -> { box, frame, url, key }
-  let webLive = null;                // the window the teacher is clicking inside
-  function placeEmbeds() {
-    if (!role.host) return;             // students only see the snapshots the teacher sends
-    const seen = new Set();
-    const bx = cvL, by = cvT;
-    for (const im of images.values()) {
-      if (!im.web || im.pg !== page.cur || !im.web.url) continue;
-      seen.add(im.id);
-      let e = embeds.get(im.id);
-      if (!e) {
-        const box = el('div', { class: 'embed' });
-        const frame = el('iframe', { title: 'Web page', referrerpolicy: 'strict-origin-when-cross-origin', allow: 'fullscreen; autoplay; encrypted-media; picture-in-picture',
-          sandbox: 'allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-presentation' });
-        box.append(frame);
-        cv.before(box);
-        e = { box, frame, url: '', key: '' };
-        embeds.set(im.id, e);
-      }
-      if (e.url !== im.web.url) { e.url = im.web.url; e.frame.src = im.web.url; }
-      // The window on screen, cut to the board; the page inside it at its own size, scaled to fit.
-      // While the teacher uses the site, or crops the window, the whole page shows (faintly outside the window when cropping).
-      const cr = contentRect(im), k = cr.w * cam.z / im.web.cw;
-      const live = role.host && webLive === im.id, crop = role.host && imgCrop === im.id && !live;
-      const R = live || crop ? cr : { x: im.x, y: im.y, w: im.w, h: im.h };
-      const L0 = (R.x - cam.x) * cam.z, T0 = (R.y - cam.y) * cam.z;
-      const l = Math.max(0, L0), t = Math.max(0, T0), r = Math.min(W, L0 + R.w * cam.z), b = Math.min(H, T0 + R.h * cam.z);
-      const kb = cr.w / im.web.cw;
-      const key = [l, t, r, b, cr.x, cr.y, k, im.web.cw, im.web.ch, live, crop, crop && [im.x, im.y, im.w, im.h], bx, by].map(v => (typeof v === 'number' ? Math.round(v * 100) / 100 : v)).join();
-      if (key === e.key) continue;
-      e.key = key;
-      e.box.hidden = r <= l || b <= t;
-      Object.assign(e.box.style, { left: bx + l + 'px', top: by + t + 'px', width: Math.max(0, r - l) + 'px', height: Math.max(0, b - t) + 'px' });
-      e.box.classList.toggle('live', live);
-      e.box.classList.toggle('cropping', crop);
-      Object.assign(e.frame.style, { width: im.web.cw + 'px', height: im.web.ch + 'px',
-        transform: `translate(${(cr.x - cam.x) * cam.z - l}px, ${(cr.y - cam.y) * cam.z - t}px) scale(${k})` });
-      // Cropping: the window clear, the rest of the page faint (in the page's own pixels, before it is scaled).
-      const mask = crop ? 'linear-gradient(#000,#000), linear-gradient(rgba(0,0,0,.28),rgba(0,0,0,.28))' : '';
-      const mpos = crop ? `${(im.x - cr.x) / kb}px ${(im.y - cr.y) / kb}px, 0 0` : '';
-      const msize = crop ? `${im.w / kb}px ${im.h / kb}px, 100% 100%` : '';
-      for (const [k2, v] of [['maskImage', mask], ['webkitMaskImage', mask], ['maskPosition', mpos], ['webkitMaskPosition', mpos], ['maskSize', msize], ['webkitMaskSize', msize]]) e.frame.style[k2] = v;
-      e.frame.style.maskRepeat = e.frame.style.webkitMaskRepeat = crop ? 'no-repeat' : '';
-    }
-    for (const [id, e] of embeds) if (!seen.has(id)) { e.box.remove(); embeds.delete(id); }
-    if (webLive && !seen.has(webLive)) setWebLive(null);
+  function setLiveFrame(id, src) {
+    const old = liveFrames.get(id), e = new Image();
+    liveFrames.set(id, { src, el: old ? old.el : e });
+    // The old picture stays until the new one is ready, so the window never blinks.
+    e.onload = () => { const f = liveFrames.get(id); if (f && f.src === src) { f.el = e; dirty = true; } };
+    e.src = src;
   }
-  // A window's place on the page while there is nothing to show yet, and in pictures of the board.
-  function drawWebCard(c, im, live) {
+  function drawLive(c, im) {
+    const e = liveEl(im);
     c.save();
     c.beginPath(); c.rect(im.x, im.y, im.w, im.h); c.clip();
-    if (!role.host) {
-      // A student sees nothing of the window until the teacher sends a snapshot, then that picture (the latest one).
-      const sn = im.snap;
-      if (sn && sn.el.complete && sn.el.naturalWidth) {
-        c.fillStyle = '#fff'; c.fillRect(im.x, im.y, im.w, im.h);
-        c.drawImage(sn.el, im.x + sn.r[0] * im.w, im.y + sn.r[1] * im.h, sn.r[2] * im.w, sn.r[3] * im.h);
-        c.restore();
-        drawBorder(c, im);
-      } else c.restore();
-      return;
+    if (e) { c.fillStyle = '#fff'; c.fillRect(im.x, im.y, im.w, im.h); const r = contentRect(im); c.drawImage(e, r.x, r.y, r.w, r.h); }
+    else {
+      c.fillStyle = '#f4f5fa'; c.fillRect(im.x, im.y, im.w, im.h);
+      const fs = clamp(im.w / 26, 10, 34);
+      c.fillStyle = '#545267'; c.font = `600 ${fs}px system-ui, sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText(im.live.on ? 'Shared tab: the first picture is on its way…' : 'Shared tab (the sharing has ended)', im.x + im.w / 2, im.y + im.h / 2, im.w - 20);
     }
-    if (live && im.web.url) {
-      c.restore();
-      // A hole for the page under the board: the whole page while cropping, so the faint part outside the window shows.
-      if (imgCrop === im.id) { const cr = contentRect(im); c.clearRect(cr.x, cr.y, cr.w, cr.h); }
-      else { c.save(); c.beginPath(); c.rect(im.x, im.y, im.w, im.h); c.clip(); c.clearRect(im.x, im.y, im.w, im.h); c.restore(); }
-      drawBorder(c, im);
-      return;
-    }
-    c.fillStyle = '#f4f5fa'; c.fillRect(im.x, im.y, im.w, im.h);
-    const fs = clamp(im.w / 22, 10, 40);
-    c.fillStyle = '#545267';
-    c.font = `600 ${fs}px system-ui, sans-serif`;
-    c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.fillText(im.web.url ? hostOf(im.web.url) || 'Web page' : 'Web page: type an address in the panel', im.x + im.w / 2, im.y + im.h / 2, im.w - 20);
     c.restore();
     drawBorder(c, im);
-  }
-  // ---------- Show students: a picture of exactly what the teacher's web window shows ----------
-  // A site in a window is each person's own copy, so what the teacher clicks or scrolls inside it can't reach the
-  // students. Instead Chrome lets this tab take a picture of itself (once the teacher agrees to share the tab), and
-  // the students see that picture in the window until the window changes.
-  const webSnaps = new Map();        // the teacher's last picture of each window, for students who join later
-  let snapStream = null, snapVideo = null, snapHide = null;
-  async function snapStart() {
-    if (snapStream && snapStream.active && snapVideo) return true;
-    const md = navigator.mediaDevices;
-    if (!md || !md.getDisplayMedia) { toast('This browser can\'t take a picture of the page. Use Chrome or Edge.', 5000); return false; }
-    toast('Chrome asks to share this tab: choose this tab and press Share. It only takes a picture when you press Show students.', 9000);
-    try {
-      snapStream = await md.getDisplayMedia({ video: { displaySurface: 'browser', frameRate: 15 }, audio: false, preferCurrentTab: true, selfBrowserSurface: 'include', surfaceSwitching: 'exclude', systemAudio: 'exclude' });
-    } catch { snapStream = null; toast('Sharing this tab was turned down, so your students can\'t be shown a picture.', 5000); return false; }
-    const tr = snapStream.getVideoTracks()[0];
-    if (tr) tr.addEventListener('ended', () => { snapStream = null; snapVideo = null; });
-    const v = document.createElement('video');
-    v.muted = true; v.playsInline = true; v.srcObject = snapStream;
-    try { await v.play(); } catch { /* frames still arrive */ }
-    for (let i = 0; i < 40 && !v.videoWidth; i++) await new Promise(r => setTimeout(r, 50));
-    snapVideo = v;
-    return true;
-  }
-  function snapStop() { if (snapStream) for (const t of snapStream.getTracks()) t.stop(); snapStream = null; snapVideo = null; }
-  // A few fresh frames of the tab, so the picture is taken after the writing over the window was hidden.
-  async function snapFrames(v, n) {
-    if (v.requestVideoFrameCallback) {
-      for (let i = 0; i < n; i++) await Promise.race([new Promise(r => v.requestVideoFrameCallback(() => r())), new Promise(r => setTimeout(r, 250))]);
-    } else await new Promise(r => setTimeout(r, 90 * n));
-  }
-  async function showStudents(im) {
-    if (!role.host || !im || !im.web || !im.web.url) { toast('Open a web page in the window first.'); return; }
-    if (!(await snapStart())) return;
-    const v = snapVideo;
-    // Take the writing and the bars off the window for a moment, so the picture is just the page.
-    snapHide = im.id;
-    document.body.classList.add('snapping');
-    dirty = true;
-    await snapFrames(v, 3);
-    const vw = v.videoWidth, vh = v.videoHeight;
-    const sx = vw / innerWidth, sy = vh / innerHeight;
-    const L0 = cvL + (im.x - cam.x) * cam.z, T0 = cvT + (im.y - cam.y) * cam.z, R0 = L0 + im.w * cam.z, B0 = T0 + im.h * cam.z;
-    const l = Math.max(L0, cvL), t = Math.max(T0, cvT), r = Math.min(R0, cvL + W), b = Math.min(B0, cvT + H);
-    let src = null;
-    if (vw && r - l >= 4 && b - t >= 4) {
-      const k = Math.min(1, 1600 / Math.max((r - l) * sx, (b - t) * sy));
-      const c = document.createElement('canvas');
-      c.width = Math.max(1, Math.round((r - l) * sx * k)); c.height = Math.max(1, Math.round((b - t) * sy * k));
-      c.getContext('2d').drawImage(v, l * sx, t * sy, (r - l) * sx, (b - t) * sy, 0, 0, c.width, c.height);
-      src = c.toDataURL('image/png');
+    if (im.live.on && c === ctx) {
+      // A small red LIVE tag in the corner, so everyone knows it's updating.
+      const z = cam.z, fs = 10.5 / z, pad = 6 / z, r = 3.5 / z;
+      c.save();
+      c.font = `800 ${fs}px system-ui, sans-serif`;
+      const tw = c.measureText('LIVE').width, w = pad * 2 + r * 2 + 4 / z + tw, h = fs + pad * 1.2;
+      const x = im.x + 6 / z, y = im.y + 6 / z;
+      c.globalAlpha = 0.92;
+      c.fillStyle = '#d62839';
+      c.beginPath();
+      if (c.roundRect) c.roundRect(x, y, w, h, h / 2); else c.rect(x, y, w, h);
+      c.fill();
+      c.globalAlpha = 1;
+      c.fillStyle = '#fff';
+      c.beginPath(); c.arc(x + pad + r, y + h / 2, r, 0, Math.PI * 2); c.fill();
+      c.textAlign = 'left'; c.textBaseline = 'middle';
+      c.fillText('LIVE', x + pad + r * 2 + 4 / z, y + h / 2 + 0.5 / z);
+      c.restore();
     }
-    snapHide = null;
-    document.body.classList.remove('snapping');
-    dirty = true;
-    if (!src) { toast(vw ? 'Move the window onto your screen first.' : 'Couldn\'t take the picture. Try again.', 4000); return; }
-    // Chrome shared another tab or screen: its picture wouldn't line up with this window.
-    if (Math.abs(vw / vh - innerWidth / innerHeight) > 0.06) { snapStop(); toast('That shared a different tab or screen. Press Show students again and choose this tab.', 6000); return; }
-    const msg = { t: 'websnap', id: im.id, src,
-      r: [r4((l - L0) / (R0 - L0)), r4((t - T0) / (B0 - T0)), r4((r - l) / (R0 - L0)), r4((b - t) / (B0 - T0))] };
-    webSnaps.set(im.id, msg);
-    hostBroadcast(msg);
-    toast('Sent your students a snapshot of the window.', 2500);
   }
 
-  let webCur = null;                 // the window the Web page panel works on
-  const webHist = new Map();         // picture id -> addresses visited from the panel, for Back
-  function addWeb() {
+  // Share a tab: Chrome asks which one, and a window for it goes on the board.
+  async function liveStart() {
+    closePops();
     if (!role.host) return;
-    const w = Math.min(960, PAGE_W), cw = 1280, ch = 800, h = 600;
+    const md = navigator.mediaDevices;
+    if (!md || !md.getDisplayMedia) { toast('Sharing a tab needs Chrome or Edge on a computer.', 5000); return; }
+    let ctl = null;
+    try { ctl = window.CaptureController ? new CaptureController() : null; } catch { ctl = null; }
+    let stream;
+    try {
+      stream = await md.getDisplayMedia({ video: { displaySurface: 'browser', frameRate: { ideal: 5, max: 15 } }, audio: false,
+        selfBrowserSurface: 'exclude', surfaceSwitching: 'include', systemAudio: 'exclude', ...(ctl ? { controller: ctl } : {}) });
+    } catch { return; }                  // turned down
+    // Stay here (rather than jumping to the shared tab), so the part to show can be chosen first.
+    try { if (ctl && ctl.setFocusBehavior) ctl.setFocusBehavior('no-focus-change'); } catch { /* fine */ }
+    const track = stream.getVideoTracks()[0];
+    if (!track) return;
+    try { track.contentHint = 'text'; } catch { /* fine */ }
+    const set = track.getSettings ? track.getSettings() : {};
+    const cw = Math.round(set.width || 1280), ch = Math.round(set.height || 800);
+    const w = Math.min(900, PAGE_W), h = r2(w * ch / cw);
     const cx = cam.x + visibleArea().w / 2 / cam.z, cy = cam.y + H / 2 / cam.z;
-    const im = { id: 'T:' + randCode(8), by: 'T', pg: page.cur, ly: curLayer() || undefined, x: r2(clamp(cx - w / 2, 0, PAGE_W - w)), y: r2(clamp(cy - h / 2, 0, PAGE_H - h)), w, h,
-      srcs: [], cur: 0, view: { x: 0, y: 0, s: 1 }, web: { url: '', cw, ch }, bc: nextBorder() };
+    const im = { id: 'T:' + randCode(8), by: 'T', pg: page.cur, ly: curLayer() || undefined, x: r2(clamp(cx - w / 2, 0, PAGE_W - w)), y: r2(clamp(cy - h / 2, 0, Math.max(0, PAGE_H - h))), w, h,
+      srcs: [], cur: 0, view: null, live: { on: true, cw, ch, crop: { x: 0, y: 0, w: 1, h: 1 } }, bc: nextBorder() };
     images.set(im.id, im);
     imgNet.put(im);
     pushUndo({ type: 'imgs', before: [{ id: im.id, im: null }], after: [imgSnap(im.id)] });
     saveImages();
     imgsChanged();
-    setTool('select');
-    imgSel = im.id;
-    openWebPanel(im.id, true);
+    const video = document.createElement('video');
+    video.muted = true; video.playsInline = true; video.srcObject = stream;
+    video.play().catch(() => {});
+    const sh = { stream, track, video, label: track.label || 'Shared tab', frame: null, reader: null, t: 0, kept: Date.now(), busy: false, sig: null, cropKey: '', src: '' };
+    liveShares.set(im.id, sh);
+    // The newest frame of the tab, read straight from the sharing: this keeps coming while the teacher is on the
+    // shared tab and this one is in the background.
+    if (window.MediaStreamTrackProcessor) {
+      try {
+        const proc = new MediaStreamTrackProcessor({ track: track.clone() });
+        sh.reader = proc.readable.getReader();
+        (async () => {
+          for (;;) {
+            let r;
+            try { r = await sh.reader.read(); } catch { break; }
+            if (r.done) break;
+            if (liveShares.get(im.id) !== sh) { r.value.close(); break; }
+            if (sh.frame) sh.frame.close();
+            sh.frame = r.value;
+          }
+        })();
+      } catch { sh.reader = null; }
+    }
+    track.addEventListener('ended', () => liveEnd(im.id));
+    sh.timer = setInterval(() => liveTick(im.id), 500);
+    openLivePanel(im.id);
+    toast('Sharing that tab. Drag the box in the Shared tab panel to choose what your students see.', 6000);
   }
-  function openWebPanel(id, focus) {
+  // Every 2 seconds: a picture of the chosen part, sent only if something in it changed.
+  function liveTick(id) {
+    const sh = liveShares.get(id), im = images.get(id);
+    if (!sh || !im || !im.live) return;
+    liveCatchUp(id);
+    if (sh.busy || Date.now() - sh.t < LIVE_MS) return;
+    const f = sh.frame, v = sh.video;
+    const src = f || v, vw = f ? f.displayWidth : v.videoWidth, vh = f ? f.displayHeight : v.videoHeight;
+    if (!vw || !vh) return;
+    const cr = im.live.crop, sx = cr.x * vw, sy = cr.y * vh, sw = Math.max(1, cr.w * vw), shh = Math.max(1, cr.h * vh);
+    // The window on the board takes the shape of the part shown.
+    const cw = Math.round(sw), ch = Math.round(shh);
+    if (cw !== im.live.cw || ch !== im.live.ch) {
+      im.live = { ...im.live, cw, ch };
+      im.h = r2(im.w * ch / cw);
+      imgNet.geom(im); saveImages(); imgsChanged();
+      if (liveCur === id) layoutLivePanel();
+    }
+    const k = Math.min(1, LIVE_MAX / Math.max(sw, shh));
+    const c = sh.cv || (sh.cv = document.createElement('canvas'));
+    c.width = Math.max(1, Math.round(sw * k)); c.height = Math.max(1, Math.round(shh * k));
+    const x = c.getContext('2d');
+    try { x.drawImage(src, sx, sy, sw, shh, 0, 0, c.width, c.height); } catch { return; }
+    // Anything changed? A small grey copy is compared with the last one sent.
+    const t = sh.tiny || (sh.tiny = document.createElement('canvas'));
+    t.width = 192; t.height = Math.max(8, Math.round(192 * c.height / c.width));
+    const tx = t.getContext('2d', { willReadFrequently: true });
+    tx.drawImage(c, 0, 0, t.width, t.height);
+    const d = tx.getImageData(0, 0, t.width, t.height).data, g = new Uint8Array(d.length / 4);
+    for (let i = 0, j = 0; i < d.length; i += 4, j++) g[j] = (d[i] * 3 + d[i + 1] * 6 + d[i + 2]) / 10;
+    const key = [cr.x, cr.y, cr.w, cr.h, c.width, c.height].join();
+    let changed = !sh.sig || sh.sig.length !== g.length || key !== sh.cropKey;
+    if (!changed) for (let i = 0; i < g.length; i++) if (Math.abs(g[i] - sh.sig[i]) > 6) { changed = true; break; }
+    sh.t = Date.now();
+    if (!changed) { liveKeep(id); return; }
+    sh.sig = g; sh.cropKey = key;
+    sh.busy = true;
+    c.toBlob(b => {
+      if (!b) { sh.busy = false; return; }
+      const r = new FileReader();
+      r.onload = () => { sh.busy = false; if (liveShares.get(id) === sh && typeof r.result === 'string') liveSend(id, r.result); };
+      r.onerror = () => { sh.busy = false; };
+      r.readAsDataURL(b);
+    }, 'image/webp', 0.92);
+  }
+  function liveWait(st) {
+    const c = st.conn;
+    return c ? ((c.dataChannel && c.dataChannel.bufferedAmount) || 0) + (c.bufferSize || 0) * 16000 : Infinity;
+  }
+  function liveSend(id, src) {
+    const sh = liveShares.get(id), im = images.get(id);
+    if (!sh || !im) return;
+    sh.src = src;
+    setLiveFrame(id, src);
+    const msg = { t: 'lvf', id, src };
+    liveMsgs.set(id, msg);
+    // A student whose line is still busy with the last one gets this one a little later (or a newer one).
+    for (const st of [...students.values(), ...pvWins.values()]) {
+      if (!st.admitted || !st.conn || !st.conn.open) continue;
+      st.lvOwe = st.lvOwe || new Set();
+      if (liveWait(st) < 600000) { st.lvOwe.delete(id); hostSendTo(st, msg); } else st.lvOwe.add(id);
+    }
+    liveKeep(id);
+  }
+  function liveCatchUp(id) {
+    const msg = liveMsgs.get(id);
+    if (!msg) return;
+    for (const st of [...students.values(), ...pvWins.values()]) {
+      if (!st.lvOwe || !st.lvOwe.has(id) || !st.conn || !st.conn.open) continue;
+      if (liveWait(st) < 600000) { st.lvOwe.delete(id); hostSendTo(st, msg); }
+    }
+  }
+  // Every few minutes the newest picture is kept with the canvas, so a reload doesn't lose it.
+  function liveKeep(id, now_) {
+    const sh = liveShares.get(id), im = images.get(id);
+    if (!sh || !im || !sh.src || (!now_ && Date.now() - sh.kept < LIVE_KEEP_MS) || im.srcs[0] === sh.src) return;
+    sh.kept = Date.now();
+    im.srcs = [sh.src];
+    dropEls(id);
+    saveImages();
+  }
+  // The sharing stopped (Stop sharing, Chrome's own bar, the window deleted, or leaving the board): the last picture stays.
+  function liveEnd(id, quiet) {
+    const sh = liveShares.get(id);
+    if (!sh) return;
+    liveShares.delete(id);
+    clearInterval(sh.timer);
+    try { if (sh.reader) sh.reader.cancel(); } catch { /* fine */ }
+    if (sh.frame) { try { sh.frame.close(); } catch { /* fine */ } sh.frame = null; }
+    for (const t of sh.stream.getTracks()) t.stop();
     const im = images.get(id);
-    if (!im || !im.web) return;
-    webCur = id;
-    $('#web-panel').hidden = false;
-    refreshWebPanel();
-    if (focus) setTimeout(() => { $('#web-url').focus(); $('#web-url').select(); }, 50);
-    dirty = true;
-  }
-  function closeWebPanel() {
-    $('#web-panel').hidden = true;
-    setWebLive(null);
-    dirty = true;
-  }
-  function refreshWebPanel() {
-    const p = $('#web-panel');
-    if (!p || p.hidden) return;
-    const im = webCur && images.get(webCur);
-    const has = !!(im && im.web);
-    $('#web-cur').hidden = !has;
-    $('#wl-save').hidden = $('#wl-save-note').hidden = !has || !im.web.url;
-    if (!has) return;
-    const u = $('#web-url');
-    if (document.activeElement !== u) u.value = im.web.url;
-    $('#web-open').href = im.web.url || '#';
-    $('#web-open').toggleAttribute('hidden', !im.web.url);
-    $('#web-back').disabled = !(webHist.get(im.id) || []).length;
-    $('#web-reload').disabled = !im.web.url;
-    for (const b of $$('#web-mode button')) b.setAttribute('aria-pressed', String((b.dataset.live === '1') === (webLive === im.id)));
-    $('#web-mode-note').textContent = webLive === im.id
-      ? 'Your clicks and scrolling go to the site, and the whole page shows. Only you see it. Press Send snapshot when it shows what you want.'
-      : 'Your pen writes on top of the page. Drag the window\'s corner to make the page wider or narrower, or use Crop to show part of it.';
-  }
-  // A change to the window that undo can take back.
-  function webChange(fn) {
-    const im = webCur && images.get(webCur);
-    if (!im || !im.web) return;
-    const before = [imgSnap(im.id)];
-    im.web = { ...im.web };
-    fn(im);
-    imgNet.put(im);
-    pushUndo({ type: 'imgs', before, after: [imgSnap(im.id)] });
-    saveImages();
-    imgsChanged();
-    refreshWebPanel();
-  }
-  function webGo(text, fromBack) {
-    const url = webAddress(text);
-    if (!url) { toast('That doesn\'t look like a web address.'); return; }
-    webChange(im => {
-      if (!fromBack && im.web.url && im.web.url !== url) { const h = webHist.get(im.id) || []; h.push(im.web.url); webHist.set(im.id, h.slice(-30)); }
-      im.web.url = url;
-      if (im.view) im.view = { ...im.view, y: 0 };         // a new page starts at its top
-    });
-    toast('If the window stays blank or shows an error, that site doesn\'t allow being shown inside another page. Use Open in a new tab instead.', 6000);
-  }
-  function setWebLive(id) {
-    if (webLive === id) return;
-    webLive = id;
-    for (const e of embeds.values()) e.key = '';
-    if (id) clearSel();
-    refreshWebPanel();
-    dirty = true;
-  }
-  // ---------- saved web windows: the address, zoom, crop and size, kept in folders the teacher names ----------
-  let webLib = { folders: [] };      // { folders: [{ id, name, items: [{ id, name, url, cw, ch, w, h, view }] }] }
-  const webLibOpen = new Set();
-  function cleanWebLib(d) {
-    const out = { folders: [] };
-    for (const f of (d && Array.isArray(d.folders) ? d.folders : []).slice(0, 200)) {
-      if (!f || typeof f !== 'object') continue;
-      const items = [];
-      for (const it of (Array.isArray(f.items) ? f.items : []).slice(0, 500)) {
-        const web = it && cleanWeb(it);
-        if (!web || !web.url) continue;
-        items.push({ id: cleanKey(it.id) || 'W' + randCode(6), name: String(it.name || hostOf(web.url) || 'Web page').slice(0, 80), ...web,
-          w: clamp(num(it.w, 960), 20, 1e5), h: clamp(num(it.h, 600), 20, 1e5), view: cleanView(it.view) });
-      }
-      out.folders.push({ id: cleanKey(f.id) || 'F' + randCode(6), name: String(f.name || 'Folder').slice(0, 60), items });
+    if (im && im.live) {
+      if (sh.src) { im.srcs = [sh.src]; dropEls(id); }
+      im.live = { ...im.live, on: false };
+      imgNet.put(im);
+      saveImages();
+      imgsChanged();
+      if (!quiet) toast('Stopped sharing that tab. Its last picture stays on the board.', 4000);
     }
-    return out;
+    if (liveCur === id) refreshLivePanel();
   }
-  async function loadWebLib() {
-    if (!hostOpts || !hostOpts.webLib) return;
-    try { webLib = cleanWebLib(await hostOpts.webLib.load()); } catch { /* none yet */ }
-    renderWebLib();
+
+  // ---------- the Shared tab panel: the whole tab, and a box for the part students see ----------
+  // It sits over the other windows on the right, as wide as it needs to be to show the tab in its true shape.
+  function openLivePanel(id) {
+    liveCur = id;
+    $('#live-panel').hidden = false;
+    refreshLivePanel();
   }
-  function saveWebLib() {
-    if (!hostOpts || !hostOpts.webLib) { toast('Saved web windows need the teaching page.'); return; }
-    Promise.resolve(hostOpts.webLib.save(webLib)).catch(() => toast('Could not save your web windows.', 5000));
-  }
-  function newWebFolder() {
-    const n = (prompt('Name the new folder', 'Web windows') || '').trim();
-    if (!n) return null;
-    const f = { id: 'F' + randCode(6), name: n.slice(0, 60), items: [] };
-    webLib.folders.push(f);
-    webLibOpen.add(f.id);
-    saveWebLib();
-    renderWebLib();
-    return f;
-  }
-  function webSaveCurrent() {
-    const im = webCur && images.get(webCur);
-    if (!im || !im.web || !im.web.url) { toast('Open a page in the window first.'); return; }
-    const name = ($('#wl-name').value.trim() || hostOf(im.web.url) || 'Web page').slice(0, 80);
-    let f = webLib.folders.find(x => x.id === $('#wl-folder').value);
-    if ($('#wl-folder').value === '__new') { f = newWebFolder(); if (!f) return; }
-    if (!f) { f = { id: 'F' + randCode(6), name: 'Web windows', items: [] }; webLib.folders.push(f); }
-    f.items.push({ id: 'W' + randCode(6), name, url: im.web.url, cw: im.web.cw, ch: im.web.ch, w: im.w, h: im.h, view: cleanView(im.view) });
-    webLibOpen.add(f.id);
-    saveWebLib();
-    renderWebLib();
-    $('#wl-name').value = '';
-    toast(`Saved "${name}" in ${f.name}.`, 2500);
-  }
-  // Bring a saved window onto the board, in the middle of the screen, cropped and zoomed as it was saved.
-  function webFromLib(it) {
-    if (!role.host) return;
-    const w = Math.min(it.w, PAGE_W), h = it.h * w / it.w;
-    const cx = cam.x + visibleArea().w / 2 / cam.z, cy = cam.y + H / 2 / cam.z;
-    const im = { id: 'T:' + randCode(8), by: 'T', pg: page.cur, ly: curLayer(), x: r2(clamp(cx - w / 2, 0, Math.max(0, PAGE_W - w))), y: r2(clamp(cy - h / 2, 0, Math.max(0, PAGE_H - h))), w: r2(w), h: r2(h),
-      srcs: [], cur: 0, view: it.view ? { ...it.view } : { x: 0, y: 0, s: 1 }, web: { url: it.url, cw: it.cw, ch: it.ch }, bc: nextBorder() };
-    images.set(im.id, im);
-    imgNet.put(im);
-    pushUndo({ type: 'imgs', before: [{ id: im.id, im: null }], after: [imgSnap(im.id)] });
-    saveImages();
-    imgsChanged();
-    setTool('select');
-    clearSel();
-    imgSel = im.id;
-    openWebPanel(im.id);
-  }
-  function renderWebLib() {
-    const list = $('#wl-list');
-    if (!list) return;
-    const fsel = $('#wl-folder'), keep = fsel.value;
-    fsel.replaceChildren(...webLib.folders.map(f => el('option', { value: f.id }, f.name)), el('option', { value: '__new' }, 'New folder…'));
-    if (webLib.folders.some(f => f.id === keep)) fsel.value = keep;
-    list.replaceChildren();
-    if (!webLib.folders.length) { list.append(el('p', { class: 'muted web-note' }, 'Nothing saved yet. Open a page, crop and zoom it, then press Save.')); return; }
-    for (const f of webLib.folders) {
-      const d = el('details', { class: 'wl-folder' });
-      d.open = webLibOpen.has(f.id);
-      d.addEventListener('toggle', () => { if (d.open) webLibOpen.add(f.id); else webLibOpen.delete(f.id); });
-      const ren = el('button', { type: 'button', class: 'wl-icon', title: 'Rename this folder', 'aria-label': 'Rename ' + f.name }, '✎');
-      const del = el('button', { type: 'button', class: 'wl-icon', title: 'Delete this folder', 'aria-label': 'Delete ' + f.name }, '×');
-      ren.addEventListener('click', e => { e.preventDefault(); const n = (prompt('Rename the folder', f.name) || '').trim(); if (n) { f.name = n.slice(0, 60); saveWebLib(); renderWebLib(); } });
-      del.addEventListener('click', e => {
-        e.preventDefault();
-        if (f.items.length && !confirm(`Delete the folder "${f.name}" and the ${f.items.length} window${f.items.length > 1 ? 's' : ''} saved in it?`)) return;
-        webLib.folders = webLib.folders.filter(x => x !== f); saveWebLib(); renderWebLib();
-      });
-      d.append(el('summary', {}, el('span', { class: 'wl-fname' }, f.name), el('span', { class: 'wl-count' }, String(f.items.length)), ren, del));
-      if (!f.items.length) d.append(el('p', { class: 'muted web-note' }, 'Empty.'));
-      for (const it of f.items) {
-        const go = el('button', { type: 'button', class: 'wl-item', title: 'Put this window on the board' }, el('span', { class: 'wl-iname' }, it.name), el('span', { class: 'wl-host' }, hostOf(it.url)));
-        go.addEventListener('click', () => webFromLib(it));
-        const x = el('button', { type: 'button', class: 'wl-icon', title: 'Delete this saved window', 'aria-label': 'Delete ' + it.name }, '×');
-        x.addEventListener('click', () => { f.items = f.items.filter(y => y !== it); saveWebLib(); renderWebLib(); });
-        d.append(el('div', { class: 'wl-row' }, go, x));
-      }
-      list.append(d);
+  function closeLivePanel() { $('#live-panel').hidden = true; const v = $('#lp-video'); v.pause(); v.srcObject = null; }
+  function refreshLivePanel() {
+    const p = $('#live-panel');
+    if (p.hidden) return;
+    const im = liveCur && images.get(liveCur), sh = im && liveShares.get(im.id), v = $('#lp-video'), still = $('#lp-still');
+    if (!im || !im.live) { closeLivePanel(); return; }
+    $('#lp-name').textContent = sh ? sh.label : 'The sharing has ended';
+    $('#lp-name').title = sh ? sh.label : '';
+    if (sh) {
+      if (v.srcObject !== sh.stream) { v.srcObject = sh.stream; v.play().catch(() => {}); }
+      v.hidden = false; still.hidden = true;
+    } else {
+      v.pause(); v.srcObject = null; v.hidden = true;
+      const e = liveEl(im);
+      still.hidden = !e; if (e) still.src = e.src;
     }
+    $('#lp-crop').hidden = !sh;
+    $('#lp-whole').hidden = !sh;
+    $('#lp-stop').hidden = !sh;
+    $('#lp-again').hidden = !!sh;
+    $('#lp-note').textContent = sh
+      ? 'Drag the box to choose what your students see; drag its edges or corners to change its size. They get a fresh picture every 2 seconds when it changes.'
+      : 'This window keeps the last picture of the tab. Share a tab again for a new live window.';
+    layoutLivePanel();
   }
-  function openWebLib() {
-    webCur = (imgSel && images.get(imgSel) && images.get(imgSel).web) ? imgSel : null;
-    $('#web-panel').hidden = false;
-    refreshWebPanel();
-    renderWebLib();
-    dirty = true;
+  // The panel's size: the tab in its true shape, as big as fits.
+  function layoutLivePanel() {
+    const p = $('#live-panel');
+    if (p.hidden) return;
+    const im = liveCur && images.get(liveCur), sh = im && liveShares.get(im.id);
+    if (!im) return;
+    const vw = (sh && (sh.video.videoWidth || (sh.frame && sh.frame.displayWidth))) || (im.live.cw / im.live.crop.w) || 1280;
+    const vh = (sh && (sh.video.videoHeight || (sh.frame && sh.frame.displayHeight))) || (im.live.ch / im.live.crop.h) || 800;
+    const top = p.getBoundingClientRect().top, maxW = Math.min(1100, innerWidth - 24 - 32), maxH = innerHeight - top - 12 - 140;
+    let w = maxW, h = w * vh / vw;
+    if (h > maxH) { h = Math.max(120, maxH); w = h * vw / vh; }
+    const stage = $('#lp-stage');
+    stage.style.width = Math.round(w) + 'px'; stage.style.height = Math.round(h) + 'px';
+    placeLiveCrop();
   }
-  function buildWebPanel() {
-    $('#web-add').addEventListener('click', () => { closePops(); addWeb(); });
-    $('#web-lib-btn').addEventListener('click', () => { closePops(); openWebLib(); });
-    $('#wl-save').addEventListener('submit', e => { e.preventDefault(); webSaveCurrent(); });
-    $('#wl-new-folder').addEventListener('click', () => { const f = newWebFolder(); if (f) $('#wl-folder').value = f.id; });
-    $('#wl-folder').addEventListener('change', () => { if ($('#wl-folder').value === '__new') { const f = newWebFolder(); $('#wl-folder').value = f ? f.id : (webLib.folders[0] || { id: '__new' }).id; } });
-    loadWebLib();
+  function placeLiveCrop() {
+    const im = liveCur && images.get(liveCur);
+    if (!im || !im.live) return;
+    const c = im.live.crop, box = $('#lp-crop');
+    Object.assign(box.style, { left: c.x * 100 + '%', top: c.y * 100 + '%', width: c.w * 100 + '%', height: c.h * 100 + '%' });
+  }
+  // Dragging the box (to move it) or one of its handles (to change its size).
+  function liveCropDrag(e) {
+    const im = liveCur && images.get(liveCur), sh = im && liveShares.get(im.id);
+    if (!im || !sh) return;
+    e.preventDefault();
+    const stage = $('#lp-stage').getBoundingClientRect(), h = e.target.dataset.h || 'move', c0 = { ...im.live.crop };
+    const sx = e.clientX, sy = e.clientY, MIN = 0.04;
+    const box = $('#lp-crop');
+    try { box.setPointerCapture(e.pointerId); } catch { /* fine */ }
+    const move = ev => {
+      const dx = (ev.clientX - sx) / stage.width, dy = (ev.clientY - sy) / stage.height;
+      let { x, y, w, h: hh } = c0;
+      if (h === 'move') { x = clamp(x + dx, 0, 1 - w); y = clamp(y + dy, 0, 1 - hh); }
+      else {
+        if (h.includes('w')) { const nx = clamp(x + dx, 0, x + w - MIN); w += x - nx; x = nx; }
+        if (h.includes('e')) w = clamp(w + dx, MIN, 1 - x);
+        if (h.includes('n')) { const ny = clamp(y + dy, 0, y + hh - MIN); hh += y - ny; y = ny; }
+        if (h.includes('s')) hh = clamp(hh + dy, MIN, 1 - y);
+      }
+      im.live = { ...im.live, crop: { x: r4(x), y: r4(y), w: r4(w), h: r4(hh) } };
+      placeLiveCrop();
+    };
+    const up = () => {
+      box.removeEventListener('pointermove', move);
+      box.removeEventListener('pointerup', up);
+      box.removeEventListener('pointercancel', up);
+      sh.t = 0;                          // show the new part straight away
+      liveTick(im.id);
+      saveImages();
+    };
+    box.addEventListener('pointermove', move);
+    box.addEventListener('pointerup', up);
+    box.addEventListener('pointercancel', up);
+  }
+  function buildLivePanel() {
     for (const b of $$('#tools-pop [data-shape]')) b.addEventListener('click', () => { closePops(); startShape(b.dataset.shape); });
-    $('#web-close').addEventListener('click', closeWebPanel);
-    $('#web-form').addEventListener('submit', e => { e.preventDefault(); webGo($('#web-url').value); });
-    $('#web-back').addEventListener('click', () => {
-      const im = webCur && images.get(webCur), h = im && webHist.get(im.id);
-      if (h && h.length) webGo(h.pop(), true);
+    $('#live-btn').addEventListener('click', liveStart);
+    $('#lp-again').addEventListener('click', liveStart);
+    $('#lp-close').addEventListener('click', closeLivePanel);
+    $('#lp-stop').addEventListener('click', () => { if (liveCur) liveEnd(liveCur); });
+    $('#lp-whole').addEventListener('click', () => {
+      const im = liveCur && images.get(liveCur), sh = im && liveShares.get(im.id);
+      if (!im || !sh) return;
+      im.live = { ...im.live, crop: { x: 0, y: 0, w: 1, h: 1 } };
+      placeLiveCrop();
+      sh.t = 0; liveTick(im.id); saveImages();
     });
-    $('#web-reload').addEventListener('click', () => {
-      const e = embeds.get(webCur);
-      if (e) { e.frame.src = 'about:blank'; setTimeout(() => { e.frame.src = e.url; }, 30); }
-    });
-    for (const b of $$('#web-mode button')) b.addEventListener('click', () => setWebLive(b.dataset.live === '1' ? webCur : null));
-    $('#web-show').addEventListener('click', () => { const im = webCur && images.get(webCur); if (im) showStudents(im); });
-    $('#pic-web').addEventListener('click', () => { const im = picked(); if (im && im.web) openWebPanel(im.id, false); });
+    $('#lp-crop').addEventListener('pointerdown', liveCropDrag);
+    $('#lp-video').addEventListener('loadedmetadata', layoutLivePanel);
+    $('#lp-video').addEventListener('resize', layoutLivePanel);
+    addEventListener('resize', layoutLivePanel);
+    $('#pic-live').addEventListener('click', () => { const im = picked(); if (im && im.live) openLivePanel(im.id); });
   }
 
   // ---------- toolbar ----------
   function buildToolbar() {
-    for (const b of $$('#tool-buttons [data-tool]')) b.addEventListener('click', () => setTool(b.dataset.tool));
+    for (const b of $$('#tool-buttons [data-tool]')) b.addEventListener('click', () => toolButton(b.dataset.tool));
+    buildSkillMenu();
     const sw = $('#swatches');
     for (const [c, n] of COLORS) {
       const b = el('button', { type: 'button', class: 'swatch', 'aria-label': n, title: n, 'data-color': c });
@@ -3219,6 +3456,8 @@
     $('#sel-bar').addEventListener('pointerdown', e => e.stopPropagation());
     $('#sel-copy').addEventListener('click', copyBtn);
     $('#sel-dup').addEventListener('click', duplicateSel);
+    $('#sel-fliph').addEventListener('click', () => flipSel(true));
+    $('#sel-flipv').addEventListener('click', () => flipSel(false));
     $('#sel-del').addEventListener('click', deleteSel);
     $('#pic-copy').addEventListener('click', copyBtn);
     $('#pic-dup').addEventListener('click', duplicateSel);
@@ -3229,12 +3468,10 @@
     $('#pic-crop').addEventListener('click', () => setCrop(!(imgCrop && imgCrop === imgSel)));
     $('#pic-zin').addEventListener('click', () => { const im = picked(); if (im) zoomContent(im, 1.25, im.x + im.w / 2, im.y + im.h / 2); });
     $('#pic-zout').addEventListener('click', () => { const im = picked(); if (im) zoomContent(im, 1 / 1.25, im.x + im.w / 2, im.y + im.h / 2); });
-    $('#pic-wzin').addEventListener('click', () => webZoom(1));
-    $('#pic-wzout').addEventListener('click', () => webZoom(-1));
-    $('#pic-show').addEventListener('click', () => showStudents(picked()));
     $('#pic-more-btn').addEventListener('click', () => { picMore = !picMore; store.set('rtn-class-picmore', picMore); dirty = true; });
     $('#pic-toc').addEventListener('click', openToc);
     $('#pic-choose').addEventListener('click', imgChoosePages);
+    $('#pic-files').addEventListener('click', () => { const im = picked(); if (im) savePictureToFiles(im); });
     $('#toc-pop').addEventListener('pointerdown', e => e.stopPropagation());
     $('#pic-del').addEventListener('click', deleteSel);
     $('#save-btn').addEventListener('click', () => { closePops(); exportPNG(); });
@@ -3264,12 +3501,35 @@
 
   function setTool(t) {
     if (!canChooseTools()) return;
+    if ((t === 'win' || t === 'skill') && !role.host) t = 'select';
+    if (t === 'skill' && !skillHook) return;
+    if (capture && t !== 'snip') { const cap = capture; capture = null; cap.resolve(null); }
+    if (t !== 'skill') skillDrop();
+    if (t === 'skill' && skillHook) skillHook.open();
+    const was = tgt().tool;
     if (textEdit && t !== 'text') closeText();
     if (t === 'hand' && viewLocked() && !fromPen) return;
     if (t !== 'shape' && draft && (draft.st || me) === tgt()) { draft = null; dirty = true; }
     tgt().tool = t;
-    if (t !== 'select') clearSel();
+    if (t !== was || (t !== 'select' && t !== 'win')) clearSel();
+    if (!(t === 'pen' || t === 'hl')) closeStyle();
     toolChanged();
+  }
+  // Pressing the pen or highlighter opens its colours; they stay open until that tool's button is pressed again.
+  function closeStyle() { $('#style-pop').hidden = true; }
+  function toolButton(t) {
+    if ((t === 'pen' || t === 'hl') && canChooseTools()) {
+      const pop = $('#style-pop'), same = tgt().tool === t;
+      if (same && !pop.hidden) { closeStyle(); return; }
+      if (!same) setTool(t);
+      for (const p of $$('.pop')) if (p !== pop) p.hidden = true;
+      pop.hidden = false;
+      pop.dataset.for = t;
+      positionPop(pop, $(`#tool-buttons [data-tool="${t}"]`));
+      updateToolbar();
+      return;
+    }
+    setTool(t);
   }
   function setStyle(p) {
     if (!canChooseTools()) return;
@@ -3291,7 +3551,7 @@
     toolChanged();
   }
   function toolChanged() {
-    if (role.host) store.set('rtn-class-rmtool', rmT);
+    if (role.host) { store.set('rtn-class-rmtool', rmT); store.set('rtn-class-inks', inks); }
     updateToolbar();
     if (!role.host && student.connected) net.tool({ type: me.tool, color: me.color, size: me.size });
   }
@@ -3322,8 +3582,14 @@
       tb.style.left = Math.round(rm.scr.x + rm.scr.w / 2) + 'px';
       tb.style.bottom = Math.round(Math.max(8, H - (rm.scr.y + rm.scr.h) + 8)) + 'px';
     }
+    // A window open on the left (the teacher page's skill check): the tools step out from under it.
+    if (leftInset) {
+      const r = tb.getBoundingClientRect();
+      if (r.left < leftInset && r.bottom > 60) tb.style.left = Math.round(parseFloat(getComputedStyle(tb).left) + leftInset - r.left) + 'px';
+    }
     if (!role.host) scheduleReport();
   }
+  let leftInset = 0;
   function bindGrip() {
     const g = $('#tb-grip'), tb = $('#toolbar');
     let d = null, lastTap = 0;
@@ -3367,8 +3633,11 @@
     g.addEventListener('pointercancel', up);
   }
   // Pop-ups open next to the toolbar, wherever it is.
-  function positionPop(pop) {
-    const tbEl = $('#toolbar'), tb = tbEl.getBoundingClientRect(), r = pop.getBoundingClientRect(), m = 8;
+  function positionPop(pop, near) {
+    const tbEl = $('#toolbar'), r = pop.getBoundingClientRect(), m = 8;
+    let tb = tbEl.getBoundingClientRect();
+    // Next to one button: over it (or beside it, on an upright toolbar).
+    if (near && !near.hidden) { const b = near.getBoundingClientRect(); tb = tbEl.classList.contains('vertical') ? { left: tb.left, right: tb.right, top: b.top, bottom: b.bottom, width: tb.width, height: b.height } : { left: b.left, right: b.right, top: tb.top, bottom: tb.bottom, width: b.width, height: tb.height }; }
     let x, y;
     if (tbEl.classList.contains('vertical')) {
       x = tb.right + m + r.width <= W ? tb.right + m : Math.max(m, tb.left - m - r.width);
@@ -3393,11 +3662,17 @@
       d.style.setProperty('--c', me.color);
       d.style.setProperty('--s', [8, 12, 17][me.size] + 'px');
     }
+    // Each pen shows its own colour, under its icon.
+    for (const t of ['pen', 'hl']) { const b = $(`#tool-buttons [data-tool="${t}"]`); if (b) b.style.setProperty('--pen-c', inks[t].color); }
+    $('#style-pop').classList.toggle('for-hl', me.tool === 'hl');
     for (const b of $$('#swatches .swatch')) b.setAttribute('aria-pressed', String(b.dataset.color === me.color));
     for (const b of $$('#sizes .size')) b.setAttribute('aria-pressed', String(+b.dataset.size === me.size));
     const lockedTools = !canChooseTools();
     $('#tool-buttons').hidden = lockedTools;
-    $('#style-btn').hidden = lockedTools;
+    $('#style-btn').hidden = true;
+    if (lockedTools) closeStyle();
+    const sk = $('#tool-buttons [data-tool="skill"]');
+    if (sk) sk.hidden = !skillHook;
     $('#locked-note').hidden = !lockedTools;
     if (lockedTools) {
       $('#locked-text').textContent = `${TEACHER} picked your ${TOOL_NAMES[me.tool]}`;
@@ -3477,7 +3752,7 @@
       for (const x of parts) { out.set(x, i); i += x.length; }
       return out;
     };
-    const objs = [enc.encode('<< /Type /Catalog /Pages 2 0 R >>'), null, enc.encode('<< /Type /ExtGState /CA 0.35 /ca 0.35 >>'),
+    const objs = [enc.encode('<< /Type /Catalog /Pages 2 0 R >>'), null, enc.encode('<< /Type /ExtGState /BM /Darken >>'),
       enc.encode('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>'), enc.encode('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Oblique /Encoding /WinAnsiEncoding >>'),
       enc.encode('<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman /Encoding /WinAnsiEncoding >>')];
     const stream = (dict, bytes) => {
@@ -3508,11 +3783,6 @@
       const xo = [];
       // Each picture, then the writing on it (cut off at its edges), then the writing on the board.
       for (const im of pics) {
-        if (im.web) {
-          // A web page can't be printed: a card with its address in its place.
-          const fs = clamp(im.w / 22, 10, 40), t = pdfText(im.web.url ? hostOf(im.web.url) : 'Web page');
-          ops.push(`q 0.957 0.961 0.98 rg ${f(im.x)} ${f(im.y)} ${f(im.w)} ${f(im.h)} re f 0.33 0.32 0.4 rg BT /F1 ${f(fs)} Tf 1 0 0 -1 ${f(im.x + im.w / 2 - t.length * fs * 0.28)} ${f(im.y + im.h / 2 + fs * 0.35)} Tm (${t}) Tj ET Q`);
-        }
         const jpg = await pictureJpeg(im);
         if (jpg) {
           const n = stream(`/Type /XObject /Subtype /Image /Width ${jpg.w} /Height ${jpg.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode`, jpg.bytes);
@@ -3568,7 +3838,7 @@
           const ws = s.ws;
           ops.push('q');
           if (s.tool === 'hl') ops.push('/GS1 gs');
-          ops.push(`${rgb(s.color)} RG`, `${f(ws ? ws[0] : s.w)} w`, `${f(p[0])} ${f(p[1])} m`);
+          ops.push(`${rgb(s.tool === 'hl' ? hlTint(s.color) : s.color)} RG`, `${f(ws ? ws[0] : s.w)} w`, `${f(p[0])} ${f(p[1])} m`);
           if (n === 1) ops.push(`${f(p[0])} ${f(p[1])} l`);      // a dot: a round cap on a zero-length line
           const step = s.w * 0.08;
           let band = ws ? Math.round(ws[0] / step) : 0;
@@ -3603,8 +3873,8 @@
   const pdfText = t => String(t).replace(/[^\x20-\x7e]/g, '?').replace(/[()\\]/g, m => '\\' + m).slice(0, 2000);
   // A picture as JPEG bytes on white, for the PDF.
   async function pictureJpeg(im) {
-    if (im.web) return null;
-    const e = imgEl(im);
+    const e = im.live ? liveEl(im) : imgEl(im);
+    if (!e) return null;
     if (!e.complete || !e.naturalWidth) await new Promise(r => { e.addEventListener('load', r, { once: true }); e.addEventListener('error', r, { once: true }); });
     if (!e.naturalWidth) return null;
     const c = document.createElement('canvas');
@@ -3614,6 +3884,68 @@
     x.drawImage(e, 0, 0);
     const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.9));
     return { w: c.width, h: c.height, bytes: new Uint8Array(await blob.arrayBuffer()) };
+  }
+
+  // ---------- a picture with its writing, as a PDF in the classroom's files ----------
+  // Every page of the picture (a PDF's pages, or a stack of photos), with what was written on each page drawn in.
+  async function savePictureToFiles(im) {
+    if (im.live || !hostOpts || !hostOpts.upload) return;
+    toast('Making the PDF…', 2000);
+    try {
+      placed();
+      const pages = [];
+      for (let i = 0; i < im.srcs.length; i++) {
+        const e = imgEl(im, i);
+        if (!e.complete || !e.naturalWidth) await new Promise(r => { e.addEventListener('load', r, { once: true }); e.addEventListener('error', r, { once: true }); });
+        if (!e.naturalWidth) continue;
+        const key = srcKey(im.srcs[i]);
+        const ink = [...strokes.values()].filter(s => s.n && s.pg === im.pg && s.ok === key && (s.on === im.id || anchorImg(s) === im));
+        // The page at its own size (at most 2400 across); writing is kept in thousandths of the page's width.
+        const k = Math.min(1, 2400 / e.naturalWidth), cw = Math.round(e.naturalWidth * k), ch = Math.round(e.naturalHeight * k);
+        const c = document.createElement('canvas');
+        c.width = cw; c.height = ch;
+        const x = c.getContext('2d');
+        x.fillStyle = '#fff'; x.fillRect(0, 0, cw, ch);
+        x.drawImage(e, 0, 0, cw, ch);
+        x.setTransform(cw / 1000, 0, 0, cw / 1000, 0, 0);
+        const list = ink.map(s => {
+          const o = { tool: s.tool, color: s.color, w: s.n.w, pts: s.n.pts, ws: s.n.ws || null, bb: [-Infinity, -Infinity, Infinity, Infinity] };
+          return o;
+        });
+        drawStrokes(x, null, list);
+        const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.88));
+        pages.push({ w: cw, h: ch, bytes: new Uint8Array(await blob.arrayBuffer()) });
+      }
+      if (!pages.length) { toast('Could not read the pages of that picture.', 4000); return; }
+      const base = (im.pdf && im.pdf.name ? im.pdf.name.replace(/\.pdf$/i, '') : 'Picture') + ' (with writing)';
+      const file = new File([imagesPdf(pages)], base.slice(0, 120) + '.pdf', { type: 'application/pdf' });
+      await hostOpts.upload(file);
+      toast(`Saved "${file.name}" to this classroom's Files.`, 4000);
+    } catch { toast('Could not save that PDF.', 4000); }
+  }
+  // A PDF of whole-page pictures (JPEG), each page a letter-size width.
+  function imagesPdf(pages) {
+    const enc = new TextEncoder(), objs = [null, null], kids = [];
+    for (const pg of pages) {
+      const PW = 612, PH = Math.round(612 * pg.h / pg.w * 100) / 100;
+      objs.push([enc.encode(`<< /Type /XObject /Subtype /Image /Width ${pg.w} /Height ${pg.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${pg.bytes.length} >>\nstream\n`), pg.bytes, enc.encode('\nendstream')]);
+      const img = objs.length, body = enc.encode(`q ${PW} 0 0 ${PH} 0 0 cm /Im0 Do Q`);
+      objs.push([enc.encode(`<< /Length ${body.length} >>\nstream\n`), body, enc.encode('\nendstream')]);
+      const content = objs.length;
+      objs.push([enc.encode(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PW} ${PH}] /Resources << /XObject << /Im0 ${img} 0 R >> >> /Contents ${content} 0 R >>`)]);
+      kids.push(objs.length);
+    }
+    objs[0] = [enc.encode('<< /Type /Catalog /Pages 2 0 R >>')];
+    objs[1] = [enc.encode(`<< /Type /Pages /Kids [${kids.map(n => n + ' 0 R').join(' ')}] /Count ${kids.length} >>`)];
+    const parts = [enc.encode('%PDF-1.4\n')], offs = [];
+    let len = parts[0].length;
+    objs.forEach((o, i) => {
+      offs.push(len);
+      for (const x of [enc.encode(`${i + 1} 0 obj\n`), ...o, enc.encode('\nendobj\n')]) { parts.push(x); len += x.length; }
+    });
+    parts.push(enc.encode(`xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offs.map(o => String(o).padStart(10, '0') + ' 00000 n \n').join('') +
+      `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${len}\n%%EOF\n`));
+    return new Blob(parts, { type: 'application/pdf' });
   }
 
   // ---------- full screen ----------
@@ -3718,7 +4050,7 @@
   }
 
   // ---------- messages on screen ----------
-  function setStatus(state, text) { $('#status').dataset.state = state; $('#status-text').textContent = text; }
+  function setStatus(state, text) { $('#status').dataset.state = state; $('#status-text').textContent = text; $('#status').title = text; }
   function overlay(title, text, btn, spin = true) {
     $('#overlay').hidden = false;
     $('#ov-title').textContent = title;
@@ -3744,6 +4076,9 @@
     $('#app').hidden = false;
     cv = $('#board');
     ctx = cv.getContext('2d');
+    // In a narrow window the top bar takes a second row: the windows on the right move down to make room.
+    const bar = $('.topbar');
+    if (bar && window.ResizeObserver) new ResizeObserver(() => document.documentElement.style.setProperty('--tb-x', Math.max(0, Math.round(bar.getBoundingClientRect().height) - 56) + 'px')).observe(bar);
     buildToolbar();
     buildTime();
     bindInput();
@@ -4218,8 +4553,9 @@
       rm.act = { kind: 'none' };
       const hit = textAt(x, y, 4 * rmScale());
       if (textEdit) closeText(); else if (hit) openText(0, 0, hit); else openText(x, y);
-    } else if (t === 'snip' && role.host) {
-      rm.act = { kind: 'snip', a: [x, y], b: [x, y], byPen: true };
+    } else if ((t === 'snip' || t === 'skill') && role.host) {
+      if (t === 'skill') skillDrop();
+      rm.act = { kind: 'snip', a: [x, y], b: [x, y], byPen: true, poly: snipFree(t) ? [x, y] : null };
     } else if (t === 'shape' && role.host) {
       const q = snapPt(x, y, false);
       if (rmT.shape !== 'poly') rm.act = { kind: 'mkshape', a: q, b: q, free: false, st: rmT };
@@ -4230,8 +4566,10 @@
     } else if (t === 'laser') {
       rm.act = { kind: 'laser', key: randCode(6), out: [] };
       laserWorld(x, y, rm.act);
+    } else if (t === 'win') {
+      rm.act = winStart(x, y, 10 * rmScale()) || { kind: 'none' };
     } else if (t === 'select') {
-      rm.act = imgGrab(x, y, 10 * rmScale()) || selHandleGrab(x, y, 4 * rmScale()) || shapeGrab(x, y, 10 * rmScale()) || selectStart(x, y, 4 * rmScale());
+      rm.act = selHandleGrab(x, y, 4 * rmScale()) || shapeGrab(x, y, 10 * rmScale()) || selectStart(x, y, 4 * rmScale());
     } else {
       if (!onSheet(x, y)) { rm.act = { kind: 'none' }; return; }   // past the edge of the page
       const tool = t === 'hl' ? 'hl' : 'pen';
@@ -4255,7 +4593,7 @@
     if (a.kind === 'none') return;
     if (a.kind === 'pan') { if (pt && !viewLocked()) setCam(a.cx - (pt.x - a.sx) / cam.z, a.cy - (pt.y - a.sy) / cam.z, cam.z); return; }
     if (a.kind === 'mkshape') { a.b = snapPt(x, y, false); dirty = true; return; }
-    if (a.kind === 'snip') { a.b = [x, y]; dirty = true; return; }
+    if (a.kind === 'snip') { a.b = [x, y]; if (a.poly) a.poly.push(x, y); if (rmT.tool === 'skill') skNetBox(a); dirty = true; return; }
     if (a.kind === 'shape') { shapeDrag(a, x, y, false); return; }
     if (a.kind === 'erase') eraseWorld(x, y, ERASER_PX * rmScale(), a);
     else if (a.kind === 'laser') laserWorld(x, y, a);
@@ -4431,12 +4769,43 @@
     $('#rm-rotate').hidden = !rm.enabled;
   }
 
+  // The teacher's own window on the student view (… menu › Open the student view): joins like a student, is let in
+  // by itself, never listed or saved, and can't write. It copies the student picked in the Students panel (or the
+  // first one there): their tools, their locks and what part of the board they see.
+  const pvWins = new Map();       // sid -> a student-like record, with .preview and .mirror (the copied student's sid)
+  function mirrorOf() {
+    const sel = students.get(selected);
+    if (sel && sel.admitted) return sel;
+    const list = [...students.values()].filter(s => s.admitted);
+    return list.find(s => s.online) || list[0] || null;
+  }
+  function previewSync(p, first) {
+    const m = mirrorOf();
+    p.mirror = m ? m.sid : '';
+    p.settings = m ? JSON.parse(JSON.stringify(m.settings)) : { tool: { type: 'laser', color: COLORS[0][0], size: 1 }, lockTools: true, lockView: false, paused: false, follow: true };
+    p.color = m ? m.color : BOX_COLORS[0];
+    p.view = m && m.view ? { ...m.view } : null;
+    hostSendTo(p, { t: 'pvname', name: m ? m.name : '' });
+    if (first) return;
+    hostSendTo(p, { t: 'settings', settings: p.settings });
+    if (p.view && !p.settings.follow) sendView(p); else placeAtMyView(p);
+  }
+  function previewsSync() { for (const p of pvWins.values()) previewSync(p); }
+  function openPreview() {
+    closePops();
+    const u = new URL('classroom.html', location.href);
+    u.searchParams.set('room', room);
+    u.searchParams.set('preview', '1');
+    const w = window.open(u.href, 'rtn-student-view', 'popup,width=1100,height=720');
+    if (!w) toast('Your browser blocked the window. Allow pop-ups for this site and try again.', 6000);
+  }
+
   function newStudent(sid, name) {
     const used = new Set([...students.values()].map(s => s.color));
     const color = BOX_COLORS.find(c => !used.has(c)) || BOX_COLORS[students.size % BOX_COLORS.length];
     return {
       sid, name: name || 'Student', color, admitted: false, online: false, conn: null, view: null,
-      sw: 0, sh: 0, lastSeen: 0, dragT: 0,
+      sw: 0, sh: 0, lastSeen: 0, dragT: 0, q: [], pumpT: null, loading: false,
       // New students start with the laser pointer, and their tools locked until the teacher hands them a pen.
       settings: { tool: { type: 'laser', color: COLORS[0][0], size: 1 }, lockTools: true, lockView: false, paused: false },
     };
@@ -4447,9 +4816,13 @@
     room = cleanCode(opts.room);
     role.host = true;
     role.sid = 'T';
-    me.color = COLORS[1][0];
+    inks.pen.color = COLORS[1][0];
+    { const k = store.get('rtn-class-inks', null); if (k && typeof k === 'object') for (const t of ['pen', 'hl']) {
+      if (k[t] && COLOR_SET.has(k[t].color)) inks[t].color = k[t].color;
+      if (k[t] && [0, 1, 2].includes(k[t].size)) inks[t].size = k[t].size;
+    } }
     { const t = store.get('rtn-class-rmtool', null); if (t && typeof t === 'object') {
-      if (['pen', 'hl', 'eraser', 'laser', 'select', 'hand', 'shape', 'text'].includes(t.tool)) rmT.tool = t.tool;
+      if (['pen', 'hl', 'eraser', 'laser', 'select', 'win', 'hand', 'shape', 'text'].includes(t.tool)) rmT.tool = t.tool;
       if (SH_KINDS.includes(t.shape)) rmT.shape = t.shape;
     } }
     document.body.classList.add('is-host');
@@ -4463,10 +4836,7 @@
         if (st.settings.share) { if (shareSid) st.settings.share = false; else shareSid = st.sid; }
         students.set(st.sid, st);
       }
-      if (saved.rm) {
-        rm.rot = clamp(Math.round(num(saved.rm.rot)), 0, 3);
-        rm.enabled = !!saved.rm.enabled;
-      }
+      if (saved.rm) rm.rot = clamp(Math.round(num(saved.rm.rot)), 0, 3);
       if (saved.page) {
         page.count = clamp(Math.round(num(saved.page.count, 1)), 1, MAX_PAGES);
         page.cur = clamp(Math.round(num(saved.page.cur)), 0, page.count - 1);
@@ -4474,6 +4844,7 @@
         page.lys = cleanLys(saved.page.lys);
       }
     }
+    rm.enabled = true;               // the reMarkable pen is chosen, and looked for, whenever a canvas opens
     startApp();
     buildPaperMenu();
     buildLayers();
@@ -4489,7 +4860,9 @@
     for (const o of (saved && saved.shapes) || []) { const s = cleanShape(o); if (s) shapes.set(s.id, s); }
     // Every layer something sits on is there.
     for (const o of [...strokes.values(), ...images.values(), ...shapes.values()]) if (o.ly && o.ly >= lyCount(o.pg)) { fillLys(); page.lys[o.pg] = o.ly + 1; }
-    buildWebPanel();
+    buildLivePanel();
+    // A window whose tab was shared before a reload: the sharing is over, its last kept picture stays.
+    for (const im of images.values()) if (im.live && im.live.on) im.live = { ...im.live, on: false };
     buildTextBar();
     buildReview();
     imgsChanged();
@@ -4555,34 +4928,127 @@
     if (!hostPeer || hostPeer.destroyed) openHostPeer();
     else if (hostPeer.disconnected) { try { hostPeer.reconnect(); } catch { /* fine */ } }
     const t = Date.now();
-    for (const st of students.values()) {
+    hostNetCheck();
+    for (const st of [...students.values(), ...pvWins.values()]) {
       if (!st.conn) continue;
       if (t - st.lastSeen > 15000) { const c = st.conn; try { c.close(); } catch { /* fine */ } markOffline(st, c); }
-      else hostSendTo(st, { t: 'ping' });
+      else { hostSendTo(st, { t: 'ping', ts: t, q: sigOf(st) }); showSig(st); }
     }
   }
 
+  // Students on their way in: the classroom hears of them before their connection is through,
+  // so the teacher can see someone trying (or failing) on slow or blocked internet.
+  const joins = new Map();           // sid -> { name, state: 'trying' | 'failed', conn, t }
+  function joinGone(sid, conn, failed) {
+    const j = joins.get(sid);
+    if (!j || j.conn !== conn) return;
+    clearTimeout(j.timer);
+    if (!failed) { joins.delete(sid); refreshPanel(); return; }
+    j.state = 'failed';
+    j.timer = setTimeout(() => { if (joins.get(sid) === j) { joins.delete(sid); refreshPanel(); } }, 60000);
+    refreshPanel();
+  }
   function onHostConnection(conn) {
-    conn.on('data', m => onHostData(conn, m));
-    conn.on('close', () => { if (conn._st) markOffline(conn._st, conn); });
-    conn.on('error', () => { if (conn._st) markOffline(conn._st, conn); });
+    const md = conn.metadata && typeof conn.metadata === 'object' ? conn.metadata : {};
+    const sid = String(md.sid || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 20);
+    if (sid && !md.preview) {
+      const old = joins.get(sid);
+      if (old) clearTimeout(old.timer);
+      const j = { name: cleanName(md.name) || (students.get(sid) || {}).name || 'A student', state: 'trying', conn, t: Date.now() };
+      j.timer = setTimeout(() => joinGone(sid, conn, true), 45000);
+      joins.set(sid, j);
+      refreshPanel();
+    }
+    conn.on('data', m => { if (sid && m && m.t === 'hello') joinGone(sid, conn, false); onHostData(conn, m); });
+    conn.on('close', () => { if (sid) joinGone(sid, conn, true); if (conn._st) markOffline(conn._st, conn); });
+    conn.on('error', () => { if (sid) joinGone(sid, conn, true); if (conn._st) markOffline(conn._st, conn); });
   }
 
   function markOffline(st, conn) {
     if (st.conn !== conn) return;
+    if (st.preview) { st.conn = null; st.online = false; clearTimeout(st.pumpT); pvWins.delete(st.sid); return; }
     st.conn = null;
     st.online = false;
+    st.rtt = 0;
+    st.q = []; st.loading = false; clearTimeout(st.pumpT);
     for (const k of [...lasers.keys()]) if (k.startsWith(st.sid + ':')) lasers.delete(k);
     if (!st.admitted) students.delete(st.sid);
     refreshPanel();
     dirty = true;
   }
 
+  // ---------- the teacher's own connection ----------
+  // Timed every few seconds: a tiny request to the classroom service (the server that puts students through to
+  // this computer), along with whether this computer is online and still in touch with that service.
+  // The same bars the students have, beside "Classroom open".
+  const myNet = { rtt: 0, busy: false, fails: 0, t: 0 };
+  async function hostNetCheck() {
+    if (!role.host || myNet.busy || Date.now() - myNet.t < 4000) return;
+    myNet.busy = true; myNet.t = Date.now();
+    const t0 = performance.now();
+    try {
+      const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 4000);
+      await fetch(`https://0.peerjs.com/?t=${Date.now()}`, { mode: 'no-cors', cache: 'no-store', signal: ctl.signal });
+      clearTimeout(to);
+      const r = performance.now() - t0;
+      myNet.rtt = myNet.rtt ? myNet.rtt * 0.6 + r * 0.4 : r;
+      myNet.fails = 0;
+    } catch { myNet.fails++; }
+    myNet.busy = false;
+    showHostSig();
+  }
+  function showHostSig() {
+    let e = $('#sig');
+    if (!e) { e = sigEl(0); e.id = 'sig'; $('#status').append(e); }
+    const lost = !navigator.onLine || !hostPeer || hostPeer.disconnected || hostPeer.destroyed;
+    let q, why;
+    if (lost || myNet.fails >= 2) { q = 1; why = navigator.onLine ? 'Your connection: trouble reaching the classroom service' : 'Your connection: this computer is offline'; }
+    else if (!myNet.rtt) { q = 0; why = ''; }
+    else { q = myNet.rtt > 800 ? 1 : myNet.rtt > 300 ? 2 : 3; why = `Your connection: ${SIG_TEXT[q].replace(' connection', '').toLowerCase()} (${Math.round(myNet.rtt)} ms)`; }
+    e.dataset.q = q;
+    e.hidden = !q;
+    e.title = why;
+    e.setAttribute('aria-label', why);
+  }
+
+  // ---------- connection quality ----------
+  // Each ping is timed there and back (a few bytes every 4 s): 3 bars quick, 2 slowish, 1 slow or silent.
+  function sigOf(st) {
+    if (!st.conn || !st.rtt) return 0;
+    if (Date.now() - st.lastSeen > 8000 || st.rtt > 600) return 1;
+    return st.rtt > 250 ? 2 : 3;
+  }
+  const SIG_TEXT = ['', 'Slow connection', 'OK connection', 'Good connection'];
+  function sigEl(q, ms) {
+    const e = el('span', { class: 'sig' }, el('i'), el('i'), el('i'));
+    setSigEl(e, q, ms);
+    return e;
+  }
+  function setSigEl(e, q, ms) {
+    e.dataset.q = q;
+    e.hidden = !q;
+    const t = q ? SIG_TEXT[q] + (ms ? ` (${Math.round(ms)} ms)` : '') : '';
+    e.title = t;
+    e.setAttribute('aria-label', t);
+  }
+  function showSig(st) {
+    const e = document.querySelector(`#roster li[data-sid="${st.sid}"] .sig`);
+    if (e) setSigEl(e, sigOf(st), st.rtt);
+  }
+
   function hostSendTo(st, msg) {
     if (st.conn && st.conn.open) { try { st.conn.send(msg); } catch { /* the heartbeat will notice */ } }
+    if (!st.preview && pvWins.size && (msg.t === 'settings' || msg.t === 'setview')) {
+      for (const p of pvWins.values()) {
+        if (p.mirror !== st.sid) continue;
+        if (msg.t === 'settings') { p.settings = JSON.parse(JSON.stringify(msg.settings)); hostSendTo(p, msg); if (p.settings.follow) placeAtMyView(p); }
+        else if (!st.settings.follow) { p.view = { ...st.view }; sendView(p); }
+      }
+    }
   }
   function hostBroadcast(msg, except) {
     for (const st of students.values()) if (st.admitted && st !== except) hostSendTo(st, msg);
+    for (const p of pvWins.values()) hostSendTo(p, msg);
   }
   function sendStrokes(send, list) {
     for (let i = 0; i < list.length; i += 50) send({ t: 'add', strokes: list.slice(i, i + 50).map(plain) });
@@ -4603,6 +5069,17 @@
     if (m.t === 'hello') {
       const sid = String(m.sid || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 20);
       if (!sid) return;
+      if (m.preview) {
+        const old = pvWins.get(sid);
+        if (old && old.conn && old.conn !== conn) { try { old.conn.close(); } catch { /* fine */ } }
+        const p = { ...newStudent(sid, 'Student view'), preview: true, admitted: true, online: true, conn, lastSeen: Date.now() };
+        p.sw = clamp(num(m.sw, 400), 100, 5000); p.sh = clamp(num(m.sh, 700), 100, 5000);
+        conn._st = p;
+        pvWins.set(sid, p);
+        previewSync(p, true);
+        welcome(p);
+        return;
+      }
       let st = students.get(sid);
       if (st && st.conn && st.conn !== conn) { const old = st.conn; st.conn = null; try { old.close(); } catch { /* fine */ } }
       if (!st) { st = newStudent(sid, cleanName(m.name)); students.set(sid, st); }
@@ -4621,8 +5098,23 @@
     if (!st || st.conn !== conn) return;
     st.lastSeen = Date.now();
     if (!st.admitted) return;
+    if (st.preview) {
+      // The student view only looks: it keeps its screen shape up to date, and that's all.
+      if (m.t === 'view') {
+        const shape = [st.sw, st.sh].join();
+        st.sw = clamp(num(m.sw, st.sw), 100, 5000); st.sh = clamp(num(m.sh, st.sh), 100, 5000);
+        // Its window changed size: show the same part of the board again, fitted to the new size.
+        if (shape !== [st.sw, st.sh].join()) { clearTimeout(st.refitT); st.refitT = setTimeout(() => { if (st.view && !st.settings.follow) sendView(st); else placeAtMyView(st); }, 250); }
+      }
+      return;
+    }
     const own = id => typeof id === 'string' && id.startsWith(st.sid + ':');
     switch (m.t) {
+      case 'pong': {
+        const r = Date.now() - num(m.ts, -1);
+        if (m.ts != null && r >= 0 && r < 60000) { st.rtt = st.rtt ? st.rtt * 0.6 + r * 0.4 : r; showSig(st); }
+        break;
+      }
       case 'sbegin': {
         const o = m.s || {};
         if (!own(o.id) || strokes.has(o.id)) return;
@@ -4678,8 +5170,11 @@
         const s = strokes.get(m.id);
         if (s && s.by === st.sid) {
           const p = numArr(m.p), ws = m.ws ? numArr(m.ws) : null;
+          setW(s, m.w);
           setPts(s, p, ws);
-          hostBroadcast(ws ? { t: 'repts', id: s.id, p, ws } : { t: 'repts', id: s.id, p }, st);
+          const o = { t: 'repts', id: s.id, p, w: s.n ? s.n.w : s.w };
+          if (ws) o.ws = ws;
+          hostBroadcast(o, st);
           dirty = true; save();
         }
         break;
@@ -4707,7 +5202,10 @@
         // A follower whose screen changed shape (turned sideways, say) gets fitted again.
         if (st.settings.follow && shape !== [st.sw, st.sh].join()) syncFollowers();
         if (Date.now() - st.dragT < 700) return;      // the teacher is moving this box right now
-        if (num(m.w) > 0 && num(m.h) > 0) { st.view = { x: num(m.x), y: num(m.y), w: num(m.w), h: num(m.h) }; dirty = true; save(); }
+        if (num(m.w) > 0 && num(m.h) > 0) {
+          st.view = { x: num(m.x), y: num(m.y), w: num(m.w), h: num(m.h) }; dirty = true; save();
+          for (const p of pvWins.values()) if (p.mirror === st.sid && !st.settings.follow) { p.view = { ...st.view }; sendView(p); }
+        }
         break;
       }
       case 'ptr':
@@ -4791,12 +5289,78 @@
     $('#review').addEventListener('pointerdown', e => e.stopPropagation());
   }
 
-  function welcome(st) {
+  // ---------- a light board first, for slow internet ----------
+  // A big picture page goes out first as a small copy, so the board opens quickly even on slow wifi;
+  // the sharp page follows on its own, a little at a time, without holding up the writing.
+  const BIG_SRC = 150000, PREVIEW_PX = 1000;
+  const previews = new Map();        // full page -> its small copy (or the page itself, when small already)
+  function previewOf(src) {
+    if (src.length < BIG_SRC) return Promise.resolve(src);
+    let p = previews.get(src);
+    if (p) return p;
+    p = new Promise(done => {
+      const e = new Image();
+      e.onload = () => {
+        try {
+          const k = Math.min(1, PREVIEW_PX / Math.max(e.naturalWidth, e.naturalHeight));
+          const c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(e.naturalWidth * k)); c.height = Math.max(1, Math.round(e.naturalHeight * k));
+          const x = c.getContext('2d');
+          let out = '';
+          x.drawImage(e, 0, 0, c.width, c.height);
+          out = c.toDataURL('image/webp', 0.6);
+          if (!out.startsWith('data:image/webp')) {       // a browser without WebP: JPEG, on white
+            x.globalCompositeOperation = 'destination-over'; x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+            out = c.toDataURL('image/jpeg', 0.65);
+          }
+          done(SRC_RE.test(out) && out.length < src.length * 0.7 ? out : src);
+        } catch { done(src); }
+      };
+      e.onerror = () => done(src);
+      e.src = src;
+    });
+    previews.set(src, p);
+    if (previews.size > 400) previews.delete(previews.keys().next().value);
+    return p;
+  }
+  // Send pictures to one student: small copies now, sharp pages queued behind.
+  async function sendImgs(st, list) {
+    const conn = st.conn;
+    for (const im of list) {
+      if (!im.srcs.length) { hostSendTo(st, { t: 'img', img: im }); continue; }
+      const small = await Promise.all(im.srcs.map(previewOf));
+      if (st.conn !== conn) return;
+      const keys = [];
+      im.srcs.forEach((v, i) => { if (small[i] !== v) { keys.push([i, srcKey(v)]); st.q.push({ id: im.id, i, src: v }); } });
+      hostSendTo(st, { t: 'img', img: keys.length ? { ...im, srcs: small } : im, ...(keys.length ? { keys } : {}) });
+    }
+    pump(st);
+  }
+  // One sharp page at a time, only while little is waiting to go: a ping or a stroke never waits behind a whole PDF.
+  function pump(st) {
+    clearTimeout(st.pumpT);
+    const c = st.conn;
+    if (!c || !c.open) { st.q = []; return; }
+    const waiting = () => ((c.dataChannel && c.dataChannel.bufferedAmount) || 0) + (c.bufferSize || 0) * 16000;
+    while (st.q.length && waiting() < 256000) {
+      const j = st.q.shift(), im = images.get(j.id);
+      if (im && im.srcs[j.i] === j.src) hostSendTo(st, { t: 'imgsrc', id: j.id, i: j.i, k: srcKey(j.src), src: j.src });
+    }
+    if (st.q.length || waiting() > 0) { st.pumpT = setTimeout(() => pump(st), 250); return; }
+    if (st.loading) { st.loading = false; hostSendTo(st, { t: 'loaded' }); refreshPanel(); }
+  }
+
+  async function welcome(st) {
+    const conn = st.conn;
+    st.q = []; st.loading = true;
     hostSendTo(st, { t: 'welcome', settings: st.settings, color: st.color, ptrs: showPtrs, cv: String(hostOpts.canvas || hostOpts.title || room), page: { cur: page.cur, count: page.count, paper: page.paper, lys: page.lys } });
-    for (const im of images.values()) hostSendTo(st, { t: 'img', img: im });     // pictures first, so writing on them lands right
+    // Pictures first, so writing on them lands right: this page's first, then the rest.
+    const pics = [...images.values()];
+    await sendImgs(st, [...pics.filter(im => im.pg === page.cur), ...pics.filter(im => im.pg !== page.cur)]);
+    if (st.conn !== conn) return;
     sendStrokes(m => hostSendTo(st, m), [...strokes.values()]);
     for (const s of shapes.values()) hostSendTo(st, { t: 'shape', s });
-    for (const [id, m] of webSnaps) { const im = images.get(id); if (im && im.web) hostSendTo(st, m); }
+    for (const [id, m] of liveMsgs) { const im = images.get(id); if (im && im.live) hostSendTo(st, m); }
     hostSendTo(st, { t: 'time', tm: tmWire() });
     hostSendTo(st, { t: 'lesson', ls: lsWire() });
     if (st.view && !st.settings.follow) sendView(st); else placeAtMyView(st);
@@ -4829,6 +5393,7 @@
   function admit(st) {
     st.admitted = true;
     welcome(st);
+    for (const p of pvWins.values()) if (!p.mirror) previewSync(p);
     selectStudent(st.sid);
     save();
   }
@@ -4876,7 +5441,7 @@
     followTimer = setTimeout(() => {
       followTimer = null;
       followT = Date.now();
-      for (const st of students.values()) if (st.admitted && st.online && st.settings.follow) placeAtMyView(st);
+      for (const st of [...students.values(), ...pvWins.values()]) if (st.admitted && st.online && st.settings.follow) placeAtMyView(st);
     }, Math.max(0, 50 - (Date.now() - followT)));
   }
   function setFollow(list, on) {
@@ -5204,7 +5769,7 @@
     const pages = groups.reduce((n, g) => n + g.length, 0);
     pushUndo({ type: 'imgs', before: added.map(id => ({ id, im: null })), after: added.map(imgSnap) });
     saveImages();
-    setTool('select');
+    setTool('win');
     imgSel = added[0];
     dirty = true;
     const onePdf = groups.length === 1 && groups[0].pdf;
@@ -5626,11 +6191,11 @@
   async function goBack() {
     thumbsDue = true;
     overlay('Saving…', 'Putting this canvas away.');
+    for (const id of [...liveShares.keys()]) liveEnd(id, true);   // shared tabs stop; their last pictures stay
     hostBroadcast({ t: 'bye' });           // students keep this board on their screen until the next one opens
     try { await doSave(); } catch { /* doSave reports it */ }
     await new Promise(r => setTimeout(r, 150));
     hostStopped = true;
-    snapStop();
     try { hostPeer && hostPeer.destroy(); } catch { /* fine */ }
     hostOpts.back();
   }
@@ -5646,6 +6211,7 @@
     });
     $('#invite-link').addEventListener('focus', e => e.target.select());
     $('#rm-btn').addEventListener('click', () => rmSetEnabled(!rm.enabled));
+    $('#pv-btn').addEventListener('click', openPreview);
     $('#rm-rotate').addEventListener('click', rmRotate);
     $('#insert-btn').addEventListener('click', () => { closePops(); $('#insert-file').click(); });
     $('#insert-file').addEventListener('change', e => { const f = e.target.files; if (f && f.length) insertFiles([...f], null); e.target.value = ''; });
@@ -5719,7 +6285,9 @@
   }
 
   function selectStudent(sid) {
+    const was = selected;
     selected = sid;
+    if (was !== sid) previewsSync();
     refreshPanel();
     dirty = true;
   }
@@ -5750,13 +6318,26 @@
 
     const ul = $('#roster');
     ul.replaceChildren();
+    const joinText = j => j.state === 'failed' ? "Couldn't connect: slow or blocked internet" : 'Trying to connect…';
+    for (const [sid, j] of joins) {
+      if (students.has(sid)) continue;          // a student already on the list shows it on their own line
+      const li = el('li', { class: 'st off joining' });
+      const main = el('div', { class: 'st-main' });
+      main.append(el('span', { class: 'st-dot' }), el('span', { class: 'st-name' }, j.name), el('span', { class: 'st-state' }, joinText(j)));
+      li.append(main);
+      ul.append(li);
+    }
+    $('#roster-empty').hidden = list.length > 0 || joins.size > 0;
     for (const st of list) {
       const li = el('li', { class: 'st' + (st.online ? '' : ' off') });
+      li.dataset.sid = st.sid;
       if (st.sid === selected) li.setAttribute('aria-current', 'true');
       const main = el('button', { type: 'button', class: 'st-main' });
       const dot = el('span', { class: 'st-dot' }); dot.style.setProperty('--c', st.color);
-      const state = !st.admitted ? 'Wants to join' : st.online ? (st.settings.paused ? 'Pencils down' : st.settings.share ? 'You write as them' : st.settings.follow ? 'Following you' : 'In class') : 'Offline';
+      const j = !st.online && joins.get(st.sid);
+      const state = j ? joinText(j) : !st.admitted ? 'Wants to join' : st.online ? (st.loading ? 'Loading the board…' : st.settings.paused ? 'Pencils down' : st.settings.share ? 'You write as them' : st.settings.follow ? 'Following you' : 'In class') : 'Offline';
       main.append(dot, el('span', { class: 'st-name' }, st.name), el('span', { class: 'st-state' }, state));
+      if (st.online && st.admitted) main.append(sigEl(sigOf(st), st.rtt));
       main.addEventListener('click', () => {
         if (!st.admitted) return;
         selectStudent(selected === st.sid ? null : st.sid);      // tap the name again to fold the controls away
@@ -5796,7 +6377,7 @@
   // =====================================================================
   // STUDENT
   // =====================================================================
-  const student = { connected: false, gone: false, peer: null, conn: null, retryT: null, lastMsg: 0, name: '', color: '', pendingView: null, cursor: null, cursorT: 0,
+  const student = { connected: false, gone: false, peer: null, conn: null, retryT: null, slowT: null, tries: 0, lastMsg: 0, name: '', color: '', pendingView: null, cursor: null, cursorT: 0,
     seen: false, away: false, ptrs: false, ptrT: 0, ptrOn: false };
   // Once a student has had a board, losing the teacher never covers it: it stays to look at, with a note on top.
   function awayNote(text) {
@@ -5827,9 +6408,10 @@
     role.host = false;
     let sid = sessionStorage.getItem('rtn-class-sid');
     if (!sid) { sid = randCode(10); sessionStorage.setItem('rtn-class-sid', sid); }
+    if (role.preview) sid = 'PV' + randCode(8);
     role.sid = sid;
     student.name = name;
-    sessionStorage.setItem('rtn-class-joined', room);
+    if (!role.preview) sessionStorage.setItem('rtn-class-joined', room);
     startApp();
     setStatus('wait', 'Connecting…');
     overlay('Connecting…', `Finding ${TEACHER}'s classroom.`);
@@ -5837,9 +6419,13 @@
     makePeer();
     setInterval(() => {
       // A phone that slept or switched apps can lose the connection without telling us.
-      if (student.conn && student.conn.open && Date.now() - student.lastMsg > 13000) {
+      // Anything arriving counts, even a piece of a big picture, so slow internet isn't mistaken for a lost connection.
+      if (student.conn && student.conn.open && Date.now() - student.lastMsg > 20000) {
         try { student.conn.close(); } catch { /* fine */ }
         lost();
+      } else {
+        send({ t: 'pong' });              // and the teacher hears from us even while pictures are still coming
+        if (student.connected && Date.now() - student.lastMsg > 8000) studentSig(1);
       }
     }, 3000);
     document.addEventListener('visibilitychange', () => {
@@ -5849,11 +6435,29 @@
     });
   }
 
+  // While joining is slow, say so, kindly, instead of spinning in silence.
+  // The same bars the teacher sees, by the status note.
+  function studentSig(q) {
+    let e = $('#sig');
+    if (!e) { e = sigEl(0); e.id = 'sig'; $('#status').append(e); }
+    setSigEl(e, student.connected ? clamp(q, 0, 3) : 0);
+  }
+  function slowNote(text) {
+    if (student.connected || student.gone) return;
+    if (!awayNote(text)) overlay('Still connecting…', text);
+  }
   function makePeer() {
     if (student.peer && !student.peer.destroyed) { try { student.peer.destroy(); } catch { /* fine */ } }
     const peer = new Peer({ debug: 0 });
     student.peer = peer;
-    peer.on('open', () => { if (student.peer === peer) sconnect(); });
+    // The first step (finding the classroom service) can be slow on poor wifi: wait, then start again.
+    clearTimeout(student.slowT);
+    student.slowT = setTimeout(() => {
+      if (student.peer !== peer || peer.open) return;
+      slowNote('Your internet seems slow. Still trying… This can take up to a minute.');
+      student.slowT = setTimeout(() => { if (student.peer === peer && !peer.open && !student.gone) makePeer(); }, 22000);
+    }, 8000);
+    peer.on('open', () => { if (student.peer === peer) { clearTimeout(student.slowT); sconnect(); } });
     peer.on('error', err => {
       if (student.gone || student.peer !== peer) return;
       if (err.type === 'peer-unavailable') {
@@ -5881,30 +6485,43 @@
     if (peer.disconnected) { try { peer.reconnect(); } catch { /* fine */ } student.retryT = setTimeout(sconnect, 4000); return; }
     if (!peer.open) { student.retryT = setTimeout(sconnect, 1000); return; }
     if (student.conn) { try { student.conn.close(); } catch { /* fine */ } }
-    const c = peer.connect(PREFIX + room, { reliable: true });
+    const c = peer.connect(PREFIX + room, { reliable: true, metadata: { sid: role.sid, name: student.name, ...(role.preview ? { preview: true } : {}) } });
     student.conn = c;
+    student.tries++;
+    clearTimeout(student.slowT);
+    student.slowT = setTimeout(() => {
+      if (student.conn === c && !c.open) slowNote(student.tries > 1
+        ? 'On slow wifi this can take up to a minute. Moving closer to the router can help.'
+        : 'Your internet seems slow. Still trying…');
+    }, 8000);
     c.on('open', () => {
       if (student.conn !== c) return;
-      clearTimeout(student.retryT);
+      clearTimeout(student.retryT); clearTimeout(student.slowT);
       student.lastMsg = Date.now();
-      c.send({ t: 'hello', sid: role.sid, name: student.name, sw: W, sh: H, ui: myUi(), tz: myTz() });
+      // Every piece that arrives shows the line is alive, even halfway through a big picture.
+      if (c.dataChannel) c.dataChannel.addEventListener('message', () => { if (student.conn === c) student.lastMsg = Date.now(); });
+      c.send({ t: 'hello', sid: role.sid, name: student.name, sw: W, sh: H, ui: myUi(), tz: myTz(), ...(role.preview ? { preview: true } : {}) });
     });
     c.on('data', m => { if (student.conn === c) onStudentData(m); });
     c.on('close', () => { if (student.conn === c) lost(); });
     c.on('error', () => { if (student.conn === c) lost(); });
-    student.retryT = setTimeout(() => { if (student.conn === c && !c.open) { try { c.close(); } catch { /* fine */ } lost(); } }, 10000);
+    // Each try waits longer before giving up: 15 s, then 25, 35, up to 45.
+    student.retryT = setTimeout(() => { if (student.conn === c && !c.open) { try { c.close(); } catch { /* fine */ } lost(); } }, Math.min(45000, 5000 + student.tries * 10000));
   }
 
   function lost() {
     if (student.gone) return;
     student.connected = false;
+    studentSig(0);
     student.conn = null;
     act = null;
     setStatus('wait', student.away ? `${TEACHER} left the board` : 'Reconnecting…');
     if (!awayNote(student.away ? `${TEACHER} closed this board. You can keep working on it: ${TEACHER} sees your work when this board opens again.` : 'Reconnecting… You can still look around the board.'))
-      overlay('Reconnecting…', `Lost the connection to ${TEACHER}'s classroom. Trying again…`);
-    clearTimeout(student.retryT);
-    student.retryT = setTimeout(sconnect, 1500);
+      overlay(student.seen ? 'Reconnecting…' : 'Still connecting…', !student.seen || student.tries > 2
+        ? 'Your internet seems slow. Still trying… This can take up to a minute.' : `Lost the connection to ${TEACHER}'s classroom. Trying again…`);
+    clearTimeout(student.retryT); clearTimeout(student.slowT);
+    // Wait a little longer after each failed try, so a struggling connection isn't flooded.
+    student.retryT = setTimeout(sconnect, Math.min(8000, 1500 * Math.max(1, student.tries)));
   }
 
   function leave(title, text) {
@@ -5921,8 +6538,9 @@
     if (!m || typeof m !== 'object') return;
     student.lastMsg = Date.now();
     switch (m.t) {
-      case 'ping': send({ t: 'pong' }); return;
+      case 'ping': send({ t: 'pong', ts: m.ts }); studentSig(Math.round(num(m.q))); return;
       case 'waiting':
+        student.tries = 0;
         setStatus('wait', 'Waiting to be let in');
         if (!awayNote(`Waiting for ${TEACHER} to let you in to the next board…`)) overlay(`Waiting for ${TEACHER} to let you in…`, 'Hang tight. This usually takes a few seconds.');
         return;
@@ -5947,6 +6565,7 @@
         student.ptrs = !!m.ptrs;
         applySettings(m.settings);
         hideOverlay();
+        student.tries = 0;
         setStatus('ok', `With ${TEACHER}`);
         wakeLock();
         break;
@@ -5955,7 +6574,7 @@
       case 'add': for (const o of m.strokes || []) if (!strokes.has(o.id)) strokes.set(o.id, mkStroke(o)); break;
       case 'begin': if (m.s && !strokes.has(m.s.id)) strokes.set(m.s.id, mkStroke(m.s)); break;
       case 'pts': { const s = strokes.get(m.id); if (s) addPts(s, numArr(m.p), m.ws ? numArr(m.ws) : null); break; }
-      case 'repts': { const s = strokes.get(m.id); if (s) setPts(s, numArr(m.p), m.ws ? numArr(m.ws) : null); break; }
+      case 'repts': { const s = strokes.get(m.id); if (s) { setW(s, m.w); setPts(s, numArr(m.p), m.ws ? numArr(m.ws) : null); } break; }
       case 'move': moveStrokes((m.ids || []).map(id => strokes.get(id)).filter(Boolean), num(m.dx), num(m.dy)); break;
       case 'xf': { const x = cleanXf(m); xfStrokes((m.ids || []).map(id => strokes.get(id)).filter(Boolean), x.k, x.ox, x.oy, x.dx, x.dy); break; }
       case 'cursor': student.cursor = m.off ? null : [num(m.x), num(m.y)]; student.cursorT = now(); break;
@@ -5966,14 +6585,48 @@
         }
         break;
       case 'settings': applySettings(m.settings); break;
-      case 'img': { const im = mkImage(m.img); if (im) { images.set(im.id, im); imgsChanged(); } break; }
+      case 'img': {
+        const im = mkImage(m.img);
+        if (!im) break;
+        // Small copies stand in for big pages until the sharp ones arrive: they keep the sharp page's name,
+        // so writing on the picture stays tied to the right page.
+        if (Array.isArray(m.keys)) for (const [i, k] of m.keys) if (typeof k === 'string' && im.srcs[i]) srcKeys.set(im.srcs[i], k.slice(0, 40));
+        images.set(im.id, im); imgsChanged();
+        break;
+      }
+      case 'imgsrc': {
+        const src = m.src, i = Math.round(num(m.i, -1));
+        if (typeof src !== 'string' || !SRC_RE.test(src)) break;
+        const e = new Image();
+        e.onload = () => {         // swapped in only once it is ready, so the picture never blinks
+          const im = images.get(m.id);
+          if (!im || !im.srcs[i] || srcKey(im.srcs[i]) !== m.k) return;
+          im.srcs[i] = src;
+          e._src = src;
+          imgEls.set(im.id + '#' + i, e);
+          dirty = true;
+        };
+        e.src = src;
+        break;
+      }
+      case 'loaded': break;
+      case 'skbox': {
+        const pt = v => (Array.isArray(v) && v.length === 2 ? [num(v[0]), num(v[1])] : null);
+        const a = pt(m.a), b = pt(m.b);
+        if (!a || !b) break;
+        skShow = { pg: Math.round(num(m.pg)), a, b, poly: Array.isArray(m.poly) ? numArr(m.poly).slice(0, 2000) : null, k: null, t0: 0 };
+        break;
+      }
+      case 'skflash': if (skShow && SK_FLASH[m.k]) { skShow.k = m.k; skShow.t0 = now(); skShow.say = typeof m.say === 'string' ? m.say.slice(0, 40) : ''; } break;
+      case 'skclear': skShow = null; break;
+      case 'pvname': if (role.preview && $('#pv-tag')) $('#pv-tag').textContent = m.name ? `Student view: what ${cleanName(m.name) || 'your student'} sees` : 'Student view'; break;
       case 'imgset': {
         const im = images.get(m.id);
         if (im) {
           im.x = num(m.x); im.y = num(m.y); im.w = clamp(num(m.w, im.w), 2, 1e5); im.h = clamp(num(m.h, im.h), 2, 1e5);
           im.cur = clamp(Math.round(num(m.cur, im.cur)), 0, Math.max(0, im.srcs.length - 1));
           im.view = cleanView(m.view);
-          if (im.web && m.web) { const w = cleanWeb(m.web); if (w) im.web = w; }
+          if (im.live && m.live) { const l = cleanLive(m.live); if (l) im.live = l; }
           imgsChanged();
         }
         break;
@@ -5982,17 +6635,8 @@
       case 'lesson': lsApply(m.ls); scheduleReport(); break;
       case 'shape': { const s = cleanShape(m.s); if (s) shapes.set(s.id, s); break; }
       case 'shapedel': for (const id of m.ids || []) shapes.delete(id); break;
-      case 'websnap': {
-        const im = images.get(m.id);
-        if (!im || !im.web) break;
-        if (typeof m.src !== 'string' || !SRC_RE.test(m.src) || !Array.isArray(m.r)) { im.snap = null; break; }
-        const e = new Image();
-        e.onload = () => { dirty = true; };
-        e.src = m.src;
-        im.snap = { el: e, r: m.r.slice(0, 4).map(v => clamp(num(v), 0, 1)) };
-        break;
-      }
-      case 'imgdel': for (const id of m.ids || []) { images.delete(id); dropEls(id); } imgsChanged(); break;
+      case 'lvf': { const im = images.get(m.id); if (im && im.live && typeof m.src === 'string' && SRC_RE.test(m.src)) setLiveFrame(m.id, m.src); break; }
+      case 'imgdel': for (const id of m.ids || []) { images.delete(id); dropEls(id); liveFrames.delete(id); } imgsChanged(); break;
       case 'lymerge': lyMerge(clamp(Math.round(num(m.pg)), 0, page.count - 1), Math.round(num(m.from)), Math.round(num(m.to))); break;
       case 'page': {
         const was = page.cur;
@@ -6128,19 +6772,20 @@
     <div id="sel-bar" class="sel-bar" role="toolbar" aria-label="Selected writing" hidden>
       <button id="sel-copy" type="button" title="Copy (Ctrl+C)">Copy</button>
       <button id="sel-dup" type="button" title="Duplicate (Ctrl+D)">Duplicate</button>
+      <button id="sel-fliph" type="button" title="Flip left to right" aria-label="Flip left to right">⇋ Flip</button>
+      <button id="sel-flipv" type="button" title="Flip upside down" aria-label="Flip upside down">⇵ Flip</button>
       <button id="sel-del" type="button" class="sel-del" title="Delete">Delete</button>
     </div>
     <div id="pic-bar" class="pic-bar host-only" role="toolbar" aria-label="Picture" hidden>
       <span id="pic-pages" class="pic-group"><button id="pic-prev" type="button" aria-label="Previous page of this picture" title="Previous page">‹</button><span id="pic-page" class="pic-page"></span><button id="pic-next" type="button" aria-label="Next page of this picture" title="Next page">›</button></span>
-      <span id="pic-wzoom" class="pic-group" hidden><button id="pic-wzout" type="button" aria-label="Zoom the page out (like Ctrl −)" title="Zoom the page out">−</button><span id="pic-wzval" class="pic-page" title="Page zoom"></span><button id="pic-wzin" type="button" aria-label="Zoom the page in (like Ctrl +)" title="Zoom the page in">+</button></span>
       <button id="pic-crop" type="button" aria-pressed="false" title="Choose which part of the page shows">Crop</button>
       <span id="pic-zoom" class="pic-group" hidden><button id="pic-zout" type="button" aria-label="Zoom out inside the picture" title="Zoom out">−</button><button id="pic-zin" type="button" aria-label="Zoom in inside the picture" title="Zoom in">+</button></span>
-      <button id="pic-show" type="button" title="Send your students a picture of what this window shows now" hidden>Send snapshot</button>
+      <button id="pic-live" type="button" title="Choose which part of the shared tab shows" hidden>Shared tab…</button>
       <button id="pic-more-btn" type="button" class="pic-more-btn" aria-expanded="false" aria-label="More for this picture" title="More">⋯</button>
       <span id="pic-more" class="pic-more" hidden>
-        <button id="pic-web" type="button" title="Open the Web page panel for this window" hidden>Web page…</button>
         <button id="pic-choose" type="button" title="Choose which pages of the PDF are in this picture" hidden>Pages…</button>
         <button id="pic-toc" type="button" aria-haspopup="true" aria-expanded="false" title="Jump to a chapter" hidden>Chapters ▾</button>
+        <button id="pic-files" type="button" title="Save every page, with the writing on it, as a PDF in this classroom's Files" hidden>Save to Files</button>
         <button id="pic-copy" type="button" title="Copy the picture and the writing on it (Ctrl+C)">Copy</button>
         <button id="pic-dup" type="button" title="Duplicate (Ctrl+D)">Duplicate</button>
         <button id="pic-del" type="button" class="pic-del">Delete</button>
@@ -6191,17 +6836,27 @@
         <button type="button" data-tool="hl" aria-label="Highlighter" title="Highlighter (H)"><svg viewBox="0 0 24 24"><path d="M9 14l-4 4v2h5l2-2"/><path d="M9 14l3 3 8-8-3-3z"/><path d="M4 22h16" opacity=".5"/></svg></button>
         <button type="button" data-tool="eraser" aria-label="Eraser" title="Eraser (E)"><svg viewBox="0 0 24 24"><path d="M8 20h12"/><path d="M4.5 15.5l9-9a2 2 0 012.8 0l2.2 2.2a2 2 0 010 2.8L11 19H8z"/><path d="M9.5 10.5l5 5"/></svg></button>
         <button type="button" data-tool="laser" aria-label="Laser pointer" title="Laser pointer (L)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg></button>
-        <button type="button" data-tool="select" aria-label="Select and move" title="Select and move (S): draw a loop around writing, then drag it"><svg viewBox="0 0 24 24"><path d="M5 3.5l12.5 8-5.2 1.4 3 5.6-2.3 1.2-3-5.6L6 17.6z"/></svg></button>
+        <button type="button" data-tool="select" aria-label="Select writing" title="Select writing and math (S): draw a loop around it, then drag, turn or resize it"><svg viewBox="0 0 24 24"><path d="M5 3.5l12.5 8-5.2 1.4 3 5.6-2.3 1.2-3-5.6L6 17.6z"/></svg></button>
+        <button type="button" data-tool="win" class="host-only" aria-label="Move windows" title="Move, size and crop pictures, PDFs and shared tabs (W)"><svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="15" height="12" rx="1.5"/><path d="M3 8.5h15"/><path d="M14.5 14.5l6 6M20.5 16.5v4h-4"/></svg></button>
+        <button type="button" data-tool="skill" class="host-only" aria-label="Skill check" title="Skill check: mark the problem, then each step" hidden><svg viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/></svg></button>
         <button type="button" data-tool="hand" aria-label="Move the board" title="Move the board (V, or hold Space)"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/></svg></button>
       </div>
       <button id="style-btn" type="button" class="tb-style" aria-haspopup="true" aria-expanded="false" aria-controls="style-pop" aria-label="Colour and thickness" title="Colour and thickness"><span class="style-dot"></span></button>
       <span id="locked-note" class="locked-note" hidden><span class="style-dot"></span><span id="locked-text"></span></span>
-      <button id="tools-btn" type="button" class="host-only" aria-label="Toolbox: math tools, web page" title="Toolbox: math tools, web page" aria-haspopup="true" aria-expanded="false" aria-controls="tools-pop"><svg viewBox="0 0 24 24"><path d="M3.5 9.5h17v9a1.5 1.5 0 01-1.5 1.5H5a1.5 1.5 0 01-1.5-1.5z"/><path d="M9 9.5V7a1.5 1.5 0 011.5-1.5h3A1.5 1.5 0 0115 7v2.5"/><path d="M3.5 13.5h17M10.5 13.5v2h3v-2"/></svg></button>
+      <button id="tools-btn" type="button" class="host-only" aria-label="Toolbox: math tools, text, snip" title="Toolbox: math tools, text, snip" aria-haspopup="true" aria-expanded="false" aria-controls="tools-pop"><svg viewBox="0 0 24 24"><path d="M3.5 9.5h17v9a1.5 1.5 0 01-1.5 1.5H5a1.5 1.5 0 01-1.5-1.5z"/><path d="M9 9.5V7a1.5 1.5 0 011.5-1.5h3A1.5 1.5 0 0115 7v2.5"/><path d="M3.5 13.5h17M10.5 13.5v2h3v-2"/></svg></button>
       <span class="tb-sep" aria-hidden="true"></span>
       <button id="undo-btn" type="button" aria-label="Undo" title="Undo (Ctrl+Z)"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 010 11H11"/></svg></button>
       <button id="redo-btn" type="button" aria-label="Redo" title="Redo (Ctrl+Y)"><svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 000 11H13"/></svg></button>
       <button id="more-btn" type="button" aria-label="More options" title="More options" aria-haspopup="true" aria-expanded="false" aria-controls="more-pop"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button>
     </nav>
+
+    <div id="skill-menu" class="skill-menu host-only" role="menu" aria-label="What this is" hidden>
+      <button type="button" data-k="new" class="sk-m-new">New problem</button>
+      <button type="button" data-k="ok" class="sk-m-ok">Correct step</button>
+      <button type="button" data-k="fix" class="sk-m-fix">Corrected mistake</button>
+      <button type="button" data-k="miss" class="sk-m-miss">Mistake</button>
+      <button type="button" data-k="discard" class="sk-m-x">Discard</button>
+    </div>
 
     <div id="style-pop" class="pop" hidden>
       <div id="swatches" class="swatches" aria-label="Colour"></div>
@@ -6215,8 +6870,6 @@
       <button type="button" data-shape="poly">Polygon <span class="menu-note">tap each corner</span></button>
       <div class="pop-title menu-sep">On the board</div>
       <button type="button" id="text-add">Text <span class="menu-note">Times New Roman</span></button>
-      <button type="button" id="web-add">Web page <span class="menu-note">a site in a window</span></button>
-      <button type="button" id="web-lib-btn">Saved web windows <span class="menu-note">in your folders</span></button>
       <button type="button" id="snip-add">Snip <span class="menu-note">copy part of the board</span></button>
     </div>
     <div id="text-bar" class="text-bar host-only" role="toolbar" aria-label="Text size" hidden>
@@ -6255,6 +6908,8 @@
       <button id="insert-btn" type="button" class="host-only">Insert a picture or PDF…</button>
       <button id="rm-btn" type="button" class="host-only" role="menuitemcheckbox" aria-checked="false">reMarkable pen <span id="rm-status" class="menu-note"></span></button>
       <button id="rm-rotate" type="button" class="host-only sub" hidden>Rotate the reMarkable page</button>
+      <button id="live-btn" type="button" class="host-only">Share a browser tab <span class="menu-note">live, in a window</span></button>
+      <button id="pv-btn" type="button" class="host-only">Open the student view <span class="menu-note">in its own window</span></button>
       <button id="pdf-btn" type="button">Save all pages as a PDF</button>
       <button id="save-btn" type="button">Save this page as a picture</button>
       <button id="clear-mine-btn" type="button">Clear my writing</button>
@@ -6262,38 +6917,25 @@
     </div>
 
 
-    <aside id="web-panel" class="panel side-panel web-panel host-only" aria-label="Web page" hidden>
-      <div class="panel-head">
-        <h2>Web page</h2>
-        <button id="web-close" type="button" class="x" aria-label="Hide the web page panel">×</button>
+    <aside id="live-panel" class="live-panel host-only" aria-label="Shared tab" hidden>
+      <div class="lp-head">
+        <h2>Shared tab</h2>
+        <span id="lp-name" class="lp-name"></span>
+        <button id="lp-close" type="button" class="x" aria-label="Hide the shared tab panel">×</button>
       </div>
-      <div id="web-cur">
-      <form id="web-form" class="web-form">
-        <input id="web-url" autocomplete="off" spellcheck="false" placeholder="Type or paste an address" aria-label="Web address">
-        <button type="submit" class="chip">Go</button>
-      </form>
-      <div class="web-row">
-        <button id="web-back" type="button" class="chip">‹ Back</button>
-        <button id="web-reload" type="button" class="chip">Reload</button>
-        <a id="web-open" class="chip" target="_blank" rel="noopener">Open in a new tab</a>
+      <div id="lp-stage" class="lp-stage">
+        <video id="lp-video" muted playsinline></video>
+        <img id="lp-still" alt="" hidden>
+        <div id="lp-crop" class="lp-crop" role="application" aria-label="The part your students see">
+          <i data-h="nw"></i><i data-h="n"></i><i data-h="ne"></i><i data-h="e"></i><i data-h="se"></i><i data-h="s"></i><i data-h="sw"></i><i data-h="w"></i>
+        </div>
       </div>
-      <div class="ctl-label">Your pen on this page</div>
-      <div id="web-mode" class="seg"><button type="button" data-live="0">Draw on it</button><button type="button" data-live="1">Use the site</button></div>
-      <p id="web-mode-note" class="muted web-note"></p>
-      <div class="ctl-label">Your students</div>
-      <button id="web-show" type="button" class="wide web-show">Send snapshot</button>
-      <p class="muted web-note">Students never see the live page. Each time you press Send snapshot they get a picture of what is in the window, in place of the last one; their writing on it stays. (Chrome asks once a class to share this tab.)</p>
-      <p class="muted web-note">Some sites (Google, most news sites) won't open inside another page; the window stays blank or shows an error. Use Open in a new tab for those. YouTube links play right in the window.</p>
+      <p id="lp-note" class="muted lp-note"></p>
+      <div class="lp-row">
+        <button id="lp-whole" type="button" class="chip">Whole tab</button>
+        <button id="lp-stop" type="button" class="chip lp-stop">Stop sharing</button>
+        <button id="lp-again" type="button" class="chip" hidden>Share a tab…</button>
       </div>
-      <div class="ctl-label">Saved web windows</div>
-      <form id="wl-save" class="wl-save">
-        <input id="wl-name" autocomplete="off" placeholder="Name this window" aria-label="Name for this window">
-        <select id="wl-folder" aria-label="Folder"></select>
-        <button type="submit" class="chip">Save</button>
-      </form>
-      <p id="wl-save-note" class="muted web-note">Saves the address, the zoom, the crop and the size, ready to bring back onto any board.</p>
-      <div id="wl-list" class="wl-list"></div>
-      <button id="wl-new-folder" type="button" class="link-btn">+ New folder</button>
     </aside>
 
     <aside id="panel" class="panel host-only" aria-label="Students" hidden>
@@ -6374,6 +7016,14 @@
   }
 
   function showJoin() {
+    if (params.get('preview') === '1') {
+      role.preview = true;
+      document.title = 'Student view | Roaming the Numerals';
+      const tag = el('div', { id: 'pv-tag', class: 'pv-tag', title: 'This window shows what your student sees. It can\'t write on the board.' }, 'Student view');
+      document.body.append(tag);
+      startStudent('Student view');
+      return;
+    }
     $('#join').hidden = false;
     $('#join-code').textContent = room;
     const name = $('#join-name');
@@ -6401,6 +7051,16 @@
       // A panel opened or closed: the board's free area changed.
       layout() { rmFit(); syncFollowers(); dirty = true; },
       pdfCover,
+      // A picture of part of the board: the teacher drags a box (or, free, a loop). Resolves { blob, w, h, pg }, or
+      // null if another tool was picked instead.
+      capture: startCapture,
+      // How much of the left side a window covers (0: none), so the toolbar keeps clear of it.
+      leftInset(px) { leftInset = Math.max(0, Math.round(px) || 0); placeToolbar(); },
+      cancelCapture: endCapture,
+      // The Skill check tool on the toolbar: hooks { open(), free(), hasCheck(), pick(kind, { blob, w, h, pg }) }.
+      skillTool(h) { skillHook = h || null; if (!h && tgt().tool === 'skill') setTool('pen'); skillDrop(); updateToolbar(); },
+      // The Skill check window says a problem is (or isn't) going: the step choices are greyed out without one.
+      skillChanged() { if (skillPend) { const has = skillHook && skillHook.hasCheck(); for (const b of $$('#skill-menu button[data-k]')) if (!['new', 'discard'].includes(b.dataset.k)) b.disabled = !has; } },
     };
   } else if (!room) showNoRoom();
   else { net = studentNet; showJoin(); }
