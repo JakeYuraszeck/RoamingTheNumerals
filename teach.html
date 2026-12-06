@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <!-- Must match BUILD in classroom.js. Raise both (and the ?v= below) whenever the classroom changes. -->
-  <meta name="rtn-build" content="29">
+  <meta name="rtn-build" content="31">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex, nofollow">
   <title>Teaching | Roaming the Numerals</title>
@@ -12,8 +12,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gelasio&display=swap">
-  <link rel="stylesheet" href="classroom.css?v=29">
-  <link rel="stylesheet" href="teach.css?v=29">
+  <link rel="stylesheet" href="classroom.css?v=31">
+  <link rel="stylesheet" href="teach.css?v=31">
   <script>
     // Light or dark, before anything is drawn (Settings › Appearance). Students' pages are never dark.
     (function () {
@@ -40,14 +40,6 @@
 
   <!-- THE DASHBOARD: classrooms, notes, canvases -->
   <div id="dash" class="dash" hidden>
-    <header class="dash-top">
-      <div class="dash-brand"><img src="Logo%20and%20Color%20Pallet/Logo-shape.png" alt="" width="400" height="437"><span>Teaching</span></div>
-      <div class="dash-store">
-        <span class="dash-store-label">Saving to <strong id="store-name"></strong></span>
-        <button id="store-change" type="button" class="chip">Change folder</button>
-      </div>
-    </header>
-
     <div id="import-bar" class="import-bar" hidden>
       <span id="import-text"></span>
       <button id="import-btn" type="button" class="chip">Import them</button>
@@ -56,10 +48,21 @@
     </div>
 
     <div class="dash-body">
+      <!-- The rail: the main places. Classrooms opens the list of classrooms (and the first one); only there is the list beside the page. -->
+      <nav id="rail" class="rail" aria-label="Places">
+        <img class="rail-logo" src="Logo%20and%20Color%20Pallet/Logo-shape.png" alt="Roaming the Numerals" width="400" height="437">
+        <button id="rail-home" type="button" class="rail-btn" data-go="home" aria-label="Home" title="Home"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg></button>
+        <button type="button" id="rail-class" class="rail-btn" aria-label="Classrooms" title="Classrooms"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.5"/><path d="M15.5 14.2A5 5 0 0 1 21 19"/></svg></button>
+        <button type="button" id="rail-res" class="rail-btn" data-go="Resources" aria-label="Resources" title="Resources"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></button>
+        <button type="button" id="rail-tags" class="rail-btn" data-go="Tags" aria-label="Tags" title="Tags"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.3"/></svg></button>
+        <button type="button" class="rail-btn" data-go="RTNC ideas" aria-label="RTNC ideas" title="RTNC ideas"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/></svg></button>
+        <span class="rail-gap"></span>
+        <button id="set-open" type="button" class="rail-btn" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L4.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg></button>
+      </nav>
       <aside class="dash-list" aria-label="Classrooms">
-        <button id="home-btn" type="button" class="class-item home-item"><span class="ci-name">Home</span><span id="home-count" class="ci-meta"></span></button>
         <button id="new-class" type="button" class="btn new-class">+ New classroom</button>
         <input id="search" class="search" type="search" placeholder="Search names, notes, to-dos" aria-label="Search classrooms" autocomplete="off">
+        <p class="list-h">Classrooms</p>
         <ul id="class-list" class="class-list"></ul>
         <p id="list-empty" class="muted list-empty" hidden></p>
         <label class="toggle small-toggle"><input type="checkbox" id="show-archived"> Show archived</label>
@@ -67,77 +70,61 @@
 
       <main id="detail" class="detail" aria-live="polite">
         <article id="home" class="home">
-          <button id="set-open" type="button" class="set-gear" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L4.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg></button>
-          <section id="recent" class="recent" hidden>
-            <h2 class="home-h">Recent canvases</h2>
-            <ul id="recent-list" class="canvases recent-list"></ul>
-          </section>
+          <div class="hello">
+            <div class="hello-t">
+              <p id="hello-date" class="hello-date"></p>
+              <h2 id="hello-h" class="hello-h">Hello, Jake</h2>
+              <figure id="dash-quote" class="dash-quote" hidden><blockquote id="dq-text"></blockquote> <figcaption>— <a id="dq-who" target="_blank" rel="noopener"></a></figcaption></figure>
+            </div>
+            <button id="hello-go" type="button" class="btn hello-go" hidden></button>
+          </div>
           <div class="home-cols">
             <div class="home-col">
-              <section class="home-sec" aria-label="To-do">
-              <div class="home-head">
-                <h2>To-do</h2>
-                <label class="toggle small-toggle"><input type="checkbox" id="home-done"> Show done</label>
-              </div>
-              <p class="muted">Everything on your lists, from every classroom, and your Main list. Drag <span aria-hidden="true">⠿</span> to change the order, or press <span aria-hidden="true">✎</span> to change one.</p>
-              <section class="card">
+              <section id="recent" class="card home-card recent" aria-labelledby="recent-h" hidden>
+                <div class="card-top"><h2 id="recent-h">Recent canvases</h2></div>
+                <ul id="recent-list" class="canvases recent-list"></ul>
+              </section>
+              <section class="card home-card" aria-label="To-do">
+                <div class="card-top"><h2>To-do</h2>
+                  <label class="chip done-chip" title="Show the to-dos you've done"><input type="checkbox" id="home-done"> Show done</label>
+                </div>
                 <ul id="home-actions" class="actions"></ul>
                 <p id="home-none" class="muted" hidden></p>
                 <form id="home-add" class="add-action home-add">
-                  <input id="home-add-text" maxlength="200" placeholder="Add an action item" aria-label="New action item">
+                  <input id="home-add-text" maxlength="200" placeholder="Add a to-do" aria-label="New to-do">
                   <select id="home-add-class" aria-label="Which list"></select>
                   <button type="submit" class="chip">Add</button>
                 </form>
               </section>
+            </div>
+            <div class="home-col">
+              <section id="mday" class="card home-card mday mday-card" aria-labelledby="mday-h" hidden>
+                <div class="card-top"><h2 id="mday-h">This day in mathematics</h2>
+                  <div class="mday-nav">
+                    <button id="mday-prev" type="button" class="mday-step" aria-label="The day before" title="The day before">‹</button>
+                    <button id="mday-date" type="button" class="mday-date" title="Back to today"></button>
+                    <button id="mday-next" type="button" class="mday-step" aria-label="The day after" title="The day after">›</button>
+                  </div>
+                </div>
+                <p id="mday-when" class="mday-when"></p>
+                <h3 class="mday-title"><a id="mday-link" target="_blank" rel="noopener"></a></h3>
+                <p id="mday-desc" class="mday-desc"></p>
+                <p id="mday-more" class="mday-more" hidden></p>
+                <p id="mday-also" class="mday-also" hidden></p>
               </section>
-              <section class="home-sec" aria-label="RTNC ideas">
-              <div class="home-head">
-                <h2>RTNC ideas</h2>
-                <button id="ideas-export" type="button" class="chip ideas-export" title="Save every idea in a text file you can share">Export as text</button>
-                <button id="ideas-clear" type="button" class="chip ideas-clear" title="Delete every idea">Clear</button>
-              </div>
-              <p class="muted">Ideas for the Roaming the Numerals Classroom, jotted here or from the Notes on any board.</p>
-              <section class="card">
+              <section class="card home-card" aria-label="RTNC ideas">
+                <div class="card-top"><h2>RTNC ideas</h2>
+                  <div id="ideas-more" class="more"><button type="button" class="more-btn" aria-label="More" title="More" aria-haspopup="menu">⋯</button><div class="more-menu" role="menu" hidden>
+                    <button id="ideas-export" type="button" class="more-item" role="menuitem">Export as text</button>
+                    <button id="ideas-clear" type="button" class="more-item danger" role="menuitem">Clear all ideas</button>
+                  </div></div>
+                </div>
                 <form id="home-idea" class="add-action">
                   <input id="home-idea-text" maxlength="500" placeholder="An idea for the classroom…" aria-label="New RTNC idea">
                   <button type="submit" class="chip">Add</button>
                 </form>
                 <ul class="idea-list home-ideas"></ul>
                 <p id="home-ideas-none" class="muted" hidden>No ideas yet.</p>
-              </section>
-              </section>
-            </div>
-            <div class="home-col">
-              <section class="home-sec" aria-label="Tags">
-              <div class="home-head">
-                <h2>Tags</h2>
-              </div>
-              <p class="muted">The tags on resources, files, skill checks, and strengths, growths and weaknesses. A new tag typed anywhere joins this list.</p>
-              <section class="card">
-                <details id="tg-box" class="tg-box">
-                  <summary>Manage tags</summary>
-                  <form id="tg-add" class="add-action">
-                    <input id="tg-add-text" maxlength="40" placeholder="Add a tag…" aria-label="New tag">
-                    <button type="submit" class="chip">Add</button>
-                  </form>
-                  <input id="tg-q" class="search res-q" type="search" placeholder="Search tags…" autocomplete="off" aria-label="Search tags">
-                  <p class="muted tg-help">The number is how many things have the tag. <span aria-hidden="true">✎</span> renames it everywhere (typing another tag's name merges them), Merge folds it into another, <span aria-hidden="true">×</span> deletes it everywhere.</p>
-                  <div id="tg-list" class="tg-list"></div>
-                </details>
-              </section>
-              </section>
-              <section class="home-sec" aria-label="Resources">
-              <div class="home-head">
-                <h2>Resources</h2>
-                <button id="res-new-folder" type="button" class="chip res-new">+ New folder</button>
-                <button id="res-add" type="button" class="chip">Add files…</button>
-              </div>
-              <p class="muted">Drop pictures and PDFs from your computer here, or tick Resource next to a classroom's file. Drag them between folders, or drop one on another to stack them. On a canvas, open Resources to drag them onto the board.</p>
-              <section class="card">
-                <input id="res-q" class="search res-q" type="search" placeholder="Search resources by name or tag…" autocomplete="off" aria-label="Search resources">
-                <div id="res-folders" class="res-folders"></div>
-                <p id="res-none" class="muted" hidden>No resources yet. Drop pictures or PDFs here, or open a classroom and tick <strong>Resource</strong> next to any of its files.</p>
-              </section>
               </section>
             </div>
           </div>
@@ -178,15 +165,27 @@
             </div>
           </section>
           <section class="card set-card">
-            <h3>Students</h3>
-            <div class="set-grid">
-              <span class="set-l">A new student starts with</span>
-              <div class="set-seg" id="set-stu" role="group" aria-label="What a new student starts with">
-                <button type="button" data-v="laser">The laser pointer, tools locked</button>
-                <button type="button" data-v="pen">A pen, every tool free</button>
+            <h3>A new student starts with</h3>
+            <p class="muted card-note">The same choices as a student's card in the Students panel on a canvas. Students you've already let in keep what you last gave them.</p>
+            <div class="set-grid set-stu">
+              <span class="set-l">Tool</span>
+              <div class="set-seg" id="set-stu-tool" role="group" aria-label="Their tool"></div>
+              <span class="set-l">Colour</span>
+              <div id="set-stu-color" class="swatches small" role="group" aria-label="Their pen colour"></div>
+              <span class="set-l">Thickness</span>
+              <div class="set-seg" id="set-stu-size" role="group" aria-label="Their pen thickness"></div>
+              <span class="set-l">Together</span>
+              <div class="set-checks">
+                <label class="toggle"><input type="checkbox" id="set-stu-follow"> Follow me (lock their view to mine)</label>
+              </div>
+              <span class="set-l">Limits</span>
+              <div class="set-checks">
+                <label class="toggle"><input type="checkbox" id="set-stu-locktools"> Lock their tools</label>
+                <label class="toggle"><input type="checkbox" id="set-stu-lockview"> Lock their view (only you move it)</label>
+                <label class="toggle"><input type="checkbox" id="set-stu-paused"> Pencils down (pause their pen)</label>
               </div>
             </div>
-            <p class="muted card-note">Students you've already let in keep what you last gave them.</p>
+            <button type="button" id="set-stu-reset" class="link-btn">Back to the usual: the laser pointer, tools locked</button>
           </section>
           <section class="card set-card">
             <h3>Praise on correct steps</h3>
@@ -214,6 +213,125 @@
               <li>Before each lesson, run <strong>Start reMarkable bridge</strong> and keep its window open. On the canvas, open the <strong>…</strong> menu and switch on <strong>reMarkable pen</strong>.</li>
             </ol>
           </section>
+          <section class="card set-card">
+            <h3>Where your classrooms are saved</h3>
+            <div class="dash-store">
+              <span class="dash-store-label">Saving to <strong id="store-name"></strong></span>
+              <button id="store-change" type="button" class="chip">Change folder</button>
+            </div>
+            <p class="muted card-note">A folder on this computer. Everything you make here is kept in its Classroom Data folder.</p>
+          </section>
+        </article>
+
+        <article id="res-view" class="page-view" hidden>
+          <div class="page-top">
+            <h2 class="page-h">Resources</h2>
+            <button id="res-add" type="button" class="btn">Add files</button>
+            <div class="more"><button type="button" class="more-btn" aria-label="More" title="More" aria-haspopup="menu">⋯</button><div class="more-menu" role="menu" hidden>
+              <button id="res-new-folder" type="button" class="more-item" role="menuitem">New folder in Your resources</button>
+            </div></div>
+          </div>
+          <div class="stations">
+            <section id="st-files" class="card station" aria-labelledby="stf-h">
+              <div class="card-top"><h2 id="stf-h">Canvas files</h2><span id="stf-n" class="count-badge"></span></div>
+              <div class="st-tools">
+                <input id="stf-q" class="search st-q" type="search" placeholder="Search by name or tag" autocomplete="off" aria-label="Search">
+                <div class="st-pick">
+                  <select id="stf-class" aria-label="Classroom"><option value="">All classrooms</option></select>
+                  <select id="stf-sort" aria-label="Sort"><option value="new">Newest</option><option value="old">Oldest</option><option value="name">Name</option><option value="type">File type</option></select>
+                  <select id="stf-qt" aria-label="Questions tagged"><option value="">All files</option><option value="yes">Questions tagged</option><option value="no">Not tagged yet</option></select>
+                </div>
+              </div>
+              <ul id="stf-list" class="st-list"></ul>
+              <p id="stf-none" class="st-none" hidden></p>
+            </section>
+            <section id="st-res" class="card station lib-card" aria-labelledby="lib-h">
+              <div class="card-top"><h2 id="lib-h">Your resources</h2><span id="str-n" class="count-badge"></span><div class="more st-more"><button type="button" class="more-btn" aria-label="More for Your resources" title="More" aria-haspopup="menu">⋯</button><div class="more-menu" role="menu" hidden><button id="str-new-folder" type="button" class="more-item" role="menuitem">+ Folder</button></div></div></div>
+              <div class="st-tools">
+                <input id="res-q" class="search st-q" type="search" placeholder="Search by name or tag" autocomplete="off" aria-label="Search">
+                <div class="st-pick">
+                  <select id="res-class" aria-label="Classroom"><option value="">All classrooms</option></select>
+                  <select id="res-sort" aria-label="Sort"><option value="new">Newest</option><option value="old">Oldest</option><option value="name">Name</option><option value="type">File type</option></select>
+                  <select id="res-qt" aria-label="Questions tagged"><option value="">All files</option><option value="yes">Questions tagged</option><option value="no">Not tagged yet</option></select>
+                </div>
+              </div>
+              <div id="res-folders" class="res-folders st-scroll"></div>
+              <p id="res-none" class="st-none" hidden>Drag files here.</p>
+            </section>
+            <section id="st-work" class="card station" aria-labelledby="stw-h">
+              <div class="card-top"><h2 id="stw-h">Work station</h2><span id="stw-n" class="count-badge"></span></div>
+              <div class="st-tools">
+                <input id="stw-q" class="search st-q" type="search" placeholder="Search by name or tag" autocomplete="off" aria-label="Search">
+                <div class="st-pick">
+                  <select id="stw-class" aria-label="Classroom"><option value="">All classrooms</option></select>
+                  <select id="stw-sort" aria-label="Sort"><option value="new">Newest</option><option value="old">Oldest</option><option value="name">Name</option><option value="type">File type</option></select>
+                  <select id="stw-qt" aria-label="Questions tagged"><option value="">All files</option><option value="yes">Questions tagged</option><option value="no">Not tagged yet</option></select>
+                </div>
+              </div>
+              <ul id="stw-list" class="st-list"></ul>
+              <p id="stw-none" class="st-none" hidden>Drag files you're working on here.</p>
+            </section>
+          </div>
+
+          <section id="qbank" class="card qbank" aria-labelledby="qb-h">
+            <div class="card-top qb-top"><h2 id="qb-h">Tagged questions</h2><span id="qb-n" class="count-badge"></span>
+              <div class="qb-find">
+                <input id="qb-q" class="search" type="search" placeholder="Filter by tag" autocomplete="off" aria-label="Filter questions by tag" role="combobox" aria-expanded="false" aria-controls="qb-sug">
+                <div id="qb-sug" class="qb-sug" role="listbox" hidden></div>
+              </div>
+            </div>
+            <div id="qb-chips" class="qb-chips"></div>
+            <div id="qb-row" class="qb-row"></div>
+            <p id="qb-none" class="st-none" hidden></p>
+            <div id="qb-grip" class="qb-grip" role="separator" aria-orientation="horizontal" aria-label="Height of Tagged questions: drag, or use the arrow keys" aria-valuemin="280" aria-valuemax="2400" tabindex="0" title="Drag to make this taller or shorter"></div>
+          </section>
+
+          <section id="maker" class="card maker" aria-labelledby="mk-h">
+            <div class="card-top"><h2 id="mk-h">Make a resource</h2>
+              <div id="mk-acts" class="mk-acts" hidden>
+                <button id="mk-add-page" type="button" class="chip">Add page</button>
+                <button id="mk-add-text" type="button" class="chip">Add text box</button>
+                <button id="mk-paste" type="button" class="chip" disabled title="Paste a question or text box you copied (Ctrl+V)">Paste</button>
+                <button id="mk-save" type="button" class="btn">Save as PDF</button>
+                <div class="more"><button type="button" class="more-btn" aria-label="More" title="More" aria-haspopup="menu">⋯</button><div class="more-menu" role="menu" hidden>
+                  <button id="mk-rename" type="button" class="more-item" role="menuitem">Rename</button>
+                  <button id="mk-discard" type="button" class="more-item danger" role="menuitem">Discard this resource</button>
+                </div></div>
+              </div>
+            </div>
+            <div id="mk-start" class="mk-start"><button id="mk-new" type="button" class="btn">Make new resource</button></div>
+            <div id="mk-pages" class="mk-pages" hidden></div>
+          </section>
+        </article>
+
+        <article id="tags-view" class="page-view" hidden>
+          <div class="page-top">
+            <h2 class="page-h">Tags</h2>
+            <input id="tg-q" class="search page-search" type="search" placeholder="Search tags" autocomplete="off" aria-label="Search tags">
+            <button id="tg-new-folder" type="button" class="btn">New folder</button>
+          </div>
+          <div class="tg-layout">
+            <nav id="tg-folders" class="card tg-folders" aria-label="Tag folders"></nav>
+            <section class="card tg-main" aria-labelledby="tg-folder-h">
+              <div class="card-top"><h2 id="tg-folder-h"></h2><span id="tg-folder-n" class="count-badge"></span>
+                <div id="tg-folder-more" class="more"><button type="button" class="more-btn" aria-label="More" title="More" aria-haspopup="menu">⋯</button><div class="more-menu" role="menu" hidden>
+                  <button id="tg-folder-rename" type="button" class="more-item" role="menuitem">Rename folder</button>
+                  <button id="tg-folder-delete" type="button" class="more-item danger" role="menuitem">Delete folder</button>
+                </div></div>
+              </div>
+              <form id="tg-add" class="add-action tg-add">
+                <input id="tg-add-text" maxlength="40" placeholder="New tag" aria-label="New tag">
+                <button type="submit" class="chip">Add</button>
+              </form>
+              <ul id="tg-list" class="tg-chips"></ul>
+              <p id="tg-none" class="muted" hidden></p>
+            </section>
+          </div>
+        </article>
+
+        <article id="class-none" class="class-none" hidden>
+          <h2 class="page-h">Classrooms</h2>
+          <p class="muted">No classrooms yet. Press <b>+ New classroom</b> to make one.</p>
         </article>
 
         <article id="class-view" hidden>
@@ -231,6 +349,12 @@
             <button id="cv-new" type="button" class="btn btn-outline">New canvas</button>
           </div>
 
+          <section class="card cv-canvases-card">
+            <h3>Canvases</h3>
+            <ul id="cv-canvases" class="canvases"></ul>
+            <p id="cv-no-canvas" class="muted" hidden>No canvases yet. Press New canvas to start one.</p>
+          </section>
+
           <div class="cv-cols">
             <div class="cv-col">
             <section class="card">
@@ -247,51 +371,18 @@
                 <button type="submit" class="chip">Add</button>
               </form>
             </section>
-            <section class="card">
-              <h3>Canvases</h3>
-              <ul id="cv-canvases" class="canvases"></ul>
-              <p id="cv-no-canvas" class="muted" hidden>No canvases yet. Press New canvas to start one.</p>
-            </section>
             </div>
             <div class="cv-col">
-            <section class="card sk-card-main">
-              <div class="card-head">
-                <h3>Skills</h3>
-                <span id="sk-count" class="muted"></span>
-              </div>
-              <p id="sk-empty" class="muted">No skill checks yet. On a canvas, pick the <strong>Skill check</strong> tool to mark a problem and each step the student takes.</p>
-              <div id="sk-body" class="sk-body" hidden>
-                <div id="sk-review" class="sk-review" hidden></div>
-                <div class="sk-graph-head">
-                  <h4>Over time</h4>
-                  <select id="sk-range" aria-label="Which lesson days the graph shows">
-                    <option value="all">All time</option>
-                    <option value="4w">Last 4 weeks</option>
-                    <option value="3m">Last 3 months</option>
-                    <option value="6m">Last 6 months</option>
-                    <option value="custom">Dates I choose…</option>
-                  </select>
-                </div>
-                <div id="sk-dates" class="sk-dates" hidden>
-                  <label>From <input type="date" id="sk-from"></label>
-                  <label>to <input type="date" id="sk-to"></label>
-                </div>
-                <div id="sk-graph" class="sk-graph"></div>
-                <div id="sk-tags" class="sk-tags"></div>
-                <h4>By tag</h4>
-                <div id="sk-bytag"></div>
-              </div>
-            </section>
+            <!-- Drawn by teach.js: the same Skills panel as on a canvas's page -->
+            <section id="sk-class" class="card sk-card-main sk-panel"></section>
             </div>
           </div>
 
           <section class="card">
             <div class="card-head">
               <h3>Files</h3>
-              <button id="cv-files-new" type="button" class="chip">+ New folder</button>
               <button id="cv-files-add" type="button" class="chip">Add files…</button>
             </div>
-            <p class="muted card-note">Every picture and PDF on this classroom's canvases, and any you add here. Drop files on this page to add them. Drag them between folders, or onto each other to stack them. Tick <strong>Resource</strong> to keep a copy with your resources.</p>
             <input id="cv-files-q" class="search res-q" type="search" placeholder="Search files by name or tag…" autocomplete="off" aria-label="Search this classroom's files">
             <div id="cv-files" class="res-folders"></div>
             <p id="cv-no-files" class="muted" hidden>No pictures or PDFs yet.</p>
@@ -315,33 +406,13 @@
             <ul id="cz-pages" class="pages"></ul>
             <p id="cz-no-pages" class="muted" hidden>Page previews appear once the canvas has been opened and saved.</p>
           </section>
-          <section class="card">
-            <div class="card-head">
-              <h3>Skills</h3>
-              <span id="cz-sk-count" class="muted"></span>
-            </div>
-            <p class="muted card-note">The skill checks on this canvas, in the same order as the Skill check window on its board. Drag <span aria-hidden="true">⠿</span> to change the order; click one to open it.</p>
-            <p id="cz-sk-empty" class="muted" hidden>No skill checks on this canvas yet. Open the canvas and pick the Skill check tool.</p>
-            <div id="cz-graphbox" class="cz-graphbox" hidden>
-              <div class="sk-graph-head">
-                <h4>Problem by problem</h4>
-                <span class="sk-dates">
-                  <label>Problems <input type="number" id="cz-from" min="1" step="1" class="sk-num" aria-label="From problem"></label>
-                  <label>to <input type="number" id="cz-to" min="1" step="1" class="sk-num" aria-label="To problem"></label>
-                  <button id="cz-range-all" type="button" class="link-btn">All</button>
-                </span>
-              </div>
-              <div id="cz-graph" class="sk-graph"></div>
-            </div>
-            <div id="cz-skills"></div>
-          </section>
+          <!-- Drawn by teach.js: the same Skills panel as on a classroom's page -->
+          <section id="sk-canvas" class="card sk-panel"></section>
           <section class="card">
             <div class="card-head">
               <h3>Files</h3>
-              <button id="cz-files-new" type="button" class="chip">+ New folder</button>
               <button id="cz-files-add" type="button" class="chip">Add files…</button>
             </div>
-            <p class="muted card-note">This canvas's pictures and PDFs, in the classroom's folders. Drop files on this page to add them.</p>
             <input id="cz-files-q" class="search res-q" type="search" placeholder="Search files by name or tag…" autocomplete="off" aria-label="Search this canvas's files">
             <div id="cz-files" class="res-folders"></div>
             <p id="cz-no-files" class="muted" hidden>No pictures or PDFs added yet.</p>
@@ -379,19 +450,35 @@
       </div>
       <span id="pv-queue" class="pv-queue" hidden></span>
       <button id="pv-next-new" type="button" class="chip" hidden>Next file ›</button>
-      <button id="pv-rename" type="button" class="chip">Rename</button>
-      <a id="pv-open" class="chip" target="_blank" rel="noopener">Open in a new tab</a>
-      <a id="pv-dl" class="chip" download>Download</a>
+      <div id="pv-q-pages" class="pv-pages" hidden></div>
+      <div class="more"><button type="button" class="more-btn" aria-label="More" title="More" aria-haspopup="menu">⋯</button><div class="more-menu" role="menu" hidden>
+        <button id="pv-rename" type="button" class="more-item" role="menuitem">Rename</button>
+        <a id="pv-open" class="more-item" role="menuitem" target="_blank" rel="noopener">Open in a new tab</a>
+        <a id="pv-dl" class="more-item" role="menuitem" download>Download</a>
+      </div></div>
       <button id="pv-close" type="button" class="x" aria-label="Close the preview">×</button>
     </div>
     <div class="pv-main">
       <div id="pv-body" class="pv-body"></div>
       <aside id="pv-tags" class="pv-tags" aria-label="Tags">
-        <h3>Tags</h3>
-        <div id="pv-chosen" class="tag-chips"></div>
-        <p id="pv-no-tags" class="muted pv-no-tags">No tags yet.</p>
-        <input id="pv-tag-q" class="search" type="search" placeholder="Search tags…" autocomplete="off" aria-label="Search tags">
-        <div id="pv-tag-list" class="pv-tag-list"></div>
+        <button id="pv-q-open" type="button" class="pv-q-open">Tag questions<span id="pv-q-count" class="pv-q-count" hidden></span></button>
+        <div id="pv-q" class="pv-q" hidden>
+          <div class="pv-q-top"><h3>Tag questions</h3><button id="pv-q-done" type="button" class="chip">Done</button></div>
+          <div id="pv-select" class="pv-select" role="group" aria-label="How to select a question">
+            <button id="pv-sel-box" type="button" class="seg" aria-pressed="false" title="Drag a box around a question">Box select</button>
+            <button id="pv-sel-free" type="button" class="seg" aria-pressed="false" title="Draw around a question">Free select</button>
+          </div>
+          <ol id="pv-clips-list" class="pv-q-list"></ol>
+          <p id="pv-q-none" class="pv-q-none">None yet.</p>
+        </div>
+        <div id="pv-tagpane" class="pv-tagpane" hidden></div>
+        <div id="pv-tagbox" class="pv-tagbox">
+          <h3 id="pv-tags-h">Tags</h3>
+          <div id="pv-chosen" class="tag-chips"></div>
+          <p id="pv-no-tags" class="muted pv-no-tags">No tags yet.</p>
+          <input id="pv-tag-q" class="search" type="search" placeholder="Search tags…" autocomplete="off" aria-label="Search tags">
+          <div id="pv-tag-list" class="pv-tag-list"></div>
+        </div>
       </aside>
     </div>
   </dialog>
@@ -407,8 +494,9 @@
   </div>
 
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-  <script src="classroom.js?v=29"></script>
-  <script src="tags.js?v=29"></script>
-  <script src="teach.js?v=29"></script>
+  <script src="classroom.js?v=31"></script>
+  <script src="tags.js?v=31"></script>
+  <script src="math-days.js?v=31"></script>
+  <script src="teach.js?v=31"></script>
 </body>
 </html>

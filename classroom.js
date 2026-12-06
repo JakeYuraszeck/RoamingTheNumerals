@@ -10,7 +10,7 @@
 
   // Browsers keep each file of the site for a while, so right after an update a page can arrive older than this
   // script. If the page doesn't match, load it again, fresh (once).
-  const BUILD = '29';
+  const BUILD = '31';
   const pageBuild = document.querySelector('meta[name="rtn-build"]');
   if (!pageBuild || pageBuild.content !== BUILD) {
     const u = new URL(location.href);
@@ -31,6 +31,7 @@
   const BOX_COLORS = ['#c2185b', '#2a9d55', '#cd6e14', '#7b3fb5', '#0089b8', '#d62839'];
   const TOOL_NAMES = { pen: 'pen', hl: 'highlighter', eraser: 'eraser', laser: 'laser pointer', select: 'select tool', win: 'window tool', hand: 'move tool', text: 'text tool', snip: 'snip tool', skill: 'skill check' };
   const STUDENT_TOOLS = ['pen', 'hl', 'eraser', 'laser', 'select', 'hand'];
+  const STUDENT_TOOL_NAMES = { pen: 'Pen', hl: 'Highlight', eraser: 'Eraser', laser: 'Laser', select: 'Select', hand: 'Move' };
   // Paper for each page. Spacing is in board units (a page is PAGE_W by PAGE_H).
   const PAPER = {
     blank: { name: 'Blank' },
@@ -887,6 +888,9 @@
   //  - two fingers move and zoom the board, once they have clearly moved;
   //  - a quick tap with two fingers undoes, with three fingers redoes.
   // A contact as big as a palm (where the browser reports its size) cancels any finger gesture it joins.
+  // The two inputs that share the tools (see toolDown): the mouse, and the reMarkable pen.
+  const MOUSE = { st: me, pen: false, get k() { return 1 / cam.z; } };
+  const PEN = { st: rmT, pen: true, get k() { return rmScale(); } };
   const PALM_PX = 44, PEN_GAP = 2500, TAP_MS = 650, TAP_MOVE = 24, TAP_LAND = 400;
   let penT = -1e9, penDown = false, tap = null;
   const penNear = () => penDown || now() - penT < PEN_GAP;
@@ -926,49 +930,22 @@
     if (act) return;
 
     const p = { x: evX(e), y: evY(e) };
-    const wantsPan = e.button === 1 || e.button === 2 || spaceDown || me.tool === 'hand';
-    if (role.host && !wantsPan) {
-      const hit = hitBox(p);
-      if (hit) { startBoxDrag(hit, p, e.pointerId); return; }
-    }
-    if (wantsPan) {
-      act = viewLocked() ? { kind: 'none' } : { kind: 'pan', pid: e.pointerId, sx: p.x, sy: p.y, cx: cam.x, cy: cam.y };
+    // The middle or right button, or the space bar, always moves the board.
+    if (e.button === 1 || e.button === 2 || spaceDown) {
+      act = viewLocked() ? { kind: 'none', pid: e.pointerId, inp: MOUSE } : { kind: 'pan', pid: e.pointerId, inp: MOUSE, sx: p.x, sy: p.y, cx: cam.x, cy: cam.y };
       updateCursor();
       return;
     }
-    if (!role.host) {
+    if (!role.host && me.tool !== 'hand') {
       if (!student.connected && !awayOn()) { act = { kind: 'none' }; return; }
       if (student.connected && locks.paused) { toast(`${TEACHER} has paused your pen for a moment.`); act = { kind: 'none' }; return; }
     }
-    if (me.tool === 'pen' || me.tool === 'hl') beginStroke(p, e.pointerId);
-    else if (me.tool === 'eraser') { act = { kind: 'erase', pid: e.pointerId, removed: [], last: null }; eraseAt(p); }
-    else if (me.tool === 'laser') { act = { kind: 'laser', pid: e.pointerId, key: randCode(6), out: [] }; laserAt(p); }
-    else if (me.tool === 'shape' && role.host) shapeDown(p, e);
-    else if (me.tool === 'text' && role.host) {
-      e.preventDefault();
-      const [x, y] = toWorld(p.x, p.y), hit = textAt(x, y, 2 / cam.z);
-      if (textEdit) { closeText(); act = { kind: 'none', pid: e.pointerId }; }
-      else if (hit) { openText(0, 0, hit); act = { kind: 'none', pid: e.pointerId }; }
-      else act = { kind: 'tbox', pid: e.pointerId, a: [x, y], b: [x, y] };
-    }
-    else if ((me.tool === 'snip' || me.tool === 'skill') && role.host) {
-      const q = toWorld(p.x, p.y);
-      if (me.tool === 'skill') skillDrop();
-      act = { kind: 'snip', pid: e.pointerId, a: q, b: q, poly: snipFree(me.tool) ? [q[0], q[1]] : null };
-    }
-    else if (me.tool === 'win' && role.host) {
-      const [x, y] = toWorld(p.x, p.y);
-      act = Object.assign(winStart(x, y, 12 / cam.z) || { kind: 'none' }, { pid: e.pointerId });
-      updateCursor();
-      dirty = true;
-    }
-    else if (me.tool === 'select') {
-      const [x, y] = toWorld(p.x, p.y);
-      act = Object.assign(selHandleGrab(x, y, 4 / cam.z) || shapeGrab(x, y, 12 / cam.z) || selectStart(x, y, 4 / cam.z), { pid: e.pointerId });
-      updateCursor();
-      dirty = true;
-    }
-    if (act && touch) act.touch = true;
+    if (me.tool === 'text' && role.host) e.preventDefault();
+    const [x, y] = toWorld(p.x, p.y);
+    act = toolDown(MOUSE, x, y, p, { pid: e.pointerId, free: e.altKey });
+    if (touch) act.touch = true;
+    updateCursor();
+    dirty = true;
   }
 
   // Whatever a finger or palm was doing stops: a stroke that only just started disappears.
@@ -1010,29 +987,14 @@
       if (e.pointerType !== 'touch') updateCursor(role.host ? hitBox(hover) : null);
       return;
     }
-    const mine = e.pointerId === act.pid;
-    switch (act.kind) {
-      case 'draw': {
-        if (!mine) return;
-        let list = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
-        if (!list.length) list = [e];
-        for (const ev of list) addStrokePoint(evX(ev), evY(ev));
-        break;
-      }
-      case 'erase': if (mine) eraseAt({ x: evX(e), y: evY(e) }); break;
-      case 'laser': if (mine) laserAt({ x: evX(e), y: evY(e) }); break;
-      case 'lasso':
-      case 'scale':
-      case 'rot':
-      case 'move': if (mine) { const [x, y] = toWorld(evX(e), evY(e)); selectMove(act, x, y, 3 / cam.z); } break;
-      case 'img': if (mine) { const [x, y] = toWorld(evX(e), evY(e)); imgDrag(act, x, y); } break;
-      case 'shape': if (mine) { const [x, y] = toWorld(evX(e), evY(e)); shapeDrag(act, x, y, e.altKey); } break;
-      case 'tbox': if (mine) { act.b = toWorld(evX(e), evY(e)); dirty = true; } break;
-      case 'snip': if (mine) { act.b = toWorld(evX(e), evY(e)); if (act.poly) act.poly.push(act.b[0], act.b[1]); if (me.tool === 'skill') skNetBox(act); dirty = true; } break;
-      case 'mkshape': if (mine) { const [x, y] = toWorld(evX(e), evY(e)); act.b = snapPt(x, y, e.altKey); act.free = e.altKey; dirty = true; } break;
-      case 'pan': if (mine) setCam(act.cx - (evX(e) - act.sx) / cam.z, act.cy - (evY(e) - act.sy) / cam.z, cam.z); break;
-      case 'pinch': movePinch(); break;
-      case 'box': if (mine) moveBox(evX(e), evY(e)); break;
+    if (act.kind === 'pinch') { movePinch(); return; }
+    if (e.pointerId !== act.pid) return;
+    // Writing takes every point the mouse or pen passed through since the last move, not only the last one.
+    let list = act.kind === 'draw' && e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+    if (!list.length) list = [e];
+    for (const ev of list) {
+      const sp = { x: evX(ev), y: evY(ev) }, [x, y] = toWorld(sp.x, sp.y);
+      toolMove(act, x, y, sp, { free: e.altKey });
     }
   }
 
@@ -1104,25 +1066,6 @@
     setCam(act.wx - mx / z, act.wy - my / z, z);
   }
 
-  function beginStroke(p, pid) {
-    const tool = me.tool === 'hl' ? 'hl' : 'pen';
-    const [x, y] = toWorld(p.x, p.y);
-    if (!onSheet(x, y)) { act = { kind: 'none', pid }; return; }     // past the edge of the page: nothing to write on
-    const s = mkStroke(anchorPlain({ id: actor() + ':' + randCode(8), by: actor(), pg: page.cur, ly: curLayer(), tool, color: me.color, w: SIZES[tool][me.size], pts: [r2(x), r2(y)] }));
-    strokes.set(s.id, s);
-    act = { kind: 'draw', pid, s, t0: now(), lx: p.x, ly: p.y, out: [] };
-    net.begin(s);
-    dirty = true;
-  }
-  function addStrokePoint(sx, sy) {
-    if (Math.hypot(sx - act.lx, sy - act.ly) < 1) return;
-    act.lx = sx; act.ly = sy;
-    const [x, y] = toWorld(sx, sy);
-    const p = nat(act.s, x, y);
-    addPts(act.s, p);
-    act.out.push(p[0], p[1]);
-    dirty = true;
-  }
   function cancelStroke() {
     const s = act.s;
     act = null;
@@ -1138,10 +1081,6 @@
     if (a.ows) a.ows = [];
   }
 
-  function eraseAt(p) {
-    const [x, y] = toWorld(p.x, p.y);
-    eraseWorld(x, y, ERASER_PX / cam.z, act);
-  }
   function eraseWorld(x, y, rad, a) {
     const prev = a.last || [x, y];
     a.last = [x, y];
@@ -1218,10 +1157,6 @@
     }
   }
   function myLaserColor() { return role.host ? '#ff2d55' : student.color || '#ff2d55'; }
-  function laserAt(p) {
-    const [x, y] = toWorld(p.x, p.y);
-    laserWorld(x, y, act);
-  }
   function laserWorld(x, y, a) {
     pushLaser(role.sid + ':' + a.key, x, y, myLaserColor());
     a.out.push(r2(x), r2(y));
@@ -2194,23 +2129,127 @@
     return new Promise((res, rej) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = () => res(); t.onerror = () => rej(t.error); });
   }
 
+  // ---------- one path for the mouse and the reMarkable pen ----------
+  // What each tool does is written once, here, for every input: the mouse (or a finger, or a tablet's own pen) and the
+  // reMarkable pen. Each input keeps its own tools (the reMarkable pen has its own, apart from the mouse's) and its own
+  // action, so the two can work at once; but a tool does the same with either, and a new tool works with both.
+  //   inp.st: its tools (me, or rmT for the pen); inp.k: board units that count as one "pixel" of it (how near is near)
+  //   sp: the point on the screen (for moving the board and the students' boxes); o.p: pen pressure; o.free: Alt held
+  function toolDown(inp, x, y, sp, o = {}) {
+    const st = inp.st, t = st.tool, k = inp.k, base = { pid: o.pid, inp };
+    const none = () => ({ ...base, kind: 'none' });
+    if (t === 'hand') return viewLocked() ? none() : { ...base, kind: 'pan', sx: sp.x, sy: sp.y, cx: cam.x, cy: cam.y };
+    if (role.host) {
+      const hit = hitBox(sp);                       // a student's box: drag its name tab to move it, a corner to zoom
+      if (hit) return boxStart(hit, sp, base);
+      if (t === 'select') { const tx = dblTap(inp, x, y); if (tx) { openText(0, 0, tx); return none(); } }
+    }
+    if (t === 'pen' || t === 'hl') return strokeStart(inp, x, y, o, base);
+    if (t === 'eraser') { const a = { ...base, kind: 'erase', removed: [], last: null }; eraseWorld(x, y, ERASER_PX * k, a); return a; }
+    if (t === 'laser') { const a = { ...base, kind: 'laser', key: randCode(6), out: [] }; laserWorld(x, y, a); return a; }
+    if (t === 'select') return Object.assign(selHandleGrab(x, y, 4 * k) || shapeGrab(x, y, 12 * k) || selectStart(x, y, 4 * k), base);
+    if (!role.host) return none();
+    if (t === 'shape') {
+      const q = snapPt(x, y, !!o.free);
+      if (st.shape !== 'poly') return { ...base, kind: 'mkshape', a: q, b: q, free: !!o.free, st };
+      polyTap(q, st);
+      return none();
+    }
+    if (t === 'text') {
+      // Drag across where the box goes (or just tap or click), or tap a text to change it; a tap while typing finishes.
+      const hit = textAt(x, y, (inp.pen ? 4 : 2) * k);
+      if (textEdit) { closeText(); return none(); }
+      if (hit) { openText(0, 0, hit); return none(); }
+      return { ...base, kind: 'tbox', a: [x, y], b: [x, y] };
+    }
+    if (t === 'snip' || t === 'skill') {
+      if (t === 'skill') skillDrop();
+      return { ...base, kind: 'snip', a: [x, y], b: [x, y], byPen: inp.pen, poly: snipFree(t) ? [x, y] : null };
+    }
+    if (t === 'win') return Object.assign(winStart(x, y, 12 * k) || { kind: 'none' }, base);
+    return none();
+  }
+  function toolMove(a, x, y, sp, o = {}) {
+    const k = a.inp ? a.inp.k : 1 / cam.z;
+    switch (a.kind) {
+      case 'draw': strokeMove(a, x, y, o.p); break;
+      case 'erase': eraseWorld(x, y, ERASER_PX * k, a); break;
+      case 'laser': laserWorld(x, y, a); break;
+      case 'lasso': case 'scale': case 'rot': case 'move': selectMove(a, x, y, (a.inp && a.inp.pen ? 2 : 3) * k); return;
+      case 'img': imgDrag(a, x, y); return;
+      case 'shape': shapeDrag(a, x, y, !!o.free); return;
+      case 'tbox': a.b = [x, y]; break;
+      case 'snip': a.b = [x, y]; if (a.poly) a.poly.push(x, y); if (a.inp && a.inp.st.tool === 'skill') skNetBox(a); break;
+      case 'mkshape': a.b = snapPt(x, y, !!o.free); a.free = !!o.free; break;
+      case 'pan': setCam(a.cx - (sp.x - a.sx) / cam.z, a.cy - (sp.y - a.sy) / cam.z, cam.z); return;
+      case 'box': moveBox(a, sp.x, sp.y); return;
+      default: return;
+    }
+    // The pen sends at least 30 times a second, even when this tab isn't being redrawn (the mouse's go every frame).
+    if (a.inp && a.inp.pen && Date.now() - (a.flushT || 0) > 33) { a.flushT = Date.now(); flushOut(a); }
+    dirty = true;
+  }
+  function toolUp(a) {
+    clearTimeout(a.holdT);
+    switch (a.kind) {
+      case 'lasso': case 'move': case 'scale': case 'rot': selectEnd(a); break;
+      case 'img': imgDone(a); break;
+      case 'shape': shapeDone(a); break;
+      case 'mkshape': fromPen = !!(a.inp && a.inp.pen); try { addShape(shapeFromDrag(a.st.shape, a.a, a.b, a.free), a.st); } finally { fromPen = false; } break;
+      case 'snip': snipDone(a); break;
+      case 'tbox': tboxDone(a); break;
+      case 'draw': flushOut(a); if (a.line) sendLine(a); pushUndo({ type: 'add', ids: [a.s.id] }); break;
+      case 'erase': if (a.removed.length) pushUndo({ type: 'erase', strokes: a.removed }); break;
+      case 'laser': flushOut(a); break;
+      case 'box': sendView(a.st); save(); break;
+    }
+    dirty = true;
+  }
+  // Writing: the pen and the highlighter. The reMarkable pen also gives its pressure (firm is full, light is fine),
+  // and can hold still at the end of a line to make it straight.
+  function strokeStart(inp, x, y, o, base) {
+    if (!onSheet(x, y)) return { ...base, kind: 'none' };      // past the edge of the page: nothing to write on
+    const st = inp.st, tool = st.tool === 'hl' ? 'hl' : 'pen', w = SIZES[tool][st.size];
+    const pr = inp.pen && tool === 'pen' && o.p != null;
+    const s = mkStroke(anchorPlain({
+      id: actor() + ':' + randCode(8), by: actor(), pg: page.cur, ly: curLayer(), tool, color: st.color,
+      w: pr ? w * 1.25 : w, pts: [r2(x), r2(y)], ws: pr ? [r2(rmWidth(w, o.p))] : null,
+    }));
+    strokes.set(s.id, s);
+    const a = { ...base, kind: 'draw', s, base: w, t0: now(), out: [], ows: pr ? [] : null, lx: x, ly: y, hx: x, hy: y, line: null, lineT: 0 };
+    if (inp.pen) armHold(a);
+    net.begin(s);
+    dirty = true;
+    return a;
+  }
+  function strokeMove(a, x, y, p) {
+    const k = a.inp.k;
+    if (a.line) { lineTo(a, x, y); return; }          // a held line: the pen moves its far end
+    if (a.inp.pen && Math.hypot(x - a.hx, y - a.hy) > 3 * k) { a.hx = x; a.hy = y; armHold(a); }
+    if (Math.hypot(x - a.lx, y - a.ly) < (a.inp.pen ? 0.5 : 1) * k) return;
+    a.lx = x; a.ly = y;
+    const q = nat(a.s, x, y), w = a.ows ? [natW(a.s, rmWidth(a.base, p))] : null;
+    addPts(a.s, q, w);
+    a.out.push(q[0], q[1]);
+    if (w) a.ows.push(w[0]);
+  }
+  // A double click with the mouse, or a double tap with the pen, on a text (with the select tool) opens it for typing.
+  const lastTap = new Map();
+  function dblTap(inp, x, y) {
+    const t = now(), q = lastTap.get(inp), k = inp.k;
+    lastTap.set(inp, { t, x, y });
+    if (!q || t - q.t > 450 || Math.hypot(x - q.x, y - q.y) > 12 * k) return null;
+    lastTap.delete(inp);
+    return textAt(x, y, 4 * k);
+  }
+
+  // The mouse's action ends (the pen's ends in rmEndStroke).
   function endAction() {
     const a = act;
     act = null;
     if (!a) return;
-    if (a.kind === 'lasso' || a.kind === 'move' || a.kind === 'scale' || a.kind === 'rot') selectEnd(a);
-    if (a.kind === 'img') imgDone(a);
-    if (a.kind === 'shape') shapeDone(a);
-    if (a.kind === 'mkshape') addShape(shapeFromDrag(me.shape, a.a, a.b, a.free), me);
-    if (a.kind === 'snip') snipDone(a);
-    if (a.kind === 'tbox') tboxDone(a);
-    if (a.kind === 'draw') {
-      flushOut(a);
-      pushUndo({ type: 'add', ids: [a.s.id] });
-      if (student.pendingView) { const v = student.pendingView; student.pendingView = null; applyView(v); }
-    } else if (a.kind === 'erase' && a.removed.length) pushUndo({ type: 'erase', strokes: a.removed });
-    else if (a.kind === 'laser') flushOut(a);
-    else if (a.kind === 'box') { sendView(a.st); save(); }
+    toolUp(a);
+    if (a.kind === 'draw' && student.pendingView) { const v = student.pendingView; student.pendingView = null; applyView(v); }
     updateCursor();
     dirty = true;
   }
@@ -2543,9 +2582,10 @@
   }
   // A new text box: as wide as was dragged across, or (after a click) as wide as fits on the screen, within reason.
   function tboxDone(a) {
+    const k = (a.inp || MOUSE).k, pen = !!(a.inp && a.inp.pen);
     const x0 = Math.min(a.a[0], a.b[0]), y0 = Math.min(a.a[1], a.b[1]), w = Math.abs(a.b[0] - a.a[0]);
-    if (w * cam.z >= 16) { openText(x0, y0, null, Math.max(w, textSize * 2)); return; }
-    const right = toWorld(W - 24, 0)[0];
+    if (w / k >= 16) { openText(x0, y0, null, Math.max(w, textSize * 2)); return; }
+    const right = pen && rm.view ? rm.view.x + rm.view.w - 24 * k : toWorld(W - 24, 0)[0];
     openText(a.a[0], a.a[1], null, clamp(right - a.a[0], textSize * 5, textSize * 22));
   }
   // Done typing: the text goes on the board (or changes, or goes away if it was emptied).
@@ -2618,11 +2658,6 @@
     $('#text-bar').addEventListener('pointerdown', e => { e.stopPropagation(); if (e.target.tagName !== 'SELECT') e.preventDefault(); });
     $('#text-add').addEventListener('click', () => { closePops(); setTool('text'); toast('Drag across where the text box goes (or just click), then type: the words wrap at its edge. Drag the dot on its right to make it wider or narrower.', 6000); });
     $('#snip-add').addEventListener('click', () => { closePops(); snipBack = tgt().tool === 'snip' ? snipBack : tgt().tool; setTool('snip'); toast('Drag a box round what you want: it is copied to your clipboard as a picture.', 5000); });
-    cv.addEventListener('dblclick', e => {
-      if (!role.host || !(me.tool === 'select' || me.tool === 'text')) return;
-      const [x, y] = toWorld(evX(e), evY(e)), s = textAt(x, y, 4 / cam.z);
-      if (s) { e.preventDefault(); openText(0, 0, s); }
-    });
   }
 
   // ---------- snip: drag a box on the board, and a picture of it goes to the clipboard ----------
@@ -3022,13 +3057,6 @@
     tgt().shape = kind;
     setTool('shape');
     toast(SH_HELP[kind], 6000);
-  }
-  function shapeDown(p, e) {
-    const [wx, wy] = toWorld(p.x, p.y), free = e.altKey;
-    const pt = snapPt(wx, wy, free);
-    if (me.shape !== 'poly') { act = { kind: 'mkshape', pid: e.pointerId, a: pt, b: pt, free, st: me }; dirty = true; return; }
-    act = { kind: 'none', pid: e.pointerId };
-    polyTap(pt, me);
   }
   // One more corner of the polygon being made (st: the mouse's tools or the pen's).
   function polyTap(pt, st) {
@@ -3584,7 +3612,7 @@
   const orient = () => (innerWidth >= innerHeight ? 'l' : 'p');
   // The teacher's toolbar goes where Settings say (the bottom, unless chosen otherwise); a student's stands on the left
   // of a wide screen.
-  let tbPref = null, stuPen = false;
+  let tbPref = null, stuStart = null;
   const tbHome = () => (role.host && tbPref ? (tbPref === 'bottom' ? null : { v: true, x: tbPref === 'right' ? 1 : 0, y: 0.5, home: true })
     : orient() === 'l' ? { v: true, x: 0, y: 0.5, home: true } : null);
   function placeToolbar() {
@@ -4431,7 +4459,7 @@
     // once, then say it's connected only when the pen actually reaches the page.
     if (pen && !had) rm.hello = true;
     if (rm.enabled && !pen && rm.said === 'on') { rm.said = 'off'; toast('The reMarkable disconnected. It will reconnect by itself when it is back on.', 5000); }
-    if (!pen) { rmEndStroke(); rmCursor(null); rm.ui = null; rmHoverUi(null); }
+    if (!pen) { rmEndStroke(); rmCursor(null); if (rm.ui) uiPointer('pointercancel', rm.ui.el, rm.ui.pt, 0); rm.ui = null; rmHoverUi(null); }
     updateRmMenu();
     updateToolbar();
     dirty = true;
@@ -4483,10 +4511,10 @@
     const [x, y] = rmToWorld(nx, ny), pt = rmToScreen(nx, ny);
     if (m.prox || m.touch) { rm.penT = Date.now(); rm.tg = null; }     // the pen is near: ignore fingers and palms
     if (m.touch) {
-      if (rm.ui) { rm.ui.pt = pt; dirty = true; return; }               // holding the pen on a button: wait for the lift
+      if (rm.ui) { rm.ui.pt = pt; uiPointer('pointermove', rm.ui.el, pt, num(m.p)); dirty = true; return; }   // on a button or panel
       if (!rm.act) {
         const el = uiAt(pt);
-        if (el) { rm.ui = { el, pt }; rmCursor(null); rmHoverUi(el); dirty = true; return; }
+        if (el) { rm.ui = { el, pt }; uiPointer('pointerdown', el, pt, num(m.p)); rmCursor(null); rmHoverUi(el); dirty = true; return; }
         closePops(true);
         rmHoverUi(null);
         if (rm.hover) rmCursor(null);
@@ -4496,6 +4524,7 @@
       if (rm.ui) {
         const u = rm.ui;
         rm.ui = null;
+        uiPointer('pointerup', u.el, u.pt, 0);
         if (uiAt(u.pt) === u.el) tapUi(u.el, u.pt);
       }
       if (rm.act) rmEndStroke();
@@ -4576,94 +4605,17 @@
   // Firm pressure gives a full line, light pressure a fine one.
   const rmWidth = (base, p) => base * (0.3 + 0.95 * Math.pow(clamp(p, 0, 1), 0.75));
 
+  // The pen on the board: the same tools as the mouse (see toolDown), with the pen's own tool, colour and thickness.
   function rmBegin(x, y, p, pt) {
-    const t = rmT.tool;
-    if (t === 'hand') {
-      rm.act = { kind: 'pan', sx: pt.x, sy: pt.y, cx: cam.x, cy: cam.y };
-    } else if (t === 'text' && role.host) {
-      rm.act = { kind: 'none' };
-      const hit = textAt(x, y, 4 * rmScale());
-      if (textEdit) closeText(); else if (hit) openText(0, 0, hit); else openText(x, y);
-    } else if ((t === 'snip' || t === 'skill') && role.host) {
-      if (t === 'skill') skillDrop();
-      rm.act = { kind: 'snip', a: [x, y], b: [x, y], byPen: true, poly: snipFree(t) ? [x, y] : null };
-    } else if (t === 'shape' && role.host) {
-      const q = snapPt(x, y, false);
-      if (rmT.shape !== 'poly') rm.act = { kind: 'mkshape', a: q, b: q, free: false, st: rmT };
-      else { rm.act = { kind: 'none' }; polyTap(q, rmT); }
-    } else if (t === 'eraser') {
-      rm.act = { kind: 'erase', removed: [], last: null };
-      eraseWorld(x, y, ERASER_PX * rmScale(), rm.act);
-    } else if (t === 'laser') {
-      rm.act = { kind: 'laser', key: randCode(6), out: [] };
-      laserWorld(x, y, rm.act);
-    } else if (t === 'win') {
-      rm.act = winStart(x, y, 10 * rmScale()) || { kind: 'none' };
-    } else if (t === 'select') {
-      rm.act = selHandleGrab(x, y, 4 * rmScale()) || shapeGrab(x, y, 10 * rmScale()) || selectStart(x, y, 4 * rmScale());
-    } else {
-      if (!onSheet(x, y)) { rm.act = { kind: 'none' }; return; }   // past the edge of the page
-      const tool = t === 'hl' ? 'hl' : 'pen';
-      const base = SIZES[tool][rmT.size];   // same thickness as the mouse pen, however big the reMarkable box is
-      const pressure = tool === 'pen';
-      const s = mkStroke(anchorPlain({
-        id: actor() + ':' + randCode(8), by: actor(), pg: page.cur, ly: curLayer(), tool, color: rmT.color,
-        w: pressure ? base * 1.25 : base, pts: [r2(x), r2(y)], ws: pressure ? [r2(rmWidth(base, p))] : null,
-      }));
-      strokes.set(s.id, s);
-      rm.act = { kind: 'draw', s, base, out: [], ows: pressure ? [] : null, lx: x, ly: y, hx: x, hy: y, line: null, lineT: 0 };
-      armHold(rm.act);
-      net.begin(s);
-    }
-    rm.lastFlush = Date.now();
+    rm.act = toolDown(PEN, x, y, pt, { p });
+    rm.act.flushT = Date.now();
     dirty = true;
   }
-
-  function rmMove(x, y, p, pt) {
-    const a = rm.act;
-    if (a.kind === 'none') return;
-    if (a.kind === 'pan') { if (pt && !viewLocked()) setCam(a.cx - (pt.x - a.sx) / cam.z, a.cy - (pt.y - a.sy) / cam.z, cam.z); return; }
-    if (a.kind === 'mkshape') { a.b = snapPt(x, y, false); dirty = true; return; }
-    if (a.kind === 'snip') { a.b = [x, y]; if (a.poly) a.poly.push(x, y); if (rmT.tool === 'skill') skNetBox(a); dirty = true; return; }
-    if (a.kind === 'shape') { shapeDrag(a, x, y, false); return; }
-    if (a.kind === 'erase') eraseWorld(x, y, ERASER_PX * rmScale(), a);
-    else if (a.kind === 'laser') laserWorld(x, y, a);
-    else if (a.kind === 'img') { imgDrag(a, x, y); return; }
-    else if (a.kind === 'lasso' || a.kind === 'move' || a.kind === 'scale' || a.kind === 'rot') { selectMove(a, x, y, 2 * rmScale()); return; }
-    else {
-      if (a.line) { lineTo(a, x, y); return; }          // a held line: the pen moves its far end
-      if (Math.hypot(x - a.hx, y - a.hy) > 3 * rmScale()) { a.hx = x; a.hy = y; armHold(a); }
-      if (Math.hypot(x - a.lx, y - a.ly) < 0.5 * rmScale()) return;
-      a.lx = x; a.ly = y;
-      const pt = nat(a.s, x, y);
-      const w = a.ows ? [natW(a.s, rmWidth(a.base, p))] : null;
-      addPts(a.s, pt, w);
-      a.out.push(pt[0], pt[1]);
-      if (w) a.ows.push(w[0]);
-    }
-    // Send at least 30 times a second, even if this tab is not being redrawn.
-    if (Date.now() - rm.lastFlush > 33) { rm.lastFlush = Date.now(); flushOut(a); }
-    dirty = true;
-  }
-
+  function rmMove(x, y, p, pt) { toolMove(rm.act, x, y, pt, { p }); }
   function rmEndStroke() {
     const a = rm.act;
     rm.act = null;
-    if (!a) return;
-    if (a.kind === 'lasso' || a.kind === 'move' || a.kind === 'scale' || a.kind === 'rot') { selectEnd(a); return; }
-    if (a.kind === 'img') { imgDone(a); return; }
-    if (a.kind === 'pan' || a.kind === 'none') { dirty = true; return; }
-    if (a.kind === 'snip') { snipDone(a); return; }
-    if (a.kind === 'shape') { shapeDone(a); return; }
-    if (a.kind === 'mkshape') { fromPen = true; try { addShape(shapeFromDrag(rmT.shape, a.a, a.b, false), rmT); } finally { fromPen = false; } return; }
-    clearTimeout(a.holdT);
-    flushOut(a);
-    if (a.kind === 'draw') {
-      if (a.line) sendLine(a);
-      pushUndo({ type: 'add', ids: [a.s.id] });
-    }
-    else if (a.kind === 'erase' && a.removed.length) pushUndo({ type: 'erase', strokes: a.removed });
-    dirty = true;
+    if (a) toolUp(a);
   }
 
   // Like the reMarkable's own notebooks: draw a line, then hold the pen still for a moment. If what you drew is
@@ -4744,8 +4696,21 @@
     const e = document.elementFromPoint(pt.x, pt.y);
     return e && e !== cv ? e : null;
   }
+  // The same pointer events a mouse sends, so anything the mouse can drag (the toolbar, the layers, a crop box…) the
+  // pen can drag too. Like a mouse holding its button down, the moves and the lift all go to what the pen first touched.
+  const RM_PID = 4242;
+  function uiPointer(type, el, pt, p) {
+    try {
+      const up = type === 'pointerup' || type === 'pointercancel';
+      el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, composed: true, view: window, pointerId: RM_PID, pointerType: 'pen', isPrimary: true,
+        clientX: pt.x + cvL, clientY: pt.y + cvT, button: type === 'pointermove' ? -1 : 0, buttons: up ? 0 : 1, pressure: up ? 0 : clamp(num(p) || 0.5, 0.05, 1) }));
+    } catch { /* a browser without PointerEvent: taps still work */ }
+  }
   function tapUi(el, pt) {
     if (el === $('#minimap')) { toggleLayers(true); return; }
+    // A box to type in: the pen puts the cursor there, ready for the keyboard.
+    const f = el.closest('textarea, input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=color]):not([type=file]):not([type=range])');
+    if (f) { if (!f.disabled) f.focus(); return; }
     const b = el.closest('button, a, input, label');
     if (!b || b.disabled) return;
     fromPen = true;
@@ -4831,16 +4796,20 @@
     if (!w) toast('Your browser blocked the window. Allow pop-ups for this site and try again.', 6000);
   }
 
+  function newSettings() {
+    const d = stuStart || {};
+    return { tool: { type: STUDENT_TOOLS.includes(d.tool) ? d.tool : 'laser', color: COLOR_SET.has(d.color) ? d.color : COLORS[0][0], size: [0, 1, 2].includes(d.size) ? d.size : 1 },
+      lockTools: 'lockTools' in d ? !!d.lockTools : true, lockView: !!d.lockView, paused: !!d.paused, follow: !!d.follow };
+  }
   function newStudent(sid, name) {
     const used = new Set([...students.values()].map(s => s.color));
     const color = BOX_COLORS.find(c => !used.has(c)) || BOX_COLORS[students.size % BOX_COLORS.length];
     return {
       sid, name: name || 'Student', color, admitted: false, online: false, conn: null, view: null,
       sw: 0, sh: 0, lastSeen: 0, dragT: 0, q: [], pumpT: null, loading: false,
-      // New students start with the laser pointer and their tools locked until the teacher hands them a pen
-      // (or, if the teacher's Settings say so, with a pen and every tool free).
-      settings: stuPen ? { tool: { type: 'pen', color: COLORS[0][0], size: 1 }, lockTools: false, lockView: false, paused: false }
-        : { tool: { type: 'laser', color: COLORS[0][0], size: 1 }, lockTools: true, lockView: false, paused: false },
+      // New students start the way the teacher's Settings say: unless changed there, with the laser pointer and their
+      // tools locked until the teacher hands them a pen.
+      settings: newSettings(),
     };
   }
 
@@ -4863,7 +4832,7 @@
       if ([0, 1, 2].includes(P.hlSize)) inks.hl.size = P.hlSize;
       tbPref = ['bottom', 'left', 'right'].includes(P.tb) ? P.tb : 'bottom';
       tbPos.p = tbPos.l = null;
-      stuPen = P.stuStart === 'pen';
+      stuStart = P.stu && typeof P.stu === 'object' ? P.stu : null;
     }
     { const t = store.get('rtn-class-rmtool', null); if (t && typeof t === 'object') {
       if (['pen', 'hl', 'eraser', 'laser', 'select', 'win', 'hand', 'shape', 'text'].includes(t.tool)) rmT.tool = t.tool;
@@ -5658,32 +5627,31 @@
     return null;
   }
 
-  function startBoxDrag(hit, p, pid) {
+  function boxStart(hit, sp, base) {
     selectStudent(hit.st.sid);
-    act = { kind: 'box', pid, st: hit.st, mode: hit.mode, corner: hit.corner, sx: p.x, sy: p.y, v0: { ...hit.st.view }, lastSend: 0 };
-    updateCursor();
+    return { ...base, kind: 'box', st: hit.st, mode: hit.mode, corner: hit.corner, sx: sp.x, sy: sp.y, v0: { ...hit.st.view }, lastSend: 0 };
   }
-  function moveBox(sx, sy) {
-    const { st, v0 } = act;
+  function moveBox(a, sx, sy) {
+    const { st, v0 } = a;
     const v = st.view;
-    if (act.mode === 'move') {
-      v.x = v0.x + (sx - act.sx) / cam.z;
-      v.y = v0.y + (sy - act.sy) / cam.z;
+    if (a.mode === 'move') {
+      v.x = v0.x + (sx - a.sx) / cam.z;
+      v.y = v0.y + (sy - a.sy) / cam.z;
     } else {
       // Resize around the opposite corner, keeping the shape of the student's screen.
-      const a = v0.h / v0.w, c = act.corner;
+      const r = v0.h / v0.w, c = a.corner;
       const ax = c === 0 || c === 3 ? v0.x + v0.w : v0.x;
       const ay = c === 0 || c === 1 ? v0.y + v0.h : v0.y;
       const [px, py] = toWorld(sx, sy);
-      const w = clamp(Math.max(Math.abs(px - ax), Math.abs(py - ay) / a), (st.sw || 400) / MAX_Z, (st.sw || 400) / MIN_Z);
-      const h = w * a;
+      const w = clamp(Math.max(Math.abs(px - ax), Math.abs(py - ay) / r), (st.sw || 400) / MAX_Z, (st.sw || 400) / MIN_Z);
+      const h = w * r;
       v.w = w; v.h = h;
       v.x = c === 0 || c === 3 ? ax - w : ax;
       v.y = c === 0 || c === 1 ? ay - h : ay;
     }
     st.dragT = Date.now();
     dirty = true;
-    if (Date.now() - act.lastSend > 40) { act.lastSend = Date.now(); sendView(st); }
+    if (Date.now() - a.lastSend > 40) { a.lastSend = Date.now(); sendView(st); }
   }
 
   function clearBoard() {
@@ -5867,6 +5835,25 @@
       await pg.render({ canvasContext: x, viewport: vp }).promise;
       return { blob: await new Promise(r => c.toBlob(r, 'image/webp', 0.85)), pages: doc.numPages };
     } finally { doc.destroy(); }
+  }
+  // One page of a PDF as a picture, w wide (for the teacher's Resources page: selecting a question on a page).
+  // The same File object keeps its opened PDF and the pages already drawn, so paging back and forth stays quick.
+  const pdfOpened = new WeakMap();
+  async function pdfPage(f, i = 0, w = 1400) {
+    await loadPdfjs();
+    if (!pdfOpened.has(f)) pdfOpened.set(f, { doc: f.arrayBuffer().then(b => pdfjs.getDocument({ data: new Uint8Array(b) }).promise), pages: new Map() });
+    const o = pdfOpened.get(f), doc = await o.doc, n = Math.max(1, Math.min(doc.numPages, i + 1)), k = n + '@' + w;
+    if (!o.pages.has(k)) o.pages.set(k, (async () => {
+      const pg = await doc.getPage(n);
+      const vp = pg.getViewport({ scale: w / pg.getViewport({ scale: 1 }).width });
+      const c = document.createElement('canvas');
+      c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
+      const x = c.getContext('2d');
+      x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+      await pg.render({ canvasContext: x, viewport: vp }).promise;
+      return new Promise(r => c.toBlob(r, 'image/jpeg', 0.92));
+    })().catch(e => { o.pages.delete(k); throw e; }));
+    return { blob: await o.pages.get(k), pages: doc.numPages };
   }
   // ---------- a PDF's pages: choose them, then make pictures of them ----------
   const MAX_PDF_PAGES = 30;               // pages one PDF can bring onto a board at a time
@@ -6278,7 +6265,7 @@
 
     const tools = $('#ctl-tools');
     for (const t of STUDENT_TOOLS) {
-      const b = el('button', { type: 'button', 'data-tool': t }, { pen: 'Pen', hl: 'Highlight', eraser: 'Eraser', laser: 'Laser', select: 'Select', hand: 'Move' }[t]);
+      const b = el('button', { type: 'button', 'data-tool': t }, STUDENT_TOOL_NAMES[t]);
       b.addEventListener('click', () => setFor({ tool: { type: t } }));
       tools.append(b);
     }
@@ -7091,14 +7078,14 @@
     window.RTNBoard = {
       build: BUILD,
       // For the teacher's Settings: the pen colours, sizes and papers to choose from.
-      colors: COLORS, sizeNames: SIZE_NAMES, papers: Object.entries(PAPER).map(([k, v]) => [k, v.name]), defaultPaper: DEFAULT_PAPER,
+      colors: COLORS, sizeNames: SIZE_NAMES, studentTools: STUDENT_TOOLS.map(t => [t, STUDENT_TOOL_NAMES[t]]), papers: Object.entries(PAPER).map(([k, v]) => [k, v.name]), defaultPaper: DEFAULT_PAPER,
       srcKey, studentLink, randCode, cleanCode, convertHeic, isHeic,
       host(opts) { net = hostNet; startHost(opts); },
       // Add pictures or PDFs to the board: where they were dropped (screen position), or in view.
       insert(files, clientX, clientY, opts = {}) { insertFiles(files, clientX == null ? null : toWorld(clientX - cvL, clientY - cvT), false, typeof opts === 'boolean' ? { stack: opts } : opts); },
       // A panel opened or closed: the board's free area changed.
       layout() { rmFit(); syncFollowers(); placeToolbar(); dirty = true; },
-      pdfCover,
+      pdfCover, pdfPage, imagesPdf,
       // A picture of part of the board: the teacher drags a box (or, free, a loop). Resolves { blob, w, h, pg }, or
       // null if another tool was picked instead.
       capture: startCapture,

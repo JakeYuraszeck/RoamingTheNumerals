@@ -31,6 +31,7 @@
     if (text != null) e.textContent = text;
     return e;
   };
+  const elWith = (tag, attrs, ...kids) => { const e = el(tag, attrs); e.append(...kids); return e; };
   const params = new URLSearchParams(location.search);
   const DATA = 'Classroom Data';
   const dateText = t => new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
@@ -136,6 +137,9 @@
       if (cz && params.has('open')) openCanvas(c, cz);
       else if (cz) showCanvas(cz);
     } else if (params.has('settings')) showSettings();
+    else if (params.has('classes')) showClassrooms();
+    else if (params.has('resources')) showResources();
+    else if (params.has('tags')) showTags();
     else showHome();
   }
 
@@ -183,7 +187,7 @@
   }
   // To-dos added on Home that belong to no classroom ("Main"), and RTNC ideas: kept in main.json.
   // The tag bank is kept there too: tags you added ({ add }), and tags from the built-in list you took out ({ hide }).
-  const MAIN = { code: 'main', main: true, name: 'Main', actions: [], ideas: [], notes: '', tags: { add: [], hide: [] }, settings: {} };
+  const MAIN = { code: 'main', main: true, name: 'Main', actions: [], ideas: [], notes: '', tags: { add: [], hide: [], folders: [], where: {} }, work: [], build: null, settings: {} };
   // Settings (on Home): praise for correct steps, and its phrases.
   const PRAISE = ['Nice!', 'Wow!', 'Great work!', 'Awesome!', 'Well done!', 'Yes!', 'Nailed it!', 'Exactly!', 'Perfect!', 'You got it!', 'Brilliant!', 'Way to go!', 'Smart move!', 'Love it!'];
   // Colours painted onto the page with the paintbrush: { selector: { bg, fg, bd, ring } }.
@@ -200,6 +204,16 @@
     }
     return out;
   }
+  // What a new student starts with (as on a student's card in a canvas's Students panel): the laser pointer and their
+  // tools locked, unless changed. An older "a pen, every tool free" choice carries over.
+  const STU_USUAL = { tool: 'laser', color: '#1d1b2e', size: 1, follow: false, lockTools: true, lockView: false, paused: false };
+  function tidyStu(v, old) {
+    const o = v && typeof v === 'object' ? v : old === 'pen' ? { tool: 'pen', lockTools: false } : {};
+    const tools = B.studentTools.map(t => t[0]), cols = B.colors.map(c => c[0]);
+    return { tool: tools.includes(o.tool) ? o.tool : STU_USUAL.tool, color: cols.includes(o.color) ? o.color : cols[0],
+      size: [0, 1, 2].includes(o.size) ? o.size : 1,
+      follow: !!o.follow, lockTools: 'lockTools' in o ? !!o.lockTools : true, lockView: !!o.lockView, paused: !!o.paused };
+  }
   const tidySettings = j => {
     const o = j && typeof j === 'object' ? j : {};
     const ph = Array.isArray(o.phrases) ? o.phrases.map(v => String(v || '').replace(/\s+/g, ' ').trim().slice(0, 40)).filter(Boolean) : PRAISE.slice();
@@ -213,7 +227,7 @@
       hl: one(o.hl, cols, '#f5c400'), hlSize: size(o.hlSize, 1),
       paper: one(o.paper, papers, B.defaultPaper),
       rmAuto: !!o.rmAuto,
-      stuStart: one(o.stuStart, ['laser', 'pen'], 'laser'),
+      stu: tidyStu(o.stu, o.stuStart),
       paint: tidyPaint(o.paint) };
   };
   async function loadMain() {
@@ -222,12 +236,20 @@
     MAIN.ideas = Array.isArray(j.ideas) ? j.ideas : [];
     const t = j.tags && typeof j.tags === 'object' ? j.tags : {};
     const tidy = v => String(v || '').replace(/\s+/g, ' ').trim().slice(0, 40);
-    MAIN.tags = { add: Array.isArray(t.add) ? t.add.map(tidy).filter(Boolean) : [], hide: Array.isArray(t.hide) ? t.hide.map(v => tidy(v).toLowerCase()).filter(Boolean) : [] };
+    MAIN.tags = { add: Array.isArray(t.add) ? t.add.map(tidy).filter(Boolean) : [], hide: Array.isArray(t.hide) ? t.hide.map(v => tidy(v).toLowerCase()).filter(Boolean) : [],
+      // Tag folders of your own, and which folder a tag was moved to (tag -> folder name).
+      folders: Array.isArray(t.folders) ? [...new Set(t.folders.map(tidy).filter(Boolean))] : [],
+      where: t.where && typeof t.where === 'object' ? Object.fromEntries(Object.entries(t.where).map(([k, v]) => [tidy(k).toLowerCase(), tidy(v)]).filter(([k, v]) => k && v)) : {} };
+    // Resources › Work station: files being worked on (library key, item id, when put there).
+    MAIN.work = Array.isArray(j.work) ? j.work.filter(w => w && typeof w.lib === 'string' && typeof w.id === 'string').map(w => ({ lib: w.lib, id: w.id, at: +w.at || 0 })) : [];
+    // Resources › Make a resource: the one being made (its pages and what's on them).
+    MAIN.build = j.build && typeof j.build === 'object' && Array.isArray(j.build.pages) && j.build.pages.length
+      ? { name: String(j.build.name || 'New resource').slice(0, 80), pages: j.build.pages.map(p => ({ els: Array.isArray(p && p.els) ? p.els.filter(e => e && (e.k === 'q' || e.k === 't')) : [] })) } : null;
     MAIN.settings = tidySettings(j.settings);
     renderSettings();
   }
   async function saveClass(c, touch = true) {
-    if (c.main) { await writeJson(data, 'main.json', { actions: c.actions, ideas: c.ideas, tags: c.tags, settings: c.settings }); return; }
+    if (c.main) { await writeJson(data, 'main.json', { actions: c.actions, ideas: c.ideas, tags: c.tags, work: c.work, build: c.build, settings: c.settings }); return; }
     if (touch) c.updated = Date.now();
     await writeJson(await classDir(c.code), 'classroom.json', c);
   }
@@ -243,9 +265,19 @@
   }
   const nameOf = c => c.name || `Classroom ${c.code}`;
 
+  // Each classroom's dot in the sidebar: a colour of its own, the same every time (from its room code).
+  const DOTS = ['#fa847d', '#04b785', '#f25ea2', '#efab05', '#4963de', '#ae7cfa', '#10c1c9', '#e47c22'];
   function renderList() {
     const q = $('#search').value.trim().toLowerCase(), showArch = $('#show-archived').checked;
-    $('#home-btn').classList.toggle('on', !current);
+    const shown = id => !$('#' + id).hidden;
+    // The list of classrooms sits beside the page only in Classrooms: a classroom, one of its canvases, or none yet.
+    const inClasses = !!current || shown('class-none');
+    $('.dash-body').classList.toggle('no-list', !inClasses);
+    $('#rail-class').classList.toggle('on', inClasses);
+    $('#rail-home').classList.toggle('on', !current && shown('home'));
+    $('#rail-res').classList.toggle('on', shown('res-view'));
+    $('#rail-tags').classList.toggle('on', shown('tags-view'));
+    $('#set-open').classList.toggle('on', shown('settings-view'));
     const ul = $('#class-list');
     ul.replaceChildren();
     const list = [...classrooms.values()]
@@ -256,17 +288,14 @@
       const li = el('li');
       const b = el('button', { type: 'button', class: 'class-item' + (current && current.code === c.code ? ' on' : '') + (c.archived ? ' archived' : '') });
       const open = c.actions.filter(a => !a.done).length;
+      b.style.setProperty('--dot', DOTS[[...c.code].reduce((h, ch) => h * 31 + ch.charCodeAt(0) >>> 0, 7) % DOTS.length]);
       b.append(el('span', { class: 'ci-name' }, nameOf(c)),
         el('span', { class: 'ci-meta' }, `${whenText(c.updated)}${open ? ` · ${open} to-do${open > 1 ? 's' : ''}` : ''}${c.archived ? ' · archived' : ''}`));
       b.addEventListener('click', () => showClassroom(c.code));
-      const acts = el('div', { class: 'ci-actions' });
-      const go = el('button', { type: 'button', class: 'chip', title: c.lastCanvas ? 'Open the last canvas' : 'Start a canvas' }, c.lastCanvas ? 'Continue' : 'Start');
-      go.addEventListener('click', () => continueClass(c.code));
-      const cp = el('button', { type: 'button', class: 'chip', title: 'Copy the link to send the student' }, 'Copy link');
-      cp.addEventListener('click', () => copyLink(c.code));
-      acts.append(go, cp);
+      const more = moreMenu([[c.lastCanvas ? 'Continue the last canvas' : 'Start a canvas', () => continueClass(c.code)], ['Copy the student link', () => copyLink(c.code)]], `More for ${nameOf(c)}`);
+      more.classList.add('ci-more');
       li.className = 'class-row' + (current && current.code === c.code ? ' on' : '');
-      li.append(b, acts);
+      li.append(b, more);
       ul.append(li);
     }
     const empty = $('#list-empty');
@@ -281,8 +310,10 @@
     setUrl({ c: code });
     $('#home').hidden = true;
     $('#settings-view').hidden = true;
+    $('#res-view').hidden = $('#tags-view').hidden = $('#class-none').hidden = true;
     $('#canvas-view').hidden = true;
     $('#class-view').hidden = false;
+    $('#detail').scrollTop = 0;
     $('#cv-name').value = c.name;
     $('#cv-code').textContent = `Room ${c.code}`;
     $('#cv-link').value = B.studentLink(c.code);
@@ -352,8 +383,6 @@
     if (!$('#home').hidden) renderHome();
     if (current && !$('#class-view').hidden) renderTodoList($('#cv-actions'), current.actions.map(a => ({ c: current, a })), false);
     if (boardClass && $('#np-actions')) renderTodoList($('#np-actions'), boardClass.actions.map(a => ({ c: boardClass, a })), false);
-    const open = allTodos().filter(t => !t.a.done && !t.c.archived).length;
-    $('#home-count').textContent = open ? `${open} to-do${open > 1 ? 's' : ''}` : 'Nothing to do';
   }
   // Open to-dos first, in order, each with a handle to drag; finished ones after them.
   function renderTodoList(ul, items, withClass) {
@@ -433,11 +462,27 @@
     $('#class-view').hidden = true;
     $('#canvas-view').hidden = true;
     $('#settings-view').hidden = true;
+    $('#res-view').hidden = $('#tags-view').hidden = $('#class-none').hidden = true;
     $('#home').hidden = false;
     refreshTodos();
     renderList();
     renderRecent();
-    renderResources();
+  }
+  // Resources and Tags: pages of their own, from the rail.
+  function showPage(id, url) {
+    current = null;
+    setUrl(url);
+    for (const v of ['home', 'settings-view', 'class-view', 'canvas-view', 'res-view', 'tags-view', 'class-none']) $('#' + v).hidden = v !== id;
+    $('#detail').scrollTop = 0;
+    renderList();
+  }
+  function showResources() { showPage('res-view', { resources: '' }); renderStations(); renderMaker(); }
+  function showTags() { showPage('tags-view', { tags: '' }); tagsCounted = false; renderTagsPage(); }
+  // Classrooms, from the rail: the first classroom in the list (the one used most lately).
+  function showClassrooms() {
+    const first = [...classrooms.values()].filter(c => !c.archived).sort((a, b) => b.updated - a.updated)[0];
+    if (first) showClassroom(first.code);
+    else showPage('class-none', { classes: '' });
   }
   // ---------- settings: their own page, from the gear on Home ----------
   function showSettings() {
@@ -446,6 +491,7 @@
     $('#class-view').hidden = true;
     $('#canvas-view').hidden = true;
     $('#home').hidden = true;
+    $('#res-view').hidden = $('#tags-view').hidden = $('#class-none').hidden = true;
     $('#settings-view').hidden = false;
     renderList();
     renderSettings();
@@ -457,7 +503,7 @@
     renderTodoList($('#home-actions'), items, true);
     const none = $('#home-none');
     none.hidden = items.length > 0;
-    none.textContent = 'Nothing on your list. Add a to-do below, or in a classroom.';
+    none.textContent = 'Nothing to do.';
     const sel = $('#home-add-class'), was = sel.value;
     sel.replaceChildren(el('option', { value: 'main' }, 'Main'), ...[...classrooms.values()].filter(c => !c.archived).sort((a, b) => b.updated - a.updated)
       .map(c => el('option', { value: c.code }, nameOf(c))));
@@ -554,29 +600,16 @@
     await renderCanvasSkills(id);
     await renderCanvasFiles(id);
   }
-  // This canvas's skill checks, numbered, in the same order as the Skill check window on its board.
+  // This canvas's skill checks: the same panel as on the classroom's page, for this canvas's problems only, and with
+  // them listed in the same order as the Skill check window on its board.
   async function renderCanvasSkills(id) {
     const c = current, S = await skillsOf(c);
     if (current !== c) return;
-    const list = canvasChecks(S, id);
-    $('#cz-sk-count').textContent = list.length ? `${list.length} problem${list.length > 1 ? 's' : ''}` : '';
-    $('#cz-sk-empty').hidden = list.length > 0;
-    $('#cz-skills').replaceChildren(...(list.length ? [checkList(c, S, list, k => openCheck(c, k), () => renderCanvasSkills(id), 'cz-sk-list')] : []));
-    // The graph: problem by problem, in the order they were done, from one problem number to another.
-    if (czRange.id !== id) czRange = { id, from: 0, to: 0 };
-    $('#cz-graphbox').hidden = !list.length;
-    if (!list.length) return;
-    const n = list.length;
-    let from = clampN(czRange.from || 1, 1, n), to = clampN(czRange.to || n, 1, n);
-    if (from > to) [from, to] = [to, from];
-    for (const [i, v] of [['#cz-from', from], ['#cz-to', to]]) { const e = $(i); e.max = n; if (document.activeElement !== e) e.value = v; }
-    const nums = [], shown = [];
-    list.forEach((k, i) => { if (i + 1 >= from && i + 1 <= to) { nums.push(i + 1); shown.push(k); } });
-    const whole = from === 1 && to === n;
-    drawGraph($('#cz-graph'), shown, { by: 'problem', nums,
-      title: `Percent of steps by problem · ${whole ? (n === 1 ? 'the one problem' : `all ${n} problems`) : from === to ? `problem ${from}` : `problems ${from} to ${to}`} · ${$('#cz-name').value || 'this canvas'}` });
+    const P = skillPanel($('#sk-canvas'), 'canvas');
+    P.again = () => renderCanvasSkills(id);
+    renderSkillPanel(P, c, S, canvasChecks(S, id), { key: id, name: $('#cz-name').value || 'this canvas', ordered: true,
+      empty: 'No skill checks on this canvas yet. Open the canvas and pick the <strong>Skill check</strong> tool.' });
   }
-  let czRange = { id: null, from: 0, to: 0 };
   const clampN = (v, a, b) => Math.min(b, Math.max(a, Math.round(+v) || a));
 
   // ---------- opening a canvas: the board ----------
@@ -714,7 +747,7 @@
     });
     addEventListener('resize', layoutPanels);
     buildNotesPanel(c);
-    buildLibPanel(R, 'res-panel', 'Resources', 'Your resources', 'No resources yet. Add them on your Home page.');
+    buildLibPanel(R, 'res-panel', 'Resources', 'Your resources', 'No resources yet. Add them from Resources, on the left.');
     buildLibPanel(L, 'files-panel', 'Files', "This classroom's files", 'No files yet. Drop pictures or PDFs on the board, or add them on the classroom\'s page.',
       '<label class="toggle small-toggle rp-only"><input type="checkbox"> Only this canvas</label>');
     buildSkillPanel(c);
@@ -968,7 +1001,27 @@
   function buildCanvasSettings() {
     const seg = (box, k) => { for (const b of $$('button', box)) b.addEventListener('click', () => setSetting(k, b.dataset.v)); };
     seg($('#set-tb'), 'tb');
-    seg($('#set-stu'), 'stuStart');
+    // A new student: tool, colour (which hands them the pen, as on a canvas), thickness, and the switches.
+    const stu = patch => setSetting('stu', { ...MAIN.settings.stu, ...patch });
+    for (const [t, n] of B.studentTools) {
+      const b = el('button', { type: 'button', 'data-v': t }, n);
+      b.addEventListener('click', () => stu({ tool: t }));
+      $('#set-stu-tool').append(b);
+    }
+    for (const [c, n] of B.colors) {
+      const b = el('button', { type: 'button', class: 'swatch', 'aria-label': n, title: n, 'data-v': c });
+      b.style.setProperty('--c', c);
+      b.addEventListener('click', () => stu(['pen', 'hl'].includes(MAIN.settings.stu.tool) ? { color: c } : { color: c, tool: 'pen' }));
+      $('#set-stu-color').append(b);
+    }
+    B.sizeNames.forEach((n, i) => {
+      const b = el('button', { type: 'button', 'data-v': String(i) }, n);
+      b.addEventListener('click', () => stu({ size: i }));
+      $('#set-stu-size').append(b);
+    });
+    for (const [id, k] of [['#set-stu-follow', 'follow'], ['#set-stu-locktools', 'lockTools'], ['#set-stu-lockview', 'lockView'], ['#set-stu-paused', 'paused']])
+      $(id).addEventListener('change', e => stu({ [k]: e.target.checked }));
+    $('#set-stu-reset').addEventListener('click', () => setSetting('stu', { ...STU_USUAL, color: B.colors[0][0] }));
     for (const [box, k] of [['#set-pen', 'pen'], ['#set-hl', 'hl']]) for (const [c, n] of B.colors) {
       const b = el('button', { type: 'button', class: 'swatch', 'aria-label': n, title: n, 'data-v': c });
       b.style.setProperty('--c', c);
@@ -989,7 +1042,12 @@
     applyPaint();
     for (const b of $$('.praise-on')) b.checked = !!S.praise;
     const mark = (box, v) => { for (const b of $$('[data-v]', $(box))) b.setAttribute('aria-pressed', String(b.dataset.v === String(v))); };
-    mark('#set-tb', S.tb); mark('#set-stu', S.stuStart);
+    mark('#set-tb', S.tb);
+    const U = S.stu;
+    mark('#set-stu-tool', U.tool); mark('#set-stu-color', U.color); mark('#set-stu-size', U.size);
+    $('#set-stu-follow').checked = U.follow; $('#set-stu-locktools').checked = U.lockTools;
+    $('#set-stu-lockview').checked = U.lockView; $('#set-stu-paused').checked = U.paused;
+    $('#set-stu-reset').hidden = Object.entries({ ...STU_USUAL, color: B.colors[0][0] }).every(([k, v]) => U[k] === v);
     mark('#set-pen', S.pen); mark('#set-hl', S.hl); mark('#set-pen-size', S.penSize); mark('#set-hl-size', S.hlSize);
     $('#set-paper').value = S.paper;
     $('#set-rm-auto').checked = !!S.rmAuto;
@@ -1063,7 +1121,7 @@
     for (const [sel, r] of Object.entries((MAIN.settings && MAIN.settings.paint) || {})) {
       try { document.querySelector(sel); } catch { continue; }
       if (r.bg) rules.push(`${sel}{background:${r.bg}!important}`);
-      if (r.fg) rules.push(`${sel}{color:${r.fg}!important;--ink:${r.fg};--muted:color-mix(in srgb,${r.fg} 78%,transparent)}`);
+      if (r.fg) rules.push(`${sel}{color:${r.fg}!important;--ink:${r.fg};--head:${r.fg};--muted:color-mix(in srgb,${r.fg} 78%,transparent)}`);
       if (r.bd) rules.push(r.ring ? `${sel}{box-shadow:inset 0 0 0 2px ${r.bd}!important}` : `${sel}{border-color:${r.bd}!important}`);
     }
     st.textContent = rules.join('\n');
@@ -1334,7 +1392,7 @@
     for (const ul of $$('.idea-list')) renderIdeas(ul);
     const none = $('#home-ideas-none');
     if (none) none.hidden = MAIN.ideas.length > 0;
-    for (const b of [$('#ideas-export'), $('#ideas-clear')]) if (b) b.hidden = !MAIN.ideas.length;
+    if ($('#ideas-more')) $('#ideas-more').hidden = !MAIN.ideas.length;
   }
   function renderIdeas(ul) {
     ul.replaceChildren(...[...MAIN.ideas].sort((a, b) => b.added - a.added).map(i => {
@@ -1612,9 +1670,10 @@
     }, true);
   }
 
-  // ---------- skills on the classroom's page ----------
-  const skFilters = new Set();        // problem tags the graph is showing (none: every problem)
-  // Which lesson days the classroom graph shows: all, the last few weeks or months, or dates chosen.
+  // ---------- skills: one panel for a classroom's page (all its problems) and a canvas's page (that canvas's) ----------
+  // Both pages draw this same panel, so they have the same filters and the same insights, and a change to how the
+  // skills are looked at changes both.
+  // Which lesson days a graph by day shows: all, the last few weeks or months, or dates chosen (the same on every page).
   let skRange = { pick: 'all', from: '', to: '' };
   try { skRange = { ...skRange, ...JSON.parse(localStorage.getItem('rtn-teach-sk-range') || '{}') }; } catch { /* the default */ }
   const isoOf = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -1628,29 +1687,94 @@
     }
     return { from: '', to: '' };
   }
-  function saveRange() { localStorage.setItem('rtn-teach-sk-range', JSON.stringify(skRange)); renderSkills(); }
+  function saveRange() { localStorage.setItem('rtn-teach-sk-range', JSON.stringify(skRange)); skAgain(); }
   // Sep 1 – Dec 5, 2026 (the year once, when both are in it).
   function spanText(a, b) {
     if (!b || a === b) return dayText(a);
     const A = dayText(a), B = dayText(b);
     return a.slice(0, 4) === b.slice(0, 4) ? `${A.replace(/,? \d{4}$/, '')} – ${B}` : `${A} – ${B}`;
   }
-  let skReviewAt = 0, skStepSort = localStorage.getItem('rtn-teach-sk-sort') || 'used';
-  async function renderSkills() {
-    const c = current, S = await skillsOf(c);
-    if (current !== c) return;
-    const checks = S.checks.slice().sort((a, b) => (a.date || '').localeCompare(b.date || '') || a.created - b.created);
-    $('#sk-count').textContent = checks.length ? `${checks.length} problem${checks.length > 1 ? 's' : ''}` : '';
-    $('#sk-empty').hidden = checks.length > 0;
-    $('#sk-body').hidden = !checks.length;
+  let skStepSort = localStorage.getItem('rtn-teach-sk-sort') || 'used';
+  const skPanels = {};
+  // Redraw whichever panel is showing (after a change that touches every page, like the lesson days).
+  function skAgain() { for (const P of Object.values(skPanels)) if (P.again && !P.box.closest('[hidden]')) P.again(); }
+  // The panel's frame, made once per page; renderSkillPanel fills it.
+  function skillPanel(box, scope) {
+    if (skPanels[scope]) return skPanels[scope];
+    const P = { box, scope, filters: new Set(), reviewAt: 0, nums: { key: null, from: 0, to: 0 }, again: null,
+      axis: localStorage.getItem('rtn-teach-sk-axis-' + scope) || (scope === 'canvas' ? 'problem' : 'day') };
+    if (!['day', 'problem'].includes(P.axis)) P.axis = 'day';
+    box.innerHTML = `
+      <div class="card-head"><h3>Skills</h3><span class="muted sk-count"></span></div>
+      <p class="muted sk-empty"></p>
+      <div class="sk-body" hidden>
+        <div class="sk-review" hidden></div>
+        <div class="sk-graph-head">
+          <h4>Over time</h4>
+          <div class="set-seg sk-axis" role="group" aria-label="What runs along the bottom of the graph">
+            <button type="button" data-v="day">By lesson day</button><button type="button" data-v="problem">By problem</button>
+          </div>
+        </div>
+        <div class="sk-dates sk-xrange">
+          <select class="sk-range-pick" aria-label="Which lesson days the graph shows">
+            <option value="all">All time</option><option value="4w">Last 4 weeks</option><option value="3m">Last 3 months</option>
+            <option value="6m">Last 6 months</option><option value="custom">Dates I choose…</option>
+          </select>
+          <span class="sk-dates sk-day-pick"><label>From <input type="date" class="sk-from"></label><label>to <input type="date" class="sk-to"></label></span>
+          <span class="sk-dates sk-num-pick">
+            <label>Problems <input type="number" min="1" step="1" class="sk-num sk-nfrom" aria-label="From problem"></label>
+            <label>to <input type="number" min="1" step="1" class="sk-num sk-nto" aria-label="To problem"></label>
+            <button type="button" class="link-btn sk-nall">All</button>
+          </span>
+        </div>
+        <div class="sk-graph"></div>
+        <div class="sk-tags"></div>
+        <div class="sk-order" hidden>
+          <h4>Problems, in the order you did them</h4>
+          <p class="muted card-note">The same order as the Skill check window on the board. Drag <span aria-hidden="true">⠿</span> to change it; click one to open it.</p>
+          <div class="sk-order-list"></div>
+        </div>
+        <h4>By tag</h4>
+        <div class="sk-bytag"></div>
+      </div>`;
+    const q = sel => box.querySelector(sel), again = () => P.again && P.again();
+    for (const b of box.querySelectorAll('.sk-axis button')) b.addEventListener('click', () => {
+      P.axis = b.dataset.v;
+      localStorage.setItem('rtn-teach-sk-axis-' + scope, P.axis);
+      again();
+    });
+    q('.sk-range-pick').addEventListener('change', e => {
+      skRange.pick = e.target.value;
+      if (skRange.pick === 'custom' && !skRange.from && !skRange.to) { const d = new Date(); skRange.to = isoOf(d); d.setMonth(d.getMonth() - 1); skRange.from = isoOf(d); }
+      saveRange();
+    });
+    q('.sk-from').addEventListener('change', e => { skRange.from = e.target.value; saveRange(); });
+    q('.sk-to').addEventListener('change', e => { skRange.to = e.target.value; saveRange(); });
+    for (const [sel, key] of [['.sk-nfrom', 'from'], ['.sk-nto', 'to']]) q(sel).addEventListener('input', e => {
+      if (e.target.value === '') return;
+      P.nums[key] = +e.target.value;
+      again();
+    });
+    q('.sk-nall').addEventListener('click', () => { P.nums.from = P.nums.to = 0; again(); });
+    return (skPanels[scope] = P);
+  }
+  // Fill a panel with these problems (in the order they were done): the untagged ones to tag, the graph with its
+  // filters (by problem tag, and along the bottom by lesson day or by problem), the tags, and the problems by tag.
+  // o: key (whose problems: a classroom or a canvas), name, empty (what to say with none), ordered (list them in order).
+  function renderSkillPanel(P, c, S, checks, o) {
+    const q = sel => P.box.querySelector(sel), again = () => P.again && P.again();
+    q('.sk-count').textContent = checks.length ? `${checks.length} problem${checks.length > 1 ? 's' : ''}` : '';
+    q('.sk-empty').innerHTML = o.empty;
+    q('.sk-empty').hidden = checks.length > 0;
+    q('.sk-body').hidden = !checks.length;
     if (!checks.length) return;
     // Problems without a tag: one at a time, tag it, then on to the next.
-    const untagged = checks.filter(k => !k.tags.length), rv = $('#sk-review');
+    const untagged = checks.filter(k => !k.tags.length), rv = q('.sk-review');
     rv.hidden = !untagged.length;
     rv.replaceChildren();
     if (untagged.length) {
-      skReviewAt = Math.min(skReviewAt, untagged.length - 1);
-      const k = untagged[skReviewAt];
+      P.reviewAt = Math.min(P.reviewAt, untagged.length - 1);
+      const k = untagged[P.reviewAt];
       const next = el('button', { type: 'button', class: 'btn sk-next' }, untagged.length > 1 ? 'Next ›' : 'Done');
       const skip = el('button', { type: 'button', class: 'link-btn' }, 'Skip for now');
       next.disabled = true;
@@ -1658,75 +1782,89 @@
       pic.append(picImg(c, k.pic, 'The problem'));
       pic.addEventListener('click', () => bigPic(c, k.pic, 'The problem'));
       const tags = tagInput(() => k.tags, v => { k.tags = v; next.disabled = !v.length; saveSkills(c); }, { c, label: 'Tag this problem', placeholder: 'What skill is this? Add a tag…' });
-      next.addEventListener('click', () => renderSkills());
-      skip.addEventListener('click', () => { skReviewAt = (skReviewAt + 1) % untagged.length; renderSkills(); });
+      next.addEventListener('click', again);
+      skip.addEventListener('click', () => { P.reviewAt = (P.reviewAt + 1) % untagged.length; again(); });
       const open = el('button', { type: 'button', class: 'link-btn' }, 'Open the whole problem');
       open.addEventListener('click', () => openCheck(c, k));
       const row = el('div', { class: 'sk-rv-row' });
       row.append(next, skip, open);
-      rv.append(el('h4', {}, `${untagged.length} problem${untagged.length > 1 ? 's' : ''} without a tag${untagged.length > 1 ? ` · ${skReviewAt + 1} of ${untagged.length}` : ''}`),
+      rv.append(el('h4', {}, `${untagged.length} problem${untagged.length > 1 ? 's' : ''} without a tag${untagged.length > 1 ? ` · ${P.reviewAt + 1} of ${untagged.length}` : ''}`),
         el('p', { class: 'muted' }, `${dayText(k.date)} · ${k.steps.length} step${k.steps.length === 1 ? '' : 's'}`), pic, tags, row);
     }
-    // The graph, and its filter: every problem, or those with one tag.
+    // The graph, and its filters: by problem tag, and along the bottom (lesson days, or problem numbers).
     const ptags = new Map();
     for (const k of checks) for (const t of k.tags) { const key = tagKey(t); if (!ptags.has(key)) ptags.set(key, { tag: t, n: 0 }); ptags.get(key).n++; }
-    for (const k of [...skFilters]) if (!ptags.has(k)) skFilters.delete(k);
-    const rg = rangeDates();
-    const shown = checks.filter(k => (!skFilters.size || k.tags.some(t => skFilters.has(tagKey(t)))) && (!rg.from || k.date >= rg.from) && (!rg.to || k.date <= rg.to));
-    $('#sk-range').value = skRange.pick;
-    $('#sk-dates').hidden = skRange.pick !== 'custom';
-    $('#sk-from').value = skRange.from || '';
-    $('#sk-to').value = skRange.to || '';
-    // The title: what's measured, along what, for which problems, over which days.
-    const days = shown.map(k => k.date).filter(Boolean).sort();
-    const from = rg.from || days[0], to = rg.to || days[days.length - 1];
-    const tagText = skFilters.size ? `problems tagged ${[...skFilters].map(k => ptags.get(k).tag).join(' or ')}` : 'every problem';
-    drawGraph($('#sk-graph'), shown, { by: 'date',
-      title: `Percent of steps by lesson day · ${tagText}${from ? ' · ' + spanText(from, to) : ''}`,
-      empty: checks.length ? 'No steps captured on these days for these problems.' : 'No steps captured yet.' });
+    for (const k of [...P.filters]) if (!ptags.has(k)) P.filters.delete(k);
+    const tagOk = k => !P.filters.size || k.tags.some(t => P.filters.has(tagKey(t)));
+    const tagText = P.filters.size ? `problems tagged ${[...P.filters].map(k => ptags.get(k).tag).join(' or ')}` : 'every problem';
+    for (const b of P.box.querySelectorAll('.sk-axis button')) b.setAttribute('aria-pressed', String(b.dataset.v === P.axis));
+    const byDay = P.axis === 'day';
+    q('.sk-range-pick').hidden = !byDay;
+    q('.sk-day-pick').hidden = !byDay || skRange.pick !== 'custom';
+    q('.sk-num-pick').hidden = byDay;
+    const empty = 'No steps captured for these problems in this range.';
+    if (byDay) {
+      const rg = rangeDates();
+      const shown = checks.filter(k => tagOk(k) && (!rg.from || k.date >= rg.from) && (!rg.to || k.date <= rg.to));
+      q('.sk-range-pick').value = skRange.pick;
+      q('.sk-from').value = skRange.from || '';
+      q('.sk-to').value = skRange.to || '';
+      const days = shown.map(k => k.date).filter(Boolean).sort();
+      const from = rg.from || days[0], to = rg.to || days[days.length - 1];
+      drawGraph(q('.sk-graph'), shown, { by: 'date', empty,
+        title: `Percent of steps by lesson day · ${tagText} · ${o.name}${from ? ' · ' + spanText(from, to) : ''}` });
+    } else {
+      // Problems are numbered in the order they were done, before any filter, so a problem keeps its number.
+      const n = checks.length;
+      if (P.nums.key !== o.key) P.nums = { key: o.key, from: 0, to: 0 };
+      let from = clampN(P.nums.from || 1, 1, n), to = clampN(P.nums.to || n, 1, n);
+      if (from > to) [from, to] = [to, from];
+      for (const [sel, v] of [['.sk-nfrom', from], ['.sk-nto', to]]) { const e = q(sel); e.max = n; if (document.activeElement !== e) e.value = v; }
+      const nums = [], shown = [];
+      checks.forEach((k, i) => { if (i + 1 >= from && i + 1 <= to && tagOk(k)) { nums.push(i + 1); shown.push(k); } });
+      const whole = from === 1 && to === n;
+      drawGraph(q('.sk-graph'), shown, { by: 'problem', nums, empty,
+        title: `Percent of steps by problem · ${tagText} · ${whole ? (n === 1 ? 'the one problem' : `all ${n} problems`) : from === to ? `problem ${from}` : `problems ${from} to ${to}`} · ${o.name}` });
+    }
+    // In order, as on the board (a canvas's page).
+    q('.sk-order').hidden = !o.ordered;
+    q('.sk-order-list').replaceChildren(...(o.ordered ? [checkList(c, S, checks, k => openCheck(c, k), again, 'cz-sk-list')] : []));
     // Problems by tag.
-    const by = $('#sk-bytag');
+    const by = q('.sk-bytag');
     by.replaceChildren();
-    for (const p of [...ptags.values()].sort((a, b) => a.tag.localeCompare(b.tag))) {
+    const group = (label, list) => {
       const det = el('details', { class: 'sk-tag' });
-      det.append(el('summary', {}, `${p.tag} (${p.n})`));
+      det.append(el('summary', {}, `${label} (${list.length})`));
       const ul = el('ul', { class: 'sk-list' });
-      for (const k of checks.filter(k => k.tags.some(t => tagKey(t) === tagKey(p.tag))).reverse()) ul.append(checkCard(c, k, () => openCheck(c, k)));
+      for (const k of list.slice().reverse()) ul.append(checkCard(c, k, () => openCheck(c, k)));
       det.append(ul);
       by.append(det);
-    }
-    if (untagged.length) {
-      const det = el('details', { class: 'sk-tag' });
-      det.append(el('summary', {}, `No tag yet (${untagged.length})`));
-      const ul = el('ul', { class: 'sk-list' });
-      for (const k of untagged.slice().reverse()) ul.append(checkCard(c, k, () => openCheck(c, k)));
-      det.append(ul);
-      by.append(det);
-    }
-    // Every tag: on problems, and on steps (with how those steps went).
+    };
+    for (const p of [...ptags.values()].sort((a, b) => a.tag.localeCompare(b.tag))) group(p.tag, checks.filter(k => k.tags.some(t => tagKey(t) === tagKey(p.tag))));
+    if (untagged.length) group('No tag yet', untagged);
+    // Every tag: on problems (each one a filter for the graph), and on steps (with how those steps went).
     const stags = new Map();
     for (const k of checks) for (const s of k.steps) for (const t of s.tags) {
       const key = tagKey(t);
       if (!stags.has(key)) stags.set(key, { tag: t, ok: 0, fix: 0, miss: 0 });
       stags.get(key)[s.kind]++;
     }
-    const all = $('#sk-tags');
+    const all = q('.sk-tags');
     all.replaceChildren();
-    // Filter by problem tag: each one turns on and off; with none on, the graph shows every problem.
     const plist = el('ul', { class: 'sk-taglist' });
     for (const p of [...ptags.values()].sort((a, b) => b.n - a.n || a.tag.localeCompare(b.tag))) {
-      const key = tagKey(p.tag), on = skFilters.has(key);
+      const key = tagKey(p.tag), on = P.filters.has(key);
       const b = el('button', { type: 'button', class: 'res-tag sk-filt' + (on ? ' on' : ''), 'aria-pressed': String(on), title: on ? 'Take this skill out of the graph' : 'Add this skill to the graph' }, `${p.tag} · ${p.n}`);
-      b.addEventListener('click', () => { if (skFilters.has(key)) skFilters.delete(key); else skFilters.add(key); renderSkills(); });
+      b.addEventListener('click', () => { if (P.filters.has(key)) P.filters.delete(key); else P.filters.add(key); again(); });
       const li = el('li');
       li.append(b);
       plist.append(li);
     }
     const fhead = el('div', { class: 'sk-sub-head' });
     fhead.append(el('h4', {}, 'Filter by Problem Tag'));
-    if (skFilters.size) {
+    if (P.filters.size) {
       const allB = el('button', { type: 'button', class: 'link-btn' }, 'Show all');
-      allB.addEventListener('click', () => { skFilters.clear(); renderSkills(); });
+      allB.addEventListener('click', () => { P.filters.clear(); again(); });
       fhead.append(allB);
     }
     // Step tags, in the order chosen.
@@ -1742,7 +1880,7 @@
     const sort = el('select', { 'aria-label': 'Order of the step tags', class: 'sk-sort' });
     for (const [k, [label]] of Object.entries(SORTS)) sort.append(el('option', { value: k }, label));
     sort.value = skStepSort;
-    sort.addEventListener('change', () => { skStepSort = sort.value; localStorage.setItem('rtn-teach-sk-sort', skStepSort); renderSkills(); });
+    sort.addEventListener('change', () => { skStepSort = sort.value; localStorage.setItem('rtn-teach-sk-sort', skStepSort); again(); });
     const slist = el('ul', { class: 'sk-taglist' });
     for (const p of [...stags.values()].sort((a, b) => SORTS[skStepSort][1](a, b) || a.tag.localeCompare(b.tag))) {
       const li = el('li', { class: 'sk-steptag' });
@@ -1756,6 +1894,16 @@
     if (stags.size > 1) shead.append(sort);
     all.append(fhead, ptags.size ? plist : el('p', { class: 'muted' }, 'No problem tags yet.'),
       shead, stags.size ? slist : el('p', { class: 'muted' }, 'None yet. Tag a step when you capture it, or open a problem.'));
+  }
+  // The classroom's page: every problem of the classroom, in the order they were done.
+  async function renderSkills() {
+    const c = current, S = await skillsOf(c);
+    if (current !== c) return;
+    const P = skillPanel($('#sk-class'), 'class');
+    P.again = renderSkills;
+    const checks = S.checks.slice().sort((a, b) => (a.date || '').localeCompare(b.date || '') || a.created - b.created);
+    renderSkillPanel(P, c, S, checks, { key: c.code, name: c.name || 'this classroom',
+      empty: 'No skill checks yet. On a canvas, pick the <strong>Skill check</strong> tool to mark a problem and each step the student takes.' });
   }
   // Percent of correct steps, corrected mistakes and mistakes: stacked bands across the lesson days (placed by date, so
   // a gap of weeks looks like weeks), or across the problems of one canvas in the order they were done; the key on
@@ -2150,8 +2298,9 @@
     setParts(R, it, rest);
     await (await dirPath('resources')).removeEntry(p.file).catch(() => {});
   }
-  async function setItemResource(L, it, on) {
-    if (on && resOfItem(L, it)) return;
+  // o: { quiet (no tag queue after), folder (where in Your resources) }
+  async function setItemResource(L, it, on, o = {}) {
+    if (on && resOfItem(L, it)) { if (o.quiet) toast(`"${it.name}" is already in Your resources.`, 2500); return; }
     const ps = partsOf(it);
     for (const p of ps) await unresource(L.c.code, p.canvas, p.file);
     if (on) {
@@ -2164,12 +2313,14 @@
         parts.push({ file: name, name: p.name || p.file, size: src.size, from: { code: L.c.code, canvas: p.canvas || '', file: p.file }, ...(p.pick ? { pick: p.pick } : {}) });
       }
       if (parts.length) {
-        const r = { id: B.randCode(8), folder: null, added: Date.now() };
+        const r = { id: B.randCode(8), folder: o.folder || null, added: Date.now() };
+        if (it.qtag) r.qtag = true;
         setParts(R, r, parts);
         if (it.named || !isStack(it)) { r.name = it.name; if (it.named) r.named = true; }
         if (tagsOf(it).length) r.tags = tagsOf(it).slice();
         R.items.push(r);
         await R.save(); R.redraw();
+        if (o.quiet) { toast(`Added "${r.name}" to Your resources.`, 2500); renderStationsSoon(); return; }
         toast(`"${r.name}" is now a resource. Give it some tags.`, 2500);
         tagNew(R, [r]);
         return;
@@ -2210,6 +2361,8 @@
   }
   // Where a classroom file came from: "Classroom" or the canvas's name.
   const placeOf = (L, it) => {
+    if (L === R && it.clipOf) return 'Question';
+    if (L === R && it.made) return 'Made here';
     if (L === R) return isStack(it) ? `Stack of ${partsOf(it).length}` : it.from && classrooms.get(it.from.code) ? nameOf(classrooms.get(it.from.code)) : it.from ? '' : 'From your computer';
     const cvs = [...new Set(partsOf(it).map(p => p.canvas || ''))];
     const one = cv => (cv ? L.names.get(cv) || 'A canvas' : 'Classroom');
@@ -2248,7 +2401,10 @@
       $('#pv-prev').onclick = () => openPreview(L, it, at - 1);
       $('#pv-next').onclick = () => openPreview(L, it, at + 1);
     }
-    $('#pv-body').replaceChildren(pdf ? el('iframe', { src: url, title: part.name }) : el('img', { src: url, alt: part.name }));
+    if (!pvBase || pvBase.it !== it) { pvSel = null; pvQ = false; }
+    const samePart = pvBase && pvBase.it === it && pvBase.at === at;
+    pvBase = { L, it, at, f, url, pdf, name: part.name, page: samePart ? pvBase.page : 0 };
+    drawBody();
     $('#pv-open').href = url;
     $('#pv-dl').href = url;
     $('#pv-dl').download = part.name;
@@ -2262,9 +2418,247 @@
     const fresh = pvItem !== it;
     pvItem = it; pvLib = L;
     if (fresh) $('#pv-tag-q').value = '';
+    qSide();
     renderTagBar();
     if (!$('#preview').open) $('#preview').showModal();
     if (fresh) $('#pv-tag-q').focus();
+  }
+  // ---------- a question out of a file ----------
+  // Box select or Free select in the preview: drag a box (or draw around) a question on a picture or a PDF page, and
+  // it's saved as a picture resource of its own (in the file's folder when the file is a resource), ready for its tags.
+  let pvBase = null, pvSel = null, pvDraw = 0, pvQ = false;
+  async function drawBody() {
+    const b = pvBase, body = $('#pv-body'), run = ++pvDraw;
+    if (!b) return;
+    for (const x of $$('#pv-select .seg')) x.setAttribute('aria-pressed', String(x.dataset.mode === pvSel));
+    body.classList.toggle('selecting', !!pvSel);
+    if (!pvSel) { $('#pv-q-pages').hidden = true; body.replaceChildren(b.pdf ? el('iframe', { src: b.url, title: b.name }) : el('img', { src: b.url, alt: b.name })); return; }
+    let src = b.url, pages = 1;
+    if (b.pdf) {
+      if (!body.querySelector('.pv-stage')) body.replaceChildren(el('p', { class: 'pv-wait' }, 'Opening the page…'));
+      else body.classList.add('pv-loading');
+      try {
+        const r = await B.pdfPage(b.f, b.page, 1600);
+        if (run !== pvDraw) return;
+        pages = r.pages;
+        src = urlPool('pv-page')(URL.createObjectURL(r.blob));
+      } catch { if (run === pvDraw) body.replaceChildren(el('p', { class: 'pv-wait' }, 'Could not open this PDF page.')); return; }
+      finally { if (run === pvDraw) body.classList.remove('pv-loading'); }
+      // The next page, ready before it's asked for.
+      if (b.page + 1 < pages) B.pdfPage(b.f, b.page + 1, 1600).catch(() => {});
+    }
+    const img = el('img', { src, alt: b.name, draggable: 'false' });
+    const layer = el('canvas', { class: 'pv-sel-layer', 'aria-label': pvSel === 'box' ? 'Drag a box around a question' : 'Draw around a question' });
+    // Page turning sits in the side, under Box select and Free select.
+    const pgs = $('#pv-q-pages');
+    pgs.hidden = !(b.pdf && pages > 1);
+    if (!pgs.hidden) {
+      const prev = el('button', { type: 'button', class: 'chip', 'aria-label': 'Previous page' }, '‹');
+      const next = el('button', { type: 'button', class: 'chip', 'aria-label': 'Next page' }, '›');
+      prev.disabled = b.page === 0; next.disabled = b.page >= pages - 1;
+      prev.addEventListener('click', () => { b.page--; drawBody(); });
+      next.addEventListener('click', () => { b.page++; drawBody(); });
+      pgs.replaceChildren(prev, el('span', {}, `Page ${b.page + 1} of ${pages}`), next);
+    }
+    body.replaceChildren(elWith('div', { class: 'pv-stage' }, img, layer));
+    wireSelect(img, layer);
+  }
+  function wireSelect(img, layer) {
+    const ctx = layer.getContext('2d');
+    let pts = null, rect = null;
+    const fit = () => {
+      const r = layer.getBoundingClientRect(), d = devicePixelRatio || 1;
+      layer.width = Math.round(r.width * d); layer.height = Math.round(r.height * d);
+      ctx.setTransform(d, 0, 0, d, 0, 0);
+      return r;
+    };
+    const at = e => [Math.max(0, Math.min(rect.width, e.clientX - rect.left)), Math.max(0, Math.min(rect.height, e.clientY - rect.top))];
+    const trace = (c, list, k = 1, ox = 0, oy = 0) => {
+      c.beginPath();
+      if (pvSel === 'box') {
+        const [a, b] = list[0], [x, y] = list[list.length - 1];
+        c.rect((Math.min(a, x) - ox) * k, (Math.min(b, y) - oy) * k, Math.abs(x - a) * k, Math.abs(y - b) * k);
+      } else {
+        list.forEach(([x, y], i) => c[i ? 'lineTo' : 'moveTo']((x - ox) * k, (y - oy) * k));
+        c.closePath();
+      }
+    };
+    const clear = () => ctx.clearRect(0, 0, rect ? rect.width : layer.width, rect ? rect.height : layer.height);
+    const paint = () => {
+      clear();
+      if (!pts || pts.length < 2) return;
+      ctx.fillStyle = 'rgba(24,22,48,.32)';
+      ctx.fillRect(0, 0, rect.width, rect.height);
+      ctx.save(); ctx.globalCompositeOperation = 'destination-out'; trace(ctx, pts); ctx.fill(); ctx.restore();
+      ctx.lineWidth = 2; ctx.strokeStyle = '#980453'; ctx.setLineDash([7, 5]); trace(ctx, pts); ctx.stroke(); ctx.setLineDash([]);
+    };
+    layer.addEventListener('pointerdown', e => {
+      if (e.button) return;
+      e.preventDefault();
+      rect = fit(); pts = [at(e)];
+      try { layer.setPointerCapture(e.pointerId); } catch { /* not a live pointer */ }
+    });
+    layer.addEventListener('pointermove', e => {
+      if (!pts) return;
+      const p = at(e);
+      if (pvSel === 'box') pts = [pts[0], p]; else pts.push(p);
+      paint();
+    });
+    layer.addEventListener('pointercancel', () => { pts = null; clear(); });
+    layer.addEventListener('pointerup', async () => {
+      if (!pts) return;
+      const got = pts; pts = null;
+      const xs = got.map(p => p[0]), ys = got.map(p => p[1]);
+      const x0 = Math.min(...xs), y0 = Math.min(...ys), x1 = Math.max(...xs), y1 = Math.max(...ys);
+      if (got.length < 2 || x1 - x0 < 12 || y1 - y0 < 12) { clear(); return; }
+      // Cut at the picture's full size; outside a free selection is white.
+      const k = img.naturalWidth / rect.width, w = Math.max(1, Math.round((x1 - x0) * k)), h = Math.max(1, Math.round((y1 - y0) * k));
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const x = c.getContext('2d');
+      x.fillStyle = '#fff'; x.fillRect(0, 0, w, h);
+      if (pvSel === 'free') { trace(x, got, k, x0, y0); x.clip(); }
+      x.drawImage(img, x0 * k, y0 * k, w, h, 0, 0, w, h);
+      const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+      if (blob) await saveClip(blob);
+      clear();
+    });
+  }
+  // One question saved at a time, so two quick selections never take the same number or file name.
+  let clipSaving = Promise.resolve();
+  function saveClip(blob) {
+    const b = pvBase;
+    if (!b) return clipSaving;
+    clipSaving = clipSaving.then(() => saveClipNow(b, blob));
+    return clipSaving;
+  }
+  async function saveClipNow(b, blob) {
+    try {
+      const d = await dirPath('resources');
+      const base = String(b.name || b.it.name || 'File').replace(/\.[a-z0-9]{2,5}$/i, '').slice(0, 60);
+      const n = clipsOf(b.L, b.it).length + 1;
+      const file = await freeName(d, `${base} question ${n}.png`);
+      await writeFile(d, file, blob);
+      const src = b.L === R ? b.it : resOfItem(b.L, b.it);
+      const r = { id: B.randCode(8), folder: src ? R.folderOf(src) : null, added: Date.now(), file, name: `${base} · question ${n}`, size: blob.size,
+        clipOf: { lib: b.L.key, id: b.it.id, part: b.at, ...(b.pdf ? { page: b.page + 1 } : {}) } };
+      R.items.push(r);
+      await R.save(); R.redraw();
+      pvDirty = true;
+      renderClips();
+      showClip(r);
+      toast(`Saved "${r.name}". Give it its tags.`, 2200);
+    } catch { toast('Could not save that question.', 4000); }
+  }
+  // The side of the preview: the file's tags, with a Tag questions button above them. Tag questions turns on Box
+  // select and lists the file's questions (drag to reorder, × to delete); a chosen question shows large, with its tags.
+  function qMode(on) {
+    pvQ = !!on && !!pvBase;
+    pvSel = pvQ ? pvSel || 'box' : null;
+    if (!pvQ && pvBase) { pvItem = pvBase.it; pvLib = pvBase.L; $('#pv-tag-q').value = ''; renderTagBar(); }
+    drawBody(); qSide();
+  }
+  function qSide() {
+    const on = pvQ, clip = on && pvItem && pvItem.clipOf ? pvItem : null, n = pvBase ? clipsOf(pvBase.L, pvBase.it).length : 0;
+    $('#preview').classList.toggle('qmode', on);
+    $('#pv-q-open').hidden = on || !pvBase || !!pvBase.it.clipOf;
+    $('#pv-q-count').hidden = !n;
+    $('#pv-q-count').textContent = `${n} tagged`;
+    $('#pv-q').hidden = !on;
+    $('#pv-tagbox').hidden = on;
+    $('#pv-tags-h').textContent = 'Tags';
+    $('#pv-tagpane').hidden = !on;
+    renderClips();
+  }
+  function showClip(r) {
+    pvItem = r; pvLib = R;
+    $('#pv-tag-q').value = '';
+    // On another page of the PDF: go there.
+    if (pvBase && pvBase.pdf && r.clipOf.page && r.clipOf.page - 1 !== pvBase.page && (r.clipOf.part || 0) === pvBase.at) { pvBase.page = r.clipOf.page - 1; drawBody(); }
+    qSide(); renderTagBar();
+    $('#pv-tag-q').focus({ preventScroll: true });
+    const li = $('#pv-clips-list .pv-q-item.on');
+    if (li) li.scrollIntoView({ block: 'nearest' });
+  }
+  function unpickClip() {
+    if (!pvBase) return;
+    pvItem = pvBase.it; pvLib = pvBase.L;
+    qSide(); renderTagBar();
+  }
+  const CLIP_TYPE = 'application/x-rtn-clip';
+  // Each question: "Question 1", the question across the whole column, then its tags. The chosen one gets the tag
+  // search right under it, and the list of tags opens in the column to its right, level with the search.
+  let tagUI = null;
+  const tagEls = () => tagUI || (tagUI = ['#pv-chosen', '#pv-no-tags', '#pv-tag-q', '#pv-tag-list'].map(x => $(x)));
+  function homeTagUI() {
+    const els = tagEls();
+    $('#pv-tagbox').append(...els);
+    els[3].style.marginTop = els[3].style.maxHeight = '';
+  }
+  function placeTagUI() {
+    const [chosen, none, q, list] = tagEls(), pane = $('#pv-tagpane');
+    const li = pvQ && pvItem && pvItem.clipOf ? $(`#pv-clips-list .pv-q-item[data-id="${pvItem.id}"]`) : null;
+    if (!li) {
+      homeTagUI();
+      pane.replaceChildren(el('p', { class: 'pv-pane-none' }, pvQ && $('#pv-clips-list').children.length ? 'Choose a question to tag it.' : 'Select a question on the page.'));
+      return;
+    }
+    li.querySelector('.pv-q-tags').replaceChildren(chosen, none);
+    li.append(q);
+    pane.replaceChildren(list);
+  }
+  function renderClips() {
+    const list = pvBase ? clipsOf(pvBase.L, pvBase.it) : [], ol = $('#pv-clips-list');
+    homeTagUI();
+    $('#pv-q-none').hidden = list.length > 0;
+    const keep = urlPool('pv-clips');
+    ol.replaceChildren(...list.map((r, i) => {
+      const li = el('li', { class: 'pv-q-item' + (pvItem === r ? ' on' : ''), draggable: 'true' });
+      li.dataset.id = r.id;
+      const pick = () => (pvItem === r ? unpickClip() : showClip(r));
+      const x = el('button', { type: 'button', class: 'x small-x', 'aria-label': `Delete question ${i + 1}`, title: 'Delete' }, '×');
+      x.addEventListener('click', e => { e.stopPropagation(); deleteClip(r, i); });
+      const head = elWith('div', { class: 'pv-q-head', title: 'Drag to reorder' }, el('span', { class: 'drag', 'aria-hidden': 'true' }, '⠿'), el('b', {}, `Question ${i + 1}`), x);
+      head.addEventListener('click', pick);
+      const pic = el('button', { type: 'button', class: 'pv-q-pic', 'aria-label': `Tag question ${i + 1}` });
+      R.file(partsOf(r)[0]).then(f => { if (f) pic.append(el('img', { src: keep(URL.createObjectURL(f)), alt: `Question ${i + 1}`, draggable: 'false' })); });
+      pic.addEventListener('click', pick);
+      const tags = el('div', { class: 'pv-q-tags' });
+      if (tagsOf(r).length) for (const t of tagsOf(r)) tags.append(el('span', { class: 'res-tag' }, t));
+      else tags.append(el('span', { class: 'pv-q-untagged' }, 'No tags yet'));
+      li.append(head, pic, tags);
+      li.addEventListener('dragstart', e => { e.dataTransfer.setData(CLIP_TYPE, r.id); e.dataTransfer.effectAllowed = 'move'; li.classList.add('dragging'); });
+      li.addEventListener('dragend', () => li.classList.remove('dragging'));
+      li.addEventListener('dragover', e => { if ([...e.dataTransfer.types].includes(CLIP_TYPE)) { e.preventDefault(); li.classList.add('drop-here'); } });
+      li.addEventListener('dragleave', e => { if (!li.contains(e.relatedTarget)) li.classList.remove('drop-here'); });
+      li.addEventListener('drop', e => { e.preventDefault(); li.classList.remove('drop-here'); moveClip(e.dataTransfer.getData(CLIP_TYPE), r); });
+      return li;
+    }));
+    placeTagUI();
+  }
+  // Questions keep their numbers in order: "… · question 1", "… · question 2".
+  function renumber(list) {
+    list.forEach((r, i) => { r.clipOf.order = i; r.name = r.name.replace(/question \d+$/, `question ${i + 1}`); });
+  }
+  async function moveClip(id, onto) {
+    if (!pvBase) return;
+    const list = clipsOf(pvBase.L, pvBase.it), m = list.find(r => r.id === id);
+    if (!m || m === onto) return;
+    const from = list.indexOf(m), to = list.indexOf(onto), rest = list.filter(r => r !== m);
+    rest.splice(rest.indexOf(onto) + (from < to ? 1 : 0), 0, m);
+    renumber(rest);
+    await R.save();
+    pvDirty = true;
+    renderClips();
+  }
+  async function deleteClip(r, i) {
+    if (!confirm(`Delete question ${i + 1}? Its picture and tags go too.`)) return;
+    if (pvItem === r) { pvItem = pvBase.it; pvLib = pvBase.L; }
+    await dropItem(R, r);
+    renumber(clipsOf(pvBase.L, pvBase.it));
+    await R.save(); R.redraw();
+    pvDirty = true;
+    qSide(); renderTagBar();
   }
   async function renameItem(L, it) {
     const n = (prompt(isStack(it) ? 'Name this stack' : 'Name this file (the file itself keeps its name)', it.name) || '').trim().slice(0, 80);
@@ -2295,7 +2689,10 @@
       if (!seen.has(k)) { seen.add(k); mine.push({ tag: t, group: 'Your tags' }); }
     }
     mine.sort((a, b) => a.tag.localeCompare(b.tag));
-    return mine.concat(list);
+    // Tags moved into another folder (Tags page) are listed there.
+    const order = tagFolders(), where = MAIN.tags.where || {};
+    const out = mine.concat(list).map(e => { const w = where[tagKey(e.tag)]; return w && order.includes(w) ? { ...e, group: w } : e; });
+    return out.map((e, i) => [order.indexOf(e.group), i, e]).sort((x, y) => x[0] - y[0] || x[1] - y[1]).map(x => x[2]);
   }
   const builtIn = k => TAG_GROUPS.some(g => (g.tags || []).some(t => tagKey(t) === k));
   // A tag never seen before goes straight into the bank, so it's offered everywhere from then on.
@@ -2362,92 +2759,130 @@
       if (c.traits) for (const [k] of TRAITS) { const nt = fix(c.traits[k]); if (nt) { c.traits[k] = nt; ch = true; } }
       if (ch) await saveClass(c, false);
     }
-    // The bank: the old name goes, the new one stays.
+    // The bank: the old name goes, the new one stays (in the same folder).
+    const was = MAIN.tags.where[fk];
+    delete MAIN.tags.where[fk];
+    if (to && was && !MAIN.tags.where[tagKey(to)]) MAIN.tags.where[tagKey(to)] = was;
     MAIN.tags.add = MAIN.tags.add.filter(v => tagKey(v) !== fk);
     if (builtIn(fk) && !MAIN.tags.hide.includes(fk)) MAIN.tags.hide.push(fk);
     if (to) bankTag(to);
     await saveClass(MAIN);
     suggestN = -1;
   }
-  let tgBusy = false;
-  async function renderTagManager() {
-    const box = $('#tg-list');
-    if (!$('#tg-box').open || tgBusy) return;
-    tgBusy = true;
-    try {
-      if (!box.childElementCount) box.append(el('p', { class: 'muted' }, 'Counting tags…'));
-      await loadTagHolders();
-    } finally { tgBusy = false; }
-    const uses = tagUses(), q = $('#tg-q').value.trim();
-    const row = e => {
-      const k = tagKey(e.tag), n = uses.get(k) || 0;
-      const li = el('li', { class: 'tg-row' });
-      const name = el('span', { class: 'tg-name' }, e.tag);
-      const count = el('span', { class: 'tg-n', title: n === 1 ? 'Used once' : `Used ${n} times` }, String(n));
-      const ren = el('button', { type: 'button', class: 'x small-x edit-x', 'aria-label': `Rename ${e.tag}`, title: 'Rename' }, '✎');
-      ren.addEventListener('click', () => editText(name, e.tag, async t => {
+  // ---------- the Tags page: folders on the left, a folder's tags on the right ----------
+  // The ready-made folders come from tags.js; your own folders sit above them. A tag can be dragged (or moved from its
+  // ⋯ menu) into any folder. Every tag is counted across resources, classroom files, skill checks and traits.
+  let tagsCounted = false, tgFolder = 'Your tags', tgBusy = false;
+  const TAG_TYPE = 'application/x-rtn-tag';
+  async function renderTagsPage() {
+    if ($('#tags-view').hidden || tgBusy) return;
+    if (!tagsCounted) {
+      tgBusy = true;
+      try { await loadTagHolders(); tagsCounted = true; } finally { tgBusy = false; }
+    }
+    const uses = tagUses(), all = allTags(), folders = tagFolders(), q = $('#tg-q').value.trim();
+    if (!folders.includes(tgFolder)) tgFolder = 'Your tags';
+    // Left: the folders, yours then the ready-made ones.
+    const nav = $('#tg-folders'), count = new Map();
+    for (const e of all) count.set(e.group, (count.get(e.group) || 0) + 1);
+    const fbtn = f => {
+      const b = elWith('button', { type: 'button', class: 'tg-f' + (f === tgFolder && !q ? ' on' : '') },
+        el('span', { class: 'tg-f-name' }, f), el('span', { class: 'tg-f-n' }, String(count.get(f) || 0)));
+      b.addEventListener('click', () => { tgFolder = f; $('#tg-q').value = ''; renderTagsPage(); });
+      b.addEventListener('dragover', e => { if ([...e.dataTransfer.types].includes(TAG_TYPE)) { e.preventDefault(); b.classList.add('drop-here'); } });
+      b.addEventListener('dragleave', () => b.classList.remove('drop-here'));
+      b.addEventListener('drop', e => { e.preventDefault(); b.classList.remove('drop-here'); const t = e.dataTransfer.getData(TAG_TYPE); if (t) moveTag(t, f); });
+      return b;
+    };
+    const mineF = ['Your tags', ...MAIN.tags.folders], ready = TAG_GROUPS.map(g => g.group);
+    nav.replaceChildren(el('p', { class: 'tg-f-h' }, 'Your folders'), ...mineF.map(fbtn), el('p', { class: 'tg-f-h' }, 'Ready-made'), ...ready.map(fbtn));
+    // Right: the folder's tags (or every tag like what's typed).
+    const list = q ? findTags(q).slice(0, 150) : all.filter(e => e.group === tgFolder);
+    $('#tg-folder-h').textContent = q ? `Tags like “${q}”` : tgFolder;
+    $('#tg-folder-n').textContent = String(list.length);
+    $('#tg-folder-more').hidden = !!q || !MAIN.tags.folders.includes(tgFolder);
+    $('#tg-add').hidden = !!q;
+    $('#tg-add-text').placeholder = `New tag in ${tgFolder}`;
+    const ul = $('#tg-list');
+    ul.replaceChildren(...list.slice().sort((x, y) => q ? 0 : (uses.get(tagKey(y.tag)) || 0) - (uses.get(tagKey(x.tag)) || 0) || x.tag.localeCompare(y.tag)).map(e => tagChip(e, uses.get(tagKey(e.tag)) || 0, !!q)));
+    const none = $('#tg-none');
+    none.hidden = list.length > 0;
+    none.textContent = q ? 'No tag like that.' : 'No tags here yet.';
+  }
+  function tagChip(e, n, showFolder) {
+    const li = el('li', { class: 'tg-chip', draggable: 'true' });
+    const name = el('span', { class: 'tg-name' }, e.tag);
+    li.append(name);
+    if (showFolder) li.append(el('span', { class: 'tg-in' }, e.group));
+    li.append(el('span', { class: 'tg-n', title: n === 1 ? 'Used once' : `Used ${n} times` }, String(n)));
+    li.addEventListener('dragstart', ev => { ev.dataTransfer.setData(TAG_TYPE, e.tag); ev.dataTransfer.effectAllowed = 'move'; li.classList.add('dragging'); });
+    li.addEventListener('dragend', () => li.classList.remove('dragging'));
+    const k = tagKey(e.tag);
+    const move = elWith('select', { class: 'more-select', 'aria-label': `Move ${e.tag} to a folder` },
+      el('option', { value: '' }, 'Move to…'), ...tagFolders().filter(f => f !== e.group).map(f => el('option', { value: f }, f)));
+    move.addEventListener('change', () => { if (move.value) { closeMenus(); moveTag(e.tag, move.value); } });
+    li.append(moreMenu([
+      ['Rename', () => editText(name, e.tag, async t => {
         t = cleanTag(t);
         const other = allTags().find(o => tagKey(o.tag) === tagKey(t) && tagKey(o.tag) !== k);
-        if (other && !confirm(`"${other.tag}" is already a tag. Merge "${e.tag}" into it?`)) { renderTagManager(); return; }
+        if (other && !confirm(`"${other.tag}" is already a tag. Merge "${e.tag}" into it?`)) { renderTagsPage(); return; }
         await retagAll(e.tag, other ? other.tag : t);
         toast(other ? `Merged "${e.tag}" into "${other.tag}".` : `Renamed "${e.tag}" to "${t}".`, 3500);
-        renderTagManager();
-      }, 40));
-      const merge = el('button', { type: 'button', class: 'link-btn tg-merge', title: 'Fold this tag into another one' }, 'Merge…');
-      merge.addEventListener('click', () => {
-        const f = el('form', { class: 'tg-merge-form' });
-        const inp = el('input', { list: 'tag-suggest', maxlength: '40', placeholder: 'Merge into…', 'aria-label': `Merge ${e.tag} into` });
-        const go = el('button', { type: 'submit', class: 'chip' }, 'Merge');
-        const no = el('button', { type: 'button', class: 'link-btn' }, 'Cancel');
-        no.addEventListener('click', () => renderTagManager());
-        f.addEventListener('submit', async ev => {
-          ev.preventDefault();
-          const want = cleanTag(inp.value);
-          if (!want || tagKey(want) === k) return;
-          const target = (allTags().find(o => tagKey(o.tag) === tagKey(want)) || { tag: want }).tag;
-          if (!confirm(`Merge "${e.tag}" into "${target}"? Everything tagged "${e.tag}" (${n}) gets "${target}" instead.`)) return;
-          await retagAll(e.tag, target);
-          toast(`Merged "${e.tag}" into "${target}".`, 3500);
-          renderTagManager();
-        });
-        inp.addEventListener('focus', fillSuggest);
-        f.append(inp, go, no);
-        li.replaceChildren(name, f);
-        inp.focus();
-      });
-      const del = el('button', { type: 'button', class: 'x small-x', 'aria-label': `Delete ${e.tag}`, title: 'Delete this tag' }, '×');
-      del.addEventListener('click', async () => {
+        renderTagsPage();
+      }, 40)],
+      ['Merge into another tag…', async () => {
+        const want = cleanTag(prompt(`Merge "${e.tag}" into which tag?`) || '');
+        if (!want || tagKey(want) === k) return;
+        const target = (allTags().find(o => tagKey(o.tag) === tagKey(want)) || { tag: want }).tag;
+        if (!confirm(`Merge "${e.tag}" into "${target}"? Everything tagged "${e.tag}" (${n}) gets "${target}" instead.`)) return;
+        await retagAll(e.tag, target);
+        toast(`Merged "${e.tag}" into "${target}".`, 3500);
+        renderTagsPage();
+      }],
+      elWith('label', { class: 'more-item more-pick' }, move),
+      ['Delete', async () => {
         if (!confirm(n ? `Delete the tag "${e.tag}"? It comes off the ${n} thing${n === 1 ? '' : 's'} that ${n === 1 ? 'has' : 'have'} it.` : `Delete the tag "${e.tag}"?`)) return;
         await retagAll(e.tag, null);
-        renderTagManager();
-      });
-      li.append(name, count, ren, merge, del);
-      return li;
-    };
-    box.replaceChildren();
-    if (q) {
-      const hits = findTags(q).slice(0, 60);
-      const ul = el('ul', { class: 'tg-ul' });
-      ul.append(...hits.map(row));
-      box.append(hits.length ? ul : el('p', { class: 'muted' }, 'No tag like that. Add it above.'));
-      return;
-    }
-    const groups = new Map();
-    for (const e of allTags()) { if (!groups.has(e.group)) groups.set(e.group, []); groups.get(e.group).push(e); }
-    for (const [g, list] of groups) {
-      const det = el('details', { class: 'tg-group' });
-      if (g === 'Your tags') det.open = true;
-      const used = list.reduce((a, e) => a + (uses.has(tagKey(e.tag)) ? 1 : 0), 0);
-      const sum = el('summary', {}, `${g} `);
-      sum.append(el('span', { class: 'muted' }, `${list.length} tag${list.length === 1 ? '' : 's'}${used ? `, ${used} in use` : ''}`));
-      det.append(sum);
-      const ul = el('ul', { class: 'tg-ul' });
-      // Built lazily: a group's tags are drawn the first time it is opened.
-      const fill = () => { if (!ul.childElementCount) ul.append(...list.slice().sort((a, b) => (uses.get(tagKey(b.tag)) || 0) - (uses.get(tagKey(a.tag)) || 0) || a.tag.localeCompare(b.tag)).map(row)); };
-      if (det.open) fill(); else det.addEventListener('toggle', fill, { once: true });
-      det.append(ul);
-      box.append(det);
-    }
+        renderTagsPage();
+      }, true],
+    ], `More for ${e.tag}`));
+    return li;
+  }
+  // Every folder, in order: Your tags, your own folders, then the ready-made ones.
+  const tagFolders = () => ['Your tags', ...MAIN.tags.folders, ...TAG_GROUPS.map(g => g.group)];
+  const homeFolder = k => (TAG_GROUPS.find(g => (g.tags || []).some(t => tagKey(t) === k)) || { group: 'Your tags' }).group;
+  function moveTag(tag, folder) {
+    const k = tagKey(tag);
+    bankTag(tag);
+    if (folder === homeFolder(k)) delete MAIN.tags.where[k]; else MAIN.tags.where[k] = folder;
+    saveSoon(MAIN); suggestN = -1;
+    toast(`Moved "${tag}" to ${folder}.`, 2200);
+    renderTagsPage();
+  }
+  function wireTagsPage() {
+    { let tq; $('#tg-q').addEventListener('input', () => { clearTimeout(tq); tq = setTimeout(renderTagsPage, 150); }); }
+    $('#tg-new-folder').addEventListener('click', () => {
+      const n = cleanTag(prompt('Name the new folder') || '');
+      if (!n) return;
+      if (tagFolders().some(f => f.toLowerCase() === n.toLowerCase())) { toast(`There's already a folder called "${n}".`, 3000); return; }
+      MAIN.tags.folders.push(n); tgFolder = n; $('#tg-q').value = '';
+      saveSoon(MAIN); renderTagsPage();
+    });
+    $('#tg-folder-rename').addEventListener('click', () => {
+      const old = tgFolder, n = cleanTag(prompt('Rename this folder', old) || '');
+      if (!n || n === old) return;
+      if (tagFolders().some(f => f.toLowerCase() === n.toLowerCase() && f !== old)) { toast(`There's already a folder called "${n}".`, 3000); return; }
+      MAIN.tags.folders = MAIN.tags.folders.map(f => (f === old ? n : f));
+      for (const [k, v] of Object.entries(MAIN.tags.where)) if (v === old) MAIN.tags.where[k] = n;
+      tgFolder = n; saveSoon(MAIN); suggestN = -1; renderTagsPage();
+    });
+    $('#tg-folder-delete').addEventListener('click', () => {
+      const f = tgFolder;
+      if (!confirm(`Delete the folder "${f}"? Its tags go back to their usual folders; no tag is deleted.`)) return;
+      MAIN.tags.folders = MAIN.tags.folders.filter(x => x !== f);
+      for (const [k, v] of Object.entries(MAIN.tags.where)) if (v === f) delete MAIN.tags.where[k];
+      tgFolder = 'Your tags'; saveSoon(MAIN); suggestN = -1; renderTagsPage();
+    });
   }
 
   // Tags for what's typed: every word has to start a word of the tag, or a word of its area ("geo" finds all of geometry).
@@ -2577,11 +3012,21 @@
       if (e.key === 'ArrowLeft' && !$('#pv-prev').disabled) $('#pv-prev').click();
       if (e.key === 'ArrowRight' && !$('#pv-next').disabled) $('#pv-next').click();
     });
+    for (const [id, mode] of [['#pv-sel-box', 'box'], ['#pv-sel-free', 'free']]) {
+      $(id).dataset.mode = mode;
+      $(id).addEventListener('click', () => { pvSel = mode; drawBody(); });
+    }
+    $('#pv-q-open').addEventListener('click', () => qMode(true));
+    $('#pv-q-done').addEventListener('click', () => qMode(false));
     d.addEventListener('close', () => {
-      $('#pv-body').replaceChildren(); urlPool('preview');
-      const L = pvLib;
-      pvQueue = null; pvItem = null; pvLib = null;
-      if (pvDirty && L) { pvDirty = false; L.redraw(); }
+      $('#pv-body').replaceChildren(); $('#pv-body').classList.remove('selecting');
+      for (const p of ['preview', 'pv-page', 'pv-clips']) urlPool(p);
+      const libs = new Set([pvLib, pvBase && pvBase.L].filter(Boolean));
+      pvQueue = null; pvItem = null; pvLib = null; pvBase = null; pvSel = null; pvQ = false; pvDraw++;
+      d.classList.remove('qmode');
+      homeTagUI(); $('#pv-tagpane').hidden = true; $('#pv-q-pages').hidden = true;
+      if (pvDirty) { pvDirty = false; for (const L of libs) L.redraw(); R.redraw(); }
+      renderStationsSoon();
     });
     wireTags();
   }
@@ -2611,11 +3056,12 @@
     const keep = urlPool(o.pool), q = o.q ? o.q.value : '', filter = o.filter || (() => true);
     const items = L.items.filter(filter);
     o.box.replaceChildren();
-    if (o.none) o.none.hidden = items.length > 0 || (!o.filter && L.folders.length > 0);
-    if (o.q) o.q.hidden = !items.length;
+    if (o.none) o.none.hidden = items.length > 0 || (!narrowed(o) && L.folders.length > 0);
+    if (o.q && !o.keepQ) o.q.hidden = !items.length;
     if (q.trim() && items.length) {
       // Searching: the matches in one list, each with the folder it's in.
       const hits = searchLib(L, q, filter);
+      if (o.sort) hits.sort(o.sort);
       if (!hits.length) { o.box.append(el('p', { class: 'muted' }, 'Nothing matches. Try fewer letters, or another tag.')); return; }
       o.box.append(el('p', { class: 'muted res-where' }, `${hits.length} match${hits.length > 1 ? 'es' : ''}`));
       const ul = el('ul', { class: 'files res-list' });
@@ -2623,8 +3069,10 @@
       o.box.append(ul);
       return;
     }
-    if (items.length || (!o.filter && L.folders.length)) o.box.append(folderSection(L, null, keep, o));
+    if (items.length || (!narrowed(o) && L.folders.length)) o.box.append(folderSection(L, null, keep, o));
   }
+  // Folders with nothing to show are left out while a filter is on.
+  const narrowed = o => (o.narrow != null ? o.narrow : !!o.filter);
   let draggingRes = null;               // { L, it } being dragged (its id can't be read until the drop)
   function folderSection(L, id, keep, o) {
     const f = L.folderById(id), shut = !!f && closed.has(id), filter = o.filter || (() => true);
@@ -2635,16 +3083,12 @@
       tog.addEventListener('click', () => { if (shut) closed.delete(id); else closed.add(id); saveClosed(); L.redraw(); });
       const n = L.countAll(id, filter);
       head.append(tog, el('span', { class: 'folder-icon', 'aria-hidden': 'true' }), el('h3', {}, f.name), el('span', { class: 'muted res-count' }, `${n} file${n === 1 ? '' : 's'}`));
-      const sub = el('button', { type: 'button', class: 'link-btn' }, '+ Folder');
-      sub.title = `New folder inside ${f.name}`;
-      sub.addEventListener('click', () => newFolder(L, id));
-      const ren = el('button', { type: 'button', class: 'link-btn' }, 'Rename');
-      ren.addEventListener('click', async () => {
+      // A folder's ⋯: a folder inside it, its name, and deleting it.
+      const rename = async () => {
         const name = (prompt('Folder name', f.name) || '').trim().slice(0, 60);
         if (name) { f.name = name; await L.save(); L.redraw(); }
-      });
-      const del = el('button', { type: 'button', class: 'link-btn danger' }, 'Delete folder');
-      del.addEventListener('click', async () => {
+      };
+      const remove = async () => {
         const files = L.filesIn(id), subs = L.subfolders(id), up = L.parentOf(f);
         const what = [files.length && `${files.length} file${files.length > 1 ? 's' : ''}`, subs.length && `${subs.length} folder${subs.length > 1 ? 's' : ''}`].filter(Boolean).join(' and ');
         if (what && !confirm(`Delete the folder "${f.name}"? Its ${what} move to ${up ? `"${L.folderById(up).name}"` : '"Not in a folder"'}. No files are deleted.`)) return;
@@ -2653,14 +3097,17 @@
         L.folders = L.folders.filter(x => x !== f);
         closed.delete(id); saveClosed();
         await L.save(); L.redraw();
-      });
-      head.append(sub, ren, del);
+      };
+      const more = moreMenu([['+ Folder inside', () => newFolder(L, id)], ['Rename', rename], ['Delete folder', remove, true]], `More for the folder ${f.name}`);
+      more.classList.add('res-folder-more');
+      head.append(more);
       head.addEventListener('dragstart', e => { e.stopPropagation(); e.dataTransfer.setData(FOLDER_TYPE, L.key + '#' + id); e.dataTransfer.effectAllowed = 'move'; sec.classList.add('dragging'); });
       head.addEventListener('dragend', () => sec.classList.remove('dragging'));
       sec.append(head);
     }
     if (!shut) {
-      const files = L.filesIn(id, filter), subs = L.subfolders(id).filter(s => !o.filter || L.countAll(s.id, filter) > 0);
+      const files = L.filesIn(id, filter), subs = L.subfolders(id).filter(s => !narrowed(o) || L.countAll(s.id, filter) > 0);
+      if (o.sort) files.sort(o.sort);
       if (!f && files.length) sec.append(el('h3', { class: 'res-loose-h' }, 'Not in a folder'));
       const ul = el('ul', { class: 'files res-list' });
       for (const it of files) ul.append(libRow(L, it, keep, o));
@@ -2693,6 +3140,11 @@
         if (id && L.within(id, moving.id)) { toast("A folder can't go inside itself."); return; }
         moving.parent = id;
         if (id) closed.delete(id);
+      } else if (t.includes(RES_TYPE) && key !== L.key) {
+        // A classroom's file dropped into Your resources: a copy goes in this folder.
+        const SL = L === R && libByKey(key), si = SL && SL.byId(oid);
+        if (si) await toResources(SL, si, id);
+        return;
       } else if (t.includes(RES_TYPE)) {
         const it = key === L.key && L.byId(oid);
         if (!it || L.folderOf(it) === id) return;
@@ -2747,49 +3199,37 @@
       }
       top.append(tg);
     }
-    const tagBtn = el('button', { type: 'button', class: 'link-btn' }, 'Tags');
-    tagBtn.title = 'Add or remove tags';
-    tagBtn.addEventListener('click', () => openPreview(L, it));
-    const ren = el('button', { type: 'button', class: 'link-btn' }, 'Rename');
-    ren.title = 'Change the name shown here (the file itself keeps its name)';
-    ren.addEventListener('click', () => renameItem(L, it));
-    const move = el('select', { 'aria-label': `Folder for ${it.name}`, class: 'res-move' });
-    move.append(el('option', { value: '' }, 'Not in a folder'), ...L.folderList().map(({ f, depth }) => el('option', { value: f.id }, '  '.repeat(depth) + f.name)));
-    move.value = L.folderOf(it) || '';
-    move.addEventListener('change', async () => { it.folder = move.value || null; await L.save(); L.redraw(); });
-    const x = el('button', { type: 'button', class: 'x small-x', 'aria-label': `Remove "${it.name}"`, title: L === R ? 'Remove from resources' : 'Delete this file' }, '×');
-    x.addEventListener('click', async () => {
+    // What can be done with it, behind ⋯: tags, rename, keep as a resource, unstack, move to a folder, remove.
+    const remove = async () => {
       const n = partsOf(it).length;
       if (L === R) {
         if (!confirm(`Remove "${it.name}"${n > 1 ? ` (a stack of ${n} files)` : ''} from your resources?${partsOf(it).some(p => p.from) ? ' Files from a classroom stay in that classroom, if it is still there.' : ''}`)) return;
       } else if (!confirm(`Delete "${it.name}"${n > 1 ? ` (a stack of ${n} files)` : ''} from this classroom's folder for good? Anything already on a board stays there.${resOfItem(L, it) ? ' Your copy in resources stays too.' : ''}`)) return;
       await dropItem(L, it);
       await L.save(); L.redraw();
-    });
+    };
+    const move = elWith('select', { 'aria-label': `Folder for ${it.name}`, class: 'more-select' },
+      el('option', { value: '' }, 'Not in a folder'), ...L.folderList().map(({ f, depth }) => el('option', { value: f.id }, '  '.repeat(depth) + f.name)));
+    move.value = L.folderOf(it) || '';
+    move.addEventListener('change', async () => { closeMenus(); it.folder = move.value || null; await L.save(); L.redraw(); });
+    const items = [['Tags', () => openPreview(L, it)], ...(it.clipOf ? [] : [['Edit in resource maker', () => editInMaker(L, it)]]), ['Rename', () => renameItem(L, it)]];
+    if (L !== R) {
+      const on = !!resOfItem(L, it);
+      items.push([on ? 'Take out of resources' : 'Keep as a resource', async () => {
+        try { await setItemResource(L, it, !on); } catch { toast('Could not copy that file.', 4000); }
+        L.redraw();
+      }]);
+    }
+    if (isStack(it)) items.push(['Unstack', () => unstack(L, it)]);
+    items.push(elWith('label', { class: 'more-item more-pick' }, move));
+    items.push([L === R ? 'Remove from resources' : 'Delete this file', remove, true]);
+    const more = moreMenu(items, `More for ${it.name}`);
+    more.classList.add('res-more');
     li.append(el('span', { class: 'drag', 'aria-hidden': 'true' }, '⠿'), th, main);
     acts.append(el('span', { class: 'muted file-size' }, placeOf(L, it)));
-    if (L !== R) {
-      // Keep a copy with your resources (a stack as one stacked resource).
-      const lab = el('label', { class: 'res-check', title: 'Keep a copy with your resources' });
-      const box = el('input', { type: 'checkbox' });
-      box.checked = !!resOfItem(L, it);
-      box.addEventListener('change', async () => {
-        box.disabled = true;
-        try { await setItemResource(L, it, box.checked); } catch { box.checked = !box.checked; toast('Could not copy that file.', 4000); }
-        box.disabled = false;
-      });
-      lab.append(box, ' Resource');
-      acts.append(lab);
-    }
-    acts.append(tagBtn, ren);
-    if (isStack(it)) {
-      const un = el('button', { type: 'button', class: 'link-btn' }, 'Unstack');
-      un.title = 'Split this stack back into separate files';
-      un.addEventListener('click', () => unstack(L, it));
-      acts.append(un);
-    }
-    acts.append(move);
-    li.append(x);
+    if (!it.clipOf) acts.append(qtCheck(L, it));
+    if (L !== R && resOfItem(L, it)) acts.append(el('span', { class: 'res-kept', title: 'A copy is with your resources' }, 'Resource'));
+    li.append(more);
     return li;
   }
   async function newFolder(L, parent = null) {
@@ -2846,7 +3286,7 @@
   // While files are dragged over the dashboard: on Home, a classroom or a canvas, a hint where they'll go;
   // elsewhere, the browser mustn't open them.
   function dropTarget() {
-    if (!$('#home').hidden) return { L: R, text: 'Drop pictures or PDFs to add them to your resources.' };
+    if (!$('#res-view').hidden) return { L: R, text: 'Drop pictures or PDFs to add them to your resources.' };
     if (current && !$('#class-view').hidden) return { L: classLibs.get(current.code), text: `Drop pictures or PDFs to add them to ${nameOf(current)}.` };
     if (current && shownCanvas && !$('#canvas-view').hidden) return { L: classLibs.get(current.code), canvas: shownCanvas.id, text: `Drop pictures or PDFs to add them to this canvas.` };
     return null;
@@ -2872,8 +3312,752 @@
     });
   }
   // Home: your resources.
+  // Your resources: questions cut from files live in Tagged questions, not here.
   function renderResources() {
-    mountLib(R, { box: $('#res-folders'), q: $('#res-q'), none: $('#res-none'), pool: 'home-res' });
+    const v = stView('res'), sorter = stSorter(v);
+    mountLib(R, { box: $('#res-folders'), q: $('#res-q'), none: $('#res-none'), pool: 'home-res', keepQ: true,
+      filter: it => !it.clipOf && stMatch({ ...v, q: '' }, R, it), narrow: !!(v.code || v.qt), sort: (a, b) => sorter({ it: a }, { it: b }) });
+    $('#str-n').textContent = String(R.items.filter(it => !it.clipOf).length);
+  }
+  // ---------- Resources: three stations, the tagged questions, and making a resource ----------
+  // Canvas files: every file from every classroom. Your resources: the folders of resources (drag files in). Work
+  // station: files being worked on now (sorted by when they were put there). Each has search, a classroom, a sort,
+  // and "Questions tagged" (ticked on a file once its questions have been cut out and tagged).
+  const clipOrder = r => (r.clipOf && r.clipOf.order != null ? r.clipOf.order : r.added || 0);
+  const clipsOf = (L, it) => R.items.filter(r => r.clipOf && r.clipOf.lib === L.key && r.clipOf.id === it.id).sort((a, b) => clipOrder(a) - clipOrder(b));
+  const isClip = it => !!it.clipOf;
+  // The classroom a file came from ('' for one from your computer, or made here).
+  function codeOf(L, it, depth = 0) {
+    if (L !== R) return L.c.code;
+    const p = partsOf(it).find(x => x.from && x.from.code);
+    if (p) return p.from.code;
+    if (it.clipOf && depth < 3) {
+      const SL = libByKey(it.clipOf.lib), si = SL && SL.byId(it.clipOf.id);
+      if (si) return codeOf(SL, si, depth + 1);
+      if (it.clipOf.lib.startsWith('c:')) return it.clipOf.lib.slice(2);
+    }
+    return '';
+  }
+  const typeOf = it => (it.clipOf ? 'question' : isStack(it) ? 'stack' : isPdfName(partsOf(it)[0].file || '') ? 'pdf' : 'picture');
+  const TYPE_ORDER = { pdf: 0, picture: 1, stack: 2, question: 3 };
+  const stView = k => ({ q: $('#' + k + '-q').value, code: $('#' + k + '-class').value, sort: $('#' + k + '-sort').value, qt: $('#' + k + '-qt').value });
+  function stMatch(v, L, it) {
+    if (v.code && codeOf(L, it) !== v.code) return false;
+    if (v.qt === 'yes' && !it.qtag) return false;
+    if (v.qt === 'no' && it.qtag) return false;
+    return !v.q.trim() || libMatches(L, it, v.q);
+  }
+  // Entries are { L, it } (and at: when it went into the work station); when says which time to sort by.
+  const stSorter = (v, when = e => e.it.added || 0) => (a, b) =>
+    v.sort === 'name' ? byName(a.it, b.it)
+      : v.sort === 'type' ? TYPE_ORDER[typeOf(a.it)] - TYPE_ORDER[typeOf(b.it)] || byName(a.it, b.it)
+        : v.sort === 'old' ? when(a) - when(b) : when(b) - when(a);
+  function fillClassPicks() {
+    const list = [...classrooms.values()].sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
+    for (const k of ['stf', 'res', 'stw']) {
+      const sel = $('#' + k + '-class'), was = sel.value;
+      sel.replaceChildren(el('option', { value: '' }, 'All classrooms'), ...list.map(c => el('option', { value: c.code }, nameOf(c))));
+      sel.value = list.some(c => c.code === was) ? was : '';
+    }
+  }
+  // "Questions tagged": ticked once a file's questions are all cut out and tagged.
+  function qtCheck(L, it) {
+    const lab = el('label', { class: 'qt-check' + (it.qtag ? ' on' : ''), title: 'Tick once every question in this file is tagged' });
+    const box = el('input', { type: 'checkbox' });
+    box.checked = !!it.qtag;
+    box.addEventListener('change', async () => {
+      if (box.checked) it.qtag = true; else delete it.qtag;
+      lab.classList.toggle('on', box.checked);
+      await L.save();
+      renderStationsSoon();
+    });
+    lab.append(box, el('span', {}, 'Questions tagged'));
+    return lab;
+  }
+  const toResources = (L, it, folder = null) => setItemResource(L, it, true, { quiet: true, folder }).catch(() => toast('Could not copy that file.', 4000));
+  const inWork = (L, it) => MAIN.work.some(w => w.lib === L.key && w.id === it.id);
+  function toWork(L, it) {
+    if (inWork(L, it)) { toast(`"${it.name}" is already in the work station.`, 2500); return; }
+    MAIN.work.push({ lib: L.key, id: it.id, at: Date.now() });
+    saveSoon(MAIN); renderStationsSoon();
+  }
+  function unwork(L, it) {
+    MAIN.work = MAIN.work.filter(w => !(w.lib === L.key && w.id === it.id));
+    saveSoon(MAIN); renderStationsSoon();
+  }
+  // One file in Canvas files or the work station.
+  function stRow(L, it, keep, o = {}) {
+    const li = el('li', { class: 'st-item', draggable: 'true' });
+    li.addEventListener('dragstart', e => { draggingRes = { L, it }; e.dataTransfer.setData(RES_TYPE, L.key + '#' + it.id); e.dataTransfer.effectAllowed = 'copyMove'; li.classList.add('dragging'); });
+    li.addEventListener('dragend', () => { draggingRes = null; li.classList.remove('dragging'); });
+    const pic = el('button', { type: 'button', class: 'st-pic file-thumb', title: `Open ${it.name}`, 'aria-label': `Open ${it.name}` });
+    thumbInto(pic, L, it, keep);
+    pic.addEventListener('click', () => openPreview(L, it));
+    const name = el('button', { type: 'button', class: 'st-name', title: it.name }, it.name);
+    name.addEventListener('click', () => openPreview(L, it));
+    const c = classrooms.get(codeOf(L, it)), qs = clipsOf(L, it).length;
+    const info = elWith('div', { class: 'st-info' }, name,
+      el('span', { class: 'st-meta' }, [c ? nameOf(c) : L === R ? 'Your resources' : '', L === R ? '' : placeOf(L, it)].filter(Boolean).join(' · ')),
+      el('span', { class: 'st-meta' }, whenText(it.added || Date.now()) + (qs ? ` · ${qs} question${qs > 1 ? 's' : ''}` : '')));
+    const side = el('div', { class: 'st-side' });
+    info.append(side);
+    if (L !== R && resOfItem(L, it)) side.append(el('span', { class: 'res-kept', title: 'A copy is in Your resources' }, 'Resource'));
+    side.append(qtCheck(L, it));
+    const items = [['Open', () => openPreview(L, it)], ['Edit in resource maker', () => editInMaker(L, it)], ['Rename', () => renameItem(L, it).then(ok => ok && renderStationsSoon())]];
+    if (L !== R && !resOfItem(L, it)) items.push(['Add to Your resources', () => toResources(L, it)]);
+    if (o.work) items.push(['Take out of the work station', () => unwork(L, it)]);
+    else if (!inWork(L, it)) items.push(['Add to the work station', () => toWork(L, it)]);
+    li.append(pic, info, moreMenu(items, `More for ${it.name}`));
+    return li;
+  }
+  // A box that takes a file dragged from a station or a library.
+  function dropZone(box, take) {
+    const ok = e => [...e.dataTransfer.types].includes(RES_TYPE);
+    box.addEventListener('dragover', e => { if (!ok(e)) return; e.preventDefault(); box.classList.add('drop-here'); });
+    box.addEventListener('dragleave', e => { if (!box.contains(e.relatedTarget)) box.classList.remove('drop-here'); });
+    box.addEventListener('drop', e => {
+      box.classList.remove('drop-here');
+      if (!ok(e)) return;
+      e.preventDefault(); e.stopPropagation();
+      const [key, id] = String(e.dataTransfer.getData(RES_TYPE)).split('#'), L = libByKey(key), it = L && L.byId(id);
+      if (it) take(L, it);
+    });
+  }
+  function drawStation(k, rows, n, none) {
+    $('#' + k + '-list').replaceChildren(...rows);
+    $('#' + k + '-n').textContent = String(n);
+    const p = $('#' + k + '-none');
+    p.hidden = rows.length > 0;
+    p.textContent = none;
+  }
+  let stRun = 0, stTimer = 0;
+  function renderStationsSoon() { clearTimeout(stTimer); stTimer = setTimeout(renderStations, 60); }
+  async function renderStations() {
+    if ($('#res-view').hidden) return;
+    const run = ++stRun, libs = [];
+    for (const c of classrooms.values()) {
+      if (c.archived) continue;
+      try { libs.push(await classLib(c, true)); } catch { /* a classroom whose files can't be read */ }
+    }
+    if (run !== stRun) return;
+    fillClassPicks();
+    // Canvas files
+    let v = stView('stf'), keep = urlPool('st-files');
+    const all = libs.flatMap(L => L.items.map(it => ({ L, it })));
+    const files = all.filter(e => stMatch(v, e.L, e.it)).sort(stSorter(v));
+    drawStation('stf', files.slice(0, 300).map(e => stRow(e.L, e.it, keep)), files.length, all.length ? 'Nothing matches.' : 'No files yet.');
+    // Work station
+    v = stView('stw'); keep = urlPool('st-work');
+    const work = MAIN.work.map(w => { const L = libByKey(w.lib), it = L && L.byId(w.id); return it ? { L, it, at: w.at } : null; }).filter(Boolean);
+    const shown = work.filter(e => stMatch(v, e.L, e.it)).sort(stSorter(v, e => e.at));
+    drawStation('stw', shown.map(e => stRow(e.L, e.it, keep, { work: true })), shown.length, work.length ? 'Nothing matches.' : "Drag files you're working on here.");
+    renderResources();
+    renderBank();
+  }
+  function wireStations() {
+    for (const k of ['stf', 'stw']) {
+      let t;
+      $('#' + k + '-q').addEventListener('input', () => { clearTimeout(t); t = setTimeout(renderStationsSoon, 150); });
+      for (const x of ['class', 'sort', 'qt']) $('#' + k + '-' + x).addEventListener('change', renderStationsSoon);
+    }
+    for (const x of ['class', 'sort', 'qt']) $('#res-' + x).addEventListener('change', renderResources);
+    dropZone($('#st-work'), toWork);
+    dropZone($('#st-res'), (L, it) => { if (L !== R) toResources(L, it); });
+    wireBank();
+    wireMaker();
+  }
+
+  // ---------- Tagged questions: every question cut out of a file, filtered by tags ----------
+  const Q_TYPE = 'application/x-rtn-question';
+  let qbTags = [];
+  async function renderBank() {
+    // A question shows if it has any of the chosen tags; the ones with more of them come first.
+    const all = R.items.filter(isClip), want = qbTags.map(tagKey), hits = r => tagsOf(r).filter(t => want.includes(tagKey(t))).length;
+    const list = all.filter(r => !want.length || hits(r) > 0).sort((a, b) => hits(b) - hits(a) || (b.added || 0) - (a.added || 0));
+    $('#qb-n').textContent = String(list.length);
+    const chips = $('#qb-chips');
+    chips.hidden = !qbTags.length;
+    chips.replaceChildren(...qbTags.map(t => {
+      const c = el('span', { class: 'tag-chip' }, t);
+      const x = el('button', { type: 'button', 'aria-label': `Stop filtering by ${t}`, title: 'Remove' }, '×');
+      x.addEventListener('click', () => { qbTags = qbTags.filter(v => v !== t); renderBank(); });
+      c.append(x);
+      return c;
+    }));
+    const none = $('#qb-none');
+    none.hidden = list.length > 0;
+    none.textContent = all.length ? 'No question has any of these tags.' : 'Open a file and press Tag questions.';
+    const run = ++qbRun, keep = urlPool('qbank');
+    const cards = await Promise.all(list.map(r => qCard(r, keep)));
+    if (run !== qbRun) return;
+    qbCards = cards;
+    qbLayout();
+  }
+  let qbRun = 0, qbCards = [];
+  // A mosaic that scrolls sideways: questions stack in columns as tall as the window, and each column is as wide as it
+  // needs to be for its questions (each keeps its shape) to fill that height. Columns hold as many questions as keeps
+  // them near a comfortable width, so wide questions stack three or four high and a whole page stands alone.
+  const QB_GAP = 14, QB_PAD = 20, QB_EXTRA = QB_PAD + 6 + 18 + 6 + 24;   // a card's frame, name line and tag line
+  function qbLayout() {
+    const row = $('#qb-row'), cs = qbCards;
+    const H = Math.max(160, row.clientHeight - 18), T = Math.max(300, Math.min(900, H * 0.95)), cols = [];
+    for (let i = 0; i < cs.length;) {
+      let best = null, inv = 0;
+      for (let n = 1; i + n <= cs.length && n <= 8; n++) {
+        inv += 1 / cs[i + n - 1].a;
+        const room = H - n * QB_EXTRA - (n - 1) * QB_GAP;
+        if (room < n * 50) break;                              // too small to read
+        const w = room / inv, score = Math.abs(Math.log(w / T));
+        if (!best || score < best.score) best = { n, w, score };
+      }
+      if (!best) best = { n: 1, w: Math.max(120, (H - QB_EXTRA) * cs[i].a) };
+      // The last few can't fill a column: they stay a sensible width rather than stretch.
+      cols.push({ cards: cs.slice(i, i + best.n), w: Math.round(Math.min(best.w, T * 1.6)) });
+      i += best.n;
+    }
+    row.replaceChildren(...cols.map(c => {
+      const col = el('div', { class: 'qb-col' });
+      col.style.width = c.w + QB_PAD + 'px';
+      for (const k of c.cards) {
+        if (k.img) { k.img.style.width = c.w + 'px'; k.img.style.height = Math.round(c.w / k.a) + 'px'; }
+        col.append(k.node);
+      }
+      return col;
+    }));
+  }
+  // The window's height is yours: drag the bar under it (or use the arrow keys on it). Kept on this computer.
+  function wireBankSize() {
+    const box = $('#qbank'), grip = $('#qb-grip'), KEY = 'rtn-teach-qb-h';
+    const set = h => { h = Math.round(Math.max(280, Math.min(2400, h))); box.style.setProperty('--qb-h', h + 'px'); grip.setAttribute('aria-valuenow', String(h)); return h; };
+    set(Number(localStorage.getItem(KEY)) || 640);
+    const keepH = () => localStorage.setItem(KEY, String(parseInt(box.style.getPropertyValue('--qb-h'), 10)));
+    grip.addEventListener('pointerdown', e => {
+      if (e.button) return;
+      e.preventDefault();
+      const y0 = e.clientY, h0 = box.getBoundingClientRect().height;
+      try { grip.setPointerCapture(e.pointerId); } catch { /* not a live pointer */ }
+      grip.classList.add('on');
+      const move = m => set(h0 + m.clientY - y0);
+      const up = () => { grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', up); grip.removeEventListener('pointercancel', up); grip.classList.remove('on'); keepH(); };
+      grip.addEventListener('pointermove', move);
+      grip.addEventListener('pointerup', up);
+      grip.addEventListener('pointercancel', up);
+    });
+    grip.addEventListener('keydown', e => {
+      const d = { ArrowUp: -40, ArrowDown: 40 }[e.key];
+      if (!d) return;
+      e.preventDefault();
+      set(box.getBoundingClientRect().height + d); keepH();
+    });
+    let raf = 0, lastH = 0;
+    new ResizeObserver(() => {
+      const h = $('#qb-row').clientHeight;
+      if (h === lastH) return;
+      lastH = h;
+      cancelAnimationFrame(raf); raf = requestAnimationFrame(qbLayout);
+    }).observe($('#qb-row'));
+  }
+  async function qCard(r, keep) {
+    const card = el('div', { class: 'qb-card', draggable: 'true' });
+    card.addEventListener('dragstart', e => { e.dataTransfer.setData(Q_TYPE, r.id); e.dataTransfer.effectAllowed = 'copy'; card.classList.add('dragging'); });
+    card.addEventListener('dragend', () => card.classList.remove('dragging'));
+    const pic = el('button', { type: 'button', class: 'qb-pic', title: `Open ${r.name}`, 'aria-label': `Open ${r.name}` });
+    pic.addEventListener('click', () => openClipSource(r));
+    let a = 2, img = null;
+    const f = await R.file(partsOf(r)[0]);
+    if (f) {
+      img = el('img', { src: keep(URL.createObjectURL(f)), alt: r.name, draggable: 'false' });
+      try { await img.decode(); a = (img.naturalWidth || 600) / (img.naturalHeight || 300); } catch { /* the usual shape */ }
+      pic.append(img);
+    }
+    const tags = el('div', { class: 'qb-tags' });
+    for (const t of tagsOf(r)) {
+      const b = el('button', { type: 'button', class: 'res-tag', title: `Only questions tagged "${t}"` }, t);
+      b.addEventListener('click', () => qbAdd(t));
+      tags.append(b);
+    }
+    if (!tagsOf(r).length) tags.append(el('span', { class: 'qb-untagged' }, 'No tags yet'));
+    card.append(pic, el('p', { class: 'qb-name', title: r.name }, r.name), tags);
+    return { node: card, img, a };
+  }
+  // A question opens in its file, with Tag questions on and the question chosen.
+  async function libFor(key) {
+    const c = String(key).startsWith('c:') && classrooms.get(key.slice(2));
+    return libByKey(key) || (c ? await classLib(c) : null);
+  }
+  async function openClipSource(r) {
+    const SL = await libFor(r.clipOf.lib);
+    const si = SL && SL.byId(r.clipOf.id);
+    if (!si) { openPreview(R, r); return; }
+    await openPreview(SL, si, r.clipOf.part || 0);
+    qMode(true);
+    showClip(r);
+  }
+  function qbAdd(t) {
+    if (!qbTags.some(x => tagKey(x) === tagKey(t))) qbTags.push(t);
+    $('#qb-q').value = '';
+    renderBank(); qbSuggest();
+  }
+  function qbSuggest() {
+    const q = tagKey($('#qb-q').value), box = $('#qb-sug'), used = new Map();
+    for (const r of R.items) if (r.clipOf) for (const t of tagsOf(r)) {
+      const k = tagKey(t);
+      if (!qbTags.some(x => tagKey(x) === k)) used.set(k, { tag: t, n: ((used.get(k) || {}).n || 0) + 1 });
+    }
+    const hits = [...used.values()].filter(e => !q || tagKey(e.tag).includes(q))
+      .sort((a, b) => (tagKey(a.tag).startsWith(q) ? 0 : 1) - (tagKey(b.tag).startsWith(q) ? 0 : 1) || b.n - a.n || a.tag.localeCompare(b.tag)).slice(0, 12);
+    box.replaceChildren(...hits.map((e, i) => {
+      const b = el('button', { type: 'button', class: 'qb-opt' + (i === 0 && q ? ' hi' : ''), role: 'option', tabindex: '-1' }, e.tag);
+      b.append(el('span', {}, String(e.n)));
+      b.addEventListener('mousedown', ev => { ev.preventDefault(); qbAdd(e.tag); });
+      return b;
+    }));
+    box.hidden = !hits.length || document.activeElement !== $('#qb-q');
+    $('#qb-q').setAttribute('aria-expanded', String(!box.hidden));
+  }
+  function wireBank() {
+    wireBankSize();
+    const q = $('#qb-q');
+    q.addEventListener('input', qbSuggest);
+    q.addEventListener('focus', qbSuggest);
+    q.addEventListener('blur', () => { $('#qb-sug').hidden = true; q.setAttribute('aria-expanded', 'false'); });
+    q.addEventListener('keydown', e => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const b = $('#qb-sug .qb-opt');
+        if (b && q.value.trim()) qbAdd(b.firstChild.textContent);
+      } else if (e.key === 'Backspace' && !q.value && qbTags.length) { qbTags.pop(); renderBank(); qbSuggest(); }
+      else if (e.key === 'Escape') { q.value = ''; q.blur(); }
+    });
+  }
+
+  // ---------- Make a resource: letter-size pages of questions and text, saved as a PDF ----------
+  // Questions are dragged in from Tagged questions; each can be moved and resized (it keeps its shape). Text boxes
+  // are typed into. Saved, every page becomes a picture in a PDF, kept in Your resources with every question's tags.
+  const PW = 612, PH = 792, TXT_PAD = 4, TXT_LH = 1.35;
+  let mkSel = null, mkK = 1;
+  const mkSave = () => saveSoon(MAIN);
+  // Pages sit side by side and scroll sideways, as big as the window's height allows.
+  const PAGE_TYPE = 'application/x-rtn-page';
+  function renderMaker() {
+    const d = MAIN.build, box = $('#mk-pages');
+    $('#mk-start').hidden = !!d;
+    $('#mk-acts').hidden = !d;
+    box.hidden = !d;
+    $('#mk-h').textContent = d ? d.name : 'Make a resource';
+    if (!d) { box.replaceChildren(); urlPool('maker'); return; }
+    const sx = box.scrollLeft;
+    mkK = Math.min(1.15, Math.max(0.5, (innerHeight - 230) / PH));
+    const k = mkK, keep = urlPool('maker');
+    box.replaceChildren(...d.pages.map((pg, pi) => {
+      const page = el('div', { class: 'mk-page' });
+      page.style.width = PW * k + 'px';
+      page.style.height = PH * k + 'px';
+      page._pg = pg;
+      if (pg.bg) {
+        const bg = el('img', { class: 'mk-bg', alt: '', draggable: 'false' });
+        page.append(bg);
+        mkBgBlob(pg.bg).then(blob => { if (blob) bg.src = keep(URL.createObjectURL(blob)); else page.append(el('span', { class: 'mk-gone mk-bg-gone' }, 'This page\u2019s file is gone.')); });
+      }
+      for (const e of pg.els) page.append(mkEl(e, pg, k, keep));
+      page.addEventListener('pointerdown', ev => { mkPg = pg; if (ev.target === page || ev.target.classList.contains('mk-bg')) { mkSel = null; mkMark(); } });
+      page.addEventListener('dragover', ev => { if ([...ev.dataTransfer.types].includes(Q_TYPE)) { ev.preventDefault(); ev.dataTransfer.dropEffect = 'copy'; page.classList.add('drop-here'); } });
+      page.addEventListener('dragleave', ev => { if (!page.contains(ev.relatedTarget)) page.classList.remove('drop-here'); });
+      page.addEventListener('drop', async ev => {
+        page.classList.remove('drop-here');
+        const id = ev.dataTransfer.getData(Q_TYPE), r = id && R.byId(id);
+        if (!r) return;
+        ev.preventDefault(); ev.stopPropagation();
+        const rect = page.getBoundingClientRect(), px = (ev.clientX - rect.left) / k, py = (ev.clientY - rect.top) / k;
+        const size = await picSize(r);
+        // About as big as it was on its page (a PDF page is cut at 1600 across), and never off the paper.
+        let w = Math.min(PW - 72, Math.max(140, size.w * PW / 1600)), h = w * size.h / size.w;
+        if (h > PH - 72) { h = PH - 72; w = h * size.w / size.h; }
+        const e = { k: 'q', id, x: Math.max(0, Math.min(PW - w, px - w / 2)), y: Math.max(0, Math.min(PH - h, py - 20)), w, h };
+        pg.els.push(e); mkSel = e;
+        mkSave(); renderMaker();
+      });
+      // The page's own bar: drag it to put the page somewhere else; ⋯ moves, copies, adds or removes pages.
+      const grab = elWith('span', { class: 'mk-grab', draggable: 'true', title: 'Drag to move this page' }, el('span', { class: 'drag', 'aria-hidden': 'true' }, '⠿'), el('span', {}, `Page ${pi + 1}`));
+      const move = to => { const [m] = d.pages.splice(pi, 1); d.pages.splice(to, 0, m); mkSave(); renderMaker(); };
+      const items = [];
+      if (pi > 0) items.push(['Move left', () => move(pi - 1)]);
+      if (pi < d.pages.length - 1) items.push(['Move right', () => move(pi + 1)]);
+      items.push(['Copy this page', () => { d.pages.splice(pi + 1, 0, JSON.parse(JSON.stringify(pg))); mkSave(); renderMaker(); }]);
+      if (mkClipboard) items.push(['Paste here', () => mkPaste(pg)]);
+      items.push(['Add a blank page after', () => { d.pages.splice(pi + 1, 0, { els: [] }); mkSave(); renderMaker(); }]);
+      if (d.pages.length > 1) items.push(['Remove page', () => {
+        if ((pg.els.length || pg.bg) && !confirm(`Remove page ${pi + 1} and everything on it?`)) return;
+        d.pages.splice(pi, 1); mkSave(); renderMaker();
+      }, true]);
+      const head = elWith('div', { class: 'mk-page-head' }, grab, moreMenu(items, `More for page ${pi + 1}`));
+      const sheet = elWith('div', { class: 'mk-sheet' }, head, page);
+      grab.addEventListener('dragstart', ev => { ev.dataTransfer.setData(PAGE_TYPE, String(pi)); ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setDragImage(sheet, 30, 14); sheet.classList.add('dragging'); });
+      grab.addEventListener('dragend', () => sheet.classList.remove('dragging'));
+      const side = ev => (ev.clientX < sheet.getBoundingClientRect().left + sheet.offsetWidth / 2 ? 'before' : 'after');
+      sheet.addEventListener('dragover', ev => {
+        if (![...ev.dataTransfer.types].includes(PAGE_TYPE)) return;
+        ev.preventDefault(); ev.dataTransfer.dropEffect = 'move';
+        const sd = side(ev);
+        sheet.classList.toggle('drop-before', sd === 'before'); sheet.classList.toggle('drop-after', sd === 'after');
+      });
+      sheet.addEventListener('dragleave', ev => { if (!sheet.contains(ev.relatedTarget)) sheet.classList.remove('drop-before', 'drop-after'); });
+      sheet.addEventListener('drop', ev => {
+        sheet.classList.remove('drop-before', 'drop-after');
+        if (![...ev.dataTransfer.types].includes(PAGE_TYPE)) return;
+        ev.preventDefault();
+        const from = Number(ev.dataTransfer.getData(PAGE_TYPE));
+        let to = pi + (side(ev) === 'after' ? 1 : 0);
+        if (!(from >= 0) || from === to || from + 1 === to) return;
+        if (from < to) to--;
+        const [m] = d.pages.splice(from, 1); d.pages.splice(to, 0, m); mkSave(); renderMaker();
+      });
+      return sheet;
+    }));
+    box.scrollLeft = sx;
+  }
+  // A page's background, when a file is being edited: a PDF's page or a picture, kept while the maker is open.
+  const mkBgs = new Map(), mkBgFiles = new Map();
+  function mkBgBlob(bg) {
+    const k = [bg.lib, bg.id, bg.part || 0, bg.page || 0].join('#');
+    if (!mkBgs.has(k)) mkBgs.set(k, (async () => {
+      const fk = [bg.lib, bg.id, bg.part || 0].join('#');
+      if (!mkBgFiles.has(fk)) mkBgFiles.set(fk, (async () => {
+        const L = await libFor(bg.lib), it = L && L.byId(bg.id), part = it && partsOf(it)[bg.part || 0];
+        return part ? { f: await L.file(part), pdf: isPdfName(part.file) } : null;
+      })());
+      const src = await mkBgFiles.get(fk);
+      if (!src || !src.f) return null;
+      return src.pdf ? (await B.pdfPage(src.f, bg.page || 0, 1700)).blob : src.f;
+    })().catch(() => null));
+    return mkBgs.get(k);
+  }
+  // Edit in resource maker: every page of the file becomes a page here, with the file as its background; questions and
+  // text go on top. Saving makes a new PDF in Your resources; the file itself doesn't change.
+  async function editInMaker(L, it) {
+    if (MAIN.build && !confirm(`Open "${it.name}" in the resource maker? "${MAIN.build.name}" is there now and will be thrown away.`)) return;
+    toast('Opening it in the resource maker…', 30000);
+    mkBgs.clear(); mkBgFiles.clear();
+    try {
+      const pages = [];
+      for (const [pi, part] of partsOf(it).entries()) {
+        if (!isPdfName(part.file)) { pages.push({ bg: { lib: L.key, id: it.id, part: pi, page: 0 }, els: [] }); continue; }
+        const f = await L.file(part);
+        if (!f) continue;
+        const n = (await B.pdfPage(f, 0, 1700)).pages;
+        for (let p = 0; p < n; p++) pages.push({ bg: { lib: L.key, id: it.id, part: pi, page: p }, els: [] });
+      }
+      if (!pages.length) { toast('Could not open that file.', 4000); return; }
+      MAIN.build = { name: it.name.replace(/\.pdf$/i, ''), from: { lib: L.key, id: it.id }, pages }; mkSel = null;
+      mkSave();
+      if ($('#preview').open) $('#preview').close();
+      if ($('#res-view').hidden) showResources(); else renderMaker();
+      toast(`"${it.name}" is in the resource maker: ${pages.length} page${pages.length > 1 ? 's' : ''}.`, 3000);
+      requestAnimationFrame(() => $('#maker').scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    } catch { toast('Could not open that file.', 4000); }
+  }
+  function picSize(r) {
+    return R.file(partsOf(r)[0]).then(f => new Promise(res => {
+      if (!f) { res({ w: 800, h: 300 }); return; }
+      const u = URL.createObjectURL(f), im = new Image();
+      im.onload = () => { res({ w: im.naturalWidth || 800, h: im.naturalHeight || 300 }); URL.revokeObjectURL(u); };
+      im.onerror = () => { res({ w: 800, h: 300 }); URL.revokeObjectURL(u); };
+      im.src = u;
+    }));
+  }
+  // A question or a text box on a page. Chosen, it has a small bar above it: Crop (questions), Copy and Cut.
+  // Drag it to move it, onto another page too; drag its corner to resize it. Cropping shows the whole question
+  // faintly, with a handle on each side to drag in or back out.
+  const NOCROP = { l: 0, t: 0, r: 0, b: 0 };
+  let mkCrop = null, mkClipboard = null, mkPg = null;
+  function mkEl(e, pg, k, keep) {
+    const n = el('div', { class: 'mk-el ' + (e.k === 'q' ? 'mk-q' : 'mk-t') + (mkSel === e ? ' on' : '') + (mkCrop === e ? ' cropping' : '') });
+    n._mk = e;
+    let img = null, ghost = null;
+    const place = () => {
+      n.style.left = e.x * k + 'px'; n.style.top = e.y * k + 'px'; n.style.width = e.w * k + 'px';
+      if (e.k === 'q') n.style.height = e.h * k + 'px';
+      n.classList.toggle('tools-below', e.y * k < 44);
+      if (img) {
+        const c = e.crop || NOCROP, fw = e.w / (1 - c.l - c.r), fh = e.h / (1 - c.t - c.b);
+        for (const m of [img, ghost]) {
+          m.style.width = fw * k + 'px'; m.style.height = fh * k + 'px';
+          m.style.left = -c.l * fw * k + 'px'; m.style.top = -c.t * fh * k + 'px';
+        }
+      }
+    };
+    const tools = el('div', { class: 'mk-tools' });
+    const tool = (text, run) => { const b = el('button', { type: 'button', class: 'mk-tool' }, text); b.addEventListener('click', run); tools.append(b); return b; };
+    if (e.k === 'q') {
+      const r = R.byId(e.id);
+      if (r) {
+        const clip = el('div', { class: 'mk-clip' });
+        img = el('img', { alt: r.name, draggable: 'false' });
+        ghost = el('img', { class: 'mk-ghost', alt: '', draggable: 'false' });
+        clip.append(img);
+        n.append(ghost, clip);
+        R.file(partsOf(r)[0]).then(f => { if (f) img.src = ghost.src = keep(URL.createObjectURL(f)); });
+      } else n.append(el('span', { class: 'mk-gone' }, 'This question was deleted.'));
+      const cb = tool(mkCrop === e ? 'Done cropping' : 'Crop', () => { mkCrop = mkCrop === e ? null : e; mkSel = e; mkMark(); });
+      cb.classList.add('mk-crop-btn');
+      for (const side of ['n', 'e', 's', 'w']) n.append(el('span', { class: 'mk-ch mk-ch-' + side, 'data-side': side, title: 'Drag to crop' }));
+    } else {
+      const t = el('div', { class: 'mk-txt', contenteditable: 'plaintext-only', spellcheck: 'true', 'aria-label': 'Text box' });
+      t.textContent = e.text || '';
+      t.style.fontSize = (e.size || 14) * k + 'px';
+      t.style.padding = TXT_PAD * k + 'px';
+      t.addEventListener('input', () => { e.text = t.innerText; mkSave(); });
+      n.append(el('div', { class: 'mk-grip', title: 'Drag to move' }), t);
+    }
+    tool('Copy', () => mkCopy(e, false));
+    tool('Cut', () => mkCopy(e, true));
+    place();
+    const x = el('button', { type: 'button', class: 'mk-x', 'aria-label': 'Remove from the page', title: 'Remove' }, '×');
+    x.addEventListener('click', () => mkRemove(e));
+    const sz = el('span', { class: 'mk-size', title: 'Drag to resize' });
+    n.append(tools, x, sz);
+    n.addEventListener('dblclick', ev => { if (e.k === 'q' && !ev.target.closest('.mk-tools')) { mkCrop = mkCrop === e ? null : e; mkSel = e; mkMark(); } });
+    n.addEventListener('pointerdown', ev => {
+      if (ev.button || ev.target.closest('.mk-x, .mk-tools')) return;
+      mkSel = e; mkPg = pg; mkMark();
+      if (ev.target.closest('.mk-txt')) return;            // typing in it
+      ev.preventDefault();
+      const side = ev.target.dataset && ev.target.dataset.side, resize = ev.target === sz, moving = !side && !resize;
+      const sx = ev.clientX, sy = ev.clientY, o = { ...e }, c0 = { ...(e.crop || NOCROP) };
+      const fw = o.w / (1 - c0.l - c0.r), fh = (o.h || 1) / (1 - c0.t - c0.b), MIN = 0.04, hOf = () => (e.k === 'q' ? e.h : 24);
+      const box = $('#mk-pages'), sl0 = box.scrollLeft, page = n.parentElement, sheet = page.parentElement;
+      let last = ev, auto = 0;
+      try { n.setPointerCapture(ev.pointerId); } catch { /* not a live pointer */ }
+      if (moving) { page.classList.add('mk-moving'); sheet.classList.add('lifted'); }
+      const apply = () => {
+        const dx = (last.clientX - sx + (moving ? box.scrollLeft - sl0 : 0)) / k, dy = (last.clientY - sy) / k;
+        if (side) {
+          const c = { ...c0 };
+          if (side === 'w') { c.l = Math.max(0, c0.l - o.x / fw, Math.min(c0.l + dx / fw, 1 - c0.r - MIN)); e.x = o.x + (c.l - c0.l) * fw; }
+          if (side === 'e') c.r = Math.max(0, c0.r - (PW - o.x - o.w) / fw, Math.min(c0.r - dx / fw, 1 - c0.l - MIN));
+          if (side === 'n') { c.t = Math.max(0, c0.t - o.y / fh, Math.min(c0.t + dy / fh, 1 - c0.b - MIN)); e.y = o.y + (c.t - c0.t) * fh; }
+          if (side === 's') c.b = Math.max(0, c0.b - (PH - o.y - o.h) / fh, Math.min(c0.b - dy / fh, 1 - c0.t - MIN));
+          e.w = (1 - c.l - c.r) * fw; e.h = (1 - c.t - c.b) * fh;
+          e.crop = c.l || c.t || c.r || c.b ? c : undefined;
+        } else if (resize) {
+          e.w = Math.max(40, Math.min(PW - e.x, o.w + dx));
+          if (e.k === 'q') { e.h = e.w * o.h / o.w; if (e.y + e.h > PH) { e.h = PH - e.y; e.w = e.h * o.w / o.h; } }
+        } else { e.x = o.x + dx; e.y = o.y + dy; }      // free while dragging: it may go to another page
+        place();
+      };
+      // Dragging near the sides of the pages scrolls them, to reach another page.
+      const roll = () => {
+        auto = 0;
+        const b = box.getBoundingClientRect(), v = last.clientX < b.left + 70 ? -16 : last.clientX > b.right - 70 ? 16 : 0;
+        if (!v) return;
+        box.scrollLeft += v; apply();
+        auto = requestAnimationFrame(roll);
+      };
+      const move = m => { last = m; apply(); if (moving && !auto) auto = requestAnimationFrame(roll); };
+      const up = () => {
+        n.removeEventListener('pointermove', move); n.removeEventListener('pointerup', up); n.removeEventListener('pointercancel', up);
+        cancelAnimationFrame(auto);
+        let other = null;
+        if (moving) {
+          page.classList.remove('mk-moving'); sheet.classList.remove('lifted');
+          // Let go over another page: it goes on that page, where it was dropped.
+          const r = n.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + Math.min(r.height / 2, 30);
+          other = [...$$('#mk-pages .mk-page')].find(p => { const b = p.getBoundingClientRect(); return p !== page && cx >= b.left && cx <= b.right && cy >= b.top && cy <= b.bottom; }) || null;
+          if (other) {
+            const b = other.getBoundingClientRect();
+            e.x = (r.left - b.left) / k; e.y = (r.top - b.top) / k;
+            pg.els.splice(pg.els.indexOf(e), 1); other._pg.els.push(e); mkPg = other._pg;
+          }
+          e.x = Math.max(0, Math.min(PW - e.w, e.x));
+          e.y = Math.max(0, Math.min(PH - hOf(), e.y));
+        }
+        mkSave();
+        if (other) renderMaker(); else place();
+      };
+      n.addEventListener('pointermove', move);
+      n.addEventListener('pointerup', up);
+      n.addEventListener('pointercancel', up);
+    });
+    return n;
+  }
+  // Copy and Cut keep a question or text box to paste (Ctrl+C, Ctrl+X, Ctrl+V work too). Paste puts it on the page
+  // last worked on, or on the page whose ⋯ said Paste here.
+  function mkCopy(e, cut) {
+    mkClipboard = JSON.parse(JSON.stringify(e));
+    $('#mk-paste').disabled = false;
+    if (cut) mkRemove(e); else toast('Copied. Paste puts it on the page you\u2019re working on.', 2200);
+  }
+  function mkPaste(pg) {
+    const d = MAIN.build;
+    if (!d || !mkClipboard) return;
+    if (!pg) pg = d.pages.find(p => p.els.includes(mkSel)) || (d.pages.includes(mkPg) ? mkPg : d.pages[0]);
+    const e = JSON.parse(JSON.stringify(mkClipboard));
+    // On top of one just like it: a little down and to the right, so both show.
+    while (pg.els.some(v => Math.abs(v.x - e.x) < 2 && Math.abs(v.y - e.y) < 2)) { e.x += 18; e.y += 18; }
+    e.x = Math.max(0, Math.min(PW - e.w, e.x));
+    e.y = Math.max(0, Math.min(PH - (e.k === 'q' ? e.h : 24), e.y));
+    pg.els.push(e); mkSel = e; mkPg = pg; mkCrop = null;
+    mkSave(); renderMaker();
+  }
+  function wireDragScroll() {
+    let vy = 0, vx = 0, seen = 0, raf = 0, page = null, pages = null;
+    const speed = (d, zone) => (d < zone ? Math.ceil(((zone - d) / zone) * 26) : 0);
+    const tick = () => {
+      raf = 0;
+      if (performance.now() - seen > 200 || (!vy && !vx)) return;
+      if (vy && page) page.scrollTop += vy;
+      if (vx && pages) pages.scrollLeft += vx;
+      raf = requestAnimationFrame(tick);
+    };
+    document.addEventListener('dragover', e => {
+      const t = [...e.dataTransfer.types];
+      if (!t.includes(Q_TYPE) && !t.includes(PAGE_TYPE)) return;
+      page = $('#res-view').closest('.detail') || document.scrollingElement;
+      const r = page.getBoundingClientRect(), top = Math.max(r.top, 0), bottom = Math.min(r.bottom, innerHeight), zone = 110;
+      vy = speed(e.clientY - top, zone) ? -speed(e.clientY - top, zone) : speed(bottom - e.clientY, zone);
+      pages = $('#mk-pages');
+      vx = 0;
+      if (!pages.hidden) {
+        const p = pages.getBoundingClientRect();
+        if (e.clientY >= p.top && e.clientY <= p.bottom) vx = speed(e.clientX - p.left, 90) ? -speed(e.clientX - p.left, 90) : speed(p.right - e.clientX, 90);
+      }
+      seen = performance.now();
+      if (!raf && (vy || vx)) raf = requestAnimationFrame(tick);
+    });
+    const stop = () => { vy = vx = 0; };
+    document.addEventListener('drop', stop);
+    document.addEventListener('dragend', stop);
+  }
+  function mkMark() {
+    if (mkCrop && mkCrop !== mkSel) mkCrop = null;
+    for (const n of $$('#mk-pages .mk-el')) {
+      n.classList.toggle('on', n._mk === mkSel);
+      n.classList.toggle('cropping', n._mk === mkCrop);
+      const b = n.querySelector('.mk-crop-btn');
+      if (b) b.textContent = n._mk === mkCrop ? 'Done cropping' : 'Crop';
+    }
+  }
+  function mkRemove(e) {
+    for (const pg of (MAIN.build || { pages: [] }).pages) { const i = pg.els.indexOf(e); if (i >= 0) pg.els.splice(i, 1); }
+    if (mkSel === e) mkSel = null;
+    if (mkCrop === e) mkCrop = null;
+    mkSave(); renderMaker();
+  }
+  // Text on the PDF's page: the same font, size and wrapping as in its box.
+  function drawText(x, e, S) {
+    const size = (e.size || 14) * S, lh = size * TXT_LH, maxW = (e.w - 2 * TXT_PAD) * S;
+    x.fillStyle = '#1d1b2e';
+    x.font = `${size}px "Segoe UI", system-ui, Arial, sans-serif`;
+    x.textBaseline = 'top';
+    let y = (e.y + TXT_PAD) * S + (lh - size) / 2;
+    const left = (e.x + TXT_PAD) * S;
+    for (const para of String(e.text || '').split('\n')) {
+      let line = '';
+      for (const word of para.split(/(\s+)/)) {
+        const tryLine = line + word;
+        if (line && x.measureText(tryLine.trimEnd()).width > maxW) { x.fillText(line.trimEnd(), left, y); y += lh; line = word.trimStart(); }
+        else line = tryLine;
+      }
+      x.fillText(line.trimEnd(), left, y);
+      y += lh;
+    }
+  }
+  async function mkSavePdf() {
+    const d = MAIN.build;
+    if (!d) return;
+    const els = d.pages.flatMap(p => p.els);
+    if (!d.pages.some(p => p.bg) && !els.some(e => (e.k === 'q' && R.byId(e.id)) || (e.k === 't' && (e.text || '').trim()))) { toast('Put a question or some text on a page first.', 3000); return; }
+    const btn = $('#mk-save');
+    btn.disabled = true;
+    toast('Making the PDF…', 60000);
+    try {
+      const W = 1700, S = W / PW, pages = [];
+      for (const pg of d.pages) {
+        const c = document.createElement('canvas');
+        c.width = W; c.height = Math.round(PH * S);
+        const x = c.getContext('2d');
+        x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+        // The file's page, as big as fits on the paper, in the middle.
+        const bgb = pg.bg && await mkBgBlob(pg.bg);
+        if (bgb) {
+          const bmp = await createImageBitmap(bgb), f = Math.min(c.width / bmp.width, c.height / bmp.height);
+          x.drawImage(bmp, (c.width - bmp.width * f) / 2, (c.height - bmp.height * f) / 2, bmp.width * f, bmp.height * f);
+          bmp.close();
+        }
+        for (const e of pg.els) {
+          if (e.k === 't') { drawText(x, e, S); continue; }
+          const r = R.byId(e.id), f = r && await R.file(partsOf(r)[0]);
+          if (!f) continue;
+          const bmp = await createImageBitmap(f), c = e.crop || NOCROP;
+          x.drawImage(bmp, c.l * bmp.width, c.t * bmp.height, (1 - c.l - c.r) * bmp.width, (1 - c.t - c.b) * bmp.height, e.x * S, e.y * S, e.w * S, e.h * S);
+          bmp.close();
+        }
+        const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.92));
+        pages.push({ w: c.width, h: c.height, bytes: new Uint8Array(await blob.arrayBuffer()) });
+      }
+      const pdf = B.imagesPdf(pages), dir = await dirPath('resources');
+      const file = await freeName(dir, (d.name || 'Resource') + '.pdf');
+      await writeFile(dir, file, pdf);
+      // Every tag any of its questions has, and the edited file's own.
+      const tags = [], src = d.from && (await libFor(d.from.lib).catch(() => null)), si = src && src.byId(d.from.id);
+      if (si) for (const t of tagsOf(si)) if (!tags.some(v => tagKey(v) === tagKey(t))) tags.push(t);
+      for (const e of els) if (e.k === 'q') { const r = R.byId(e.id); if (r) for (const t of tagsOf(r)) if (!tags.some(v => tagKey(v) === tagKey(t))) tags.push(t); }
+      const it = { id: B.randCode(8), folder: null, added: Date.now(), file, name: d.name || file, named: true, size: pdf.size, pages: pages.length, made: true };
+      if (tags.length) it.tags = tags;
+      R.items.push(it);
+      await R.save(); R.redraw();
+      MAIN.build = null; mkSel = null; saveSoon(MAIN);
+      renderMaker(); renderStationsSoon();
+      toast(`Saved "${it.name}" to Your resources${tags.length ? `, with ${tags.length} tag${tags.length > 1 ? 's' : ''}` : ''}.`, 4000);
+    } catch { toast('Could not make that PDF.', 5000); }
+    finally { btn.disabled = false; }
+  }
+  function wireMaker() {
+    $('#mk-new').addEventListener('click', () => {
+      const name = (prompt('Name the new resource') || '').trim().slice(0, 80);
+      if (!name) return;
+      MAIN.build = { name, pages: [{ els: [] }] }; mkSel = null;
+      mkSave(); renderMaker();
+      $('#maker').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    $('#mk-rename').addEventListener('click', () => {
+      const d = MAIN.build, name = d && (prompt('Name this resource', d.name) || '').trim().slice(0, 80);
+      if (name) { d.name = name; mkSave(); renderMaker(); }
+    });
+    $('#mk-discard').addEventListener('click', () => {
+      if (!MAIN.build || !confirm(`Throw away "${MAIN.build.name}"? Its questions stay in Tagged questions${MAIN.build.from ? ', and the file you were editing stays as it was' : ''}.`)) return;
+      MAIN.build = null; mkSel = null; mkSave(); renderMaker();
+    });
+    $('#mk-add-page').addEventListener('click', () => {
+      MAIN.build.pages.push({ els: [] }); mkSave(); renderMaker();
+      const sheets = $$('#mk-pages .mk-sheet');
+      sheets[sheets.length - 1].scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+    });
+    $('#mk-add-text').addEventListener('click', () => {
+      const d = MAIN.build, pg = d.pages.find(p => p.els.includes(mkSel)) || d.pages[d.pages.length - 1];
+      const e = { k: 't', text: '', x: 54, y: Math.min(PH - 60, 54 + pg.els.filter(v => v.k === 't').length * 40), w: 320, size: 14 };
+      pg.els.push(e); mkSel = e;
+      mkSave(); renderMaker();
+      const n = [...$$('#mk-pages .mk-el')].find(v => v._mk === e);
+      if (n) n.querySelector('.mk-txt').focus();
+    });
+    $('#mk-save').addEventListener('click', mkSavePdf);
+    wireDragScroll();
+    $('#mk-paste').addEventListener('click', () => mkPaste());
+    // Delete (or Backspace) takes off what's chosen; Ctrl+C, Ctrl+X and Ctrl+V copy, cut and paste it; Enter or Esc
+    // ends cropping. Not while typing in something.
+    document.addEventListener('keydown', e => {
+      if (!MAIN.build || $('#res-view').hidden || $('#preview').open) return;
+      if (e.target.closest && e.target.closest('input, textarea, select, [contenteditable]')) return;
+      const key = e.key.toLowerCase(), ctl = (e.ctrlKey || e.metaKey) && !e.altKey;
+      if (ctl && key === 'v' && mkClipboard) { e.preventDefault(); mkPaste(); return; }
+      if (!mkSel) return;
+      if (ctl && (key === 'c' || key === 'x')) { e.preventDefault(); mkCopy(mkSel, key === 'x'); }
+      else if (mkCrop && (e.key === 'Enter' || e.key === 'Escape')) { e.preventDefault(); mkCrop = null; mkMark(); }
+      else if (['Delete', 'Backspace'].includes(e.key)) { e.preventDefault(); mkRemove(mkSel); }
+    });
+    let rt;
+    addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if (!$('#res-view').hidden && MAIN.build) renderMaker(); }, 150); });
   }
   // A classroom's page: all its files. A canvas's page: just that canvas's, in the same folders.
   async function renderClassFiles() {
@@ -2924,6 +4108,14 @@
       recentSeen.observe(th);
     }
     $('#recent').hidden = !all.length;
+    // The greeting's button picks up the most recent canvas.
+    const go = $('#hello-go'), last = all[0];
+    go.hidden = !last;
+    if (last) {
+      go.textContent = `Continue with ${nameOf(last.c)}`;
+      go.title = `Open ${last.z.name}`;
+      go.onclick = () => openCanvas(last.c.code, last.z.id);
+    }
   }
   // The mouse wheel scrolls the row sideways.
   $('#recent-list').addEventListener('wheel', e => {
@@ -2935,6 +4127,47 @@
 
   // Picture links made for one part of the screen, let go when that part is drawn again.
   const pools = new Map();
+  // ⋯ menus: a button that opens a short list of actions. items: [label, run, danger?] (or a ready element).
+  function moreMenu(items, label = 'More') {
+    const wrap = el('div', { class: 'more' });
+    const btn = el('button', { type: 'button', class: 'more-btn', 'aria-label': label, title: 'More', 'aria-haspopup': 'menu' }, '⋯');
+    const menu = el('div', { class: 'more-menu', role: 'menu', hidden: '' });
+    for (const it of items) {
+      if (it instanceof Node) { menu.append(it); continue; }
+      const [text, run, danger] = it;
+      const b = el('button', { type: 'button', class: 'more-item' + (danger ? ' danger' : ''), role: 'menuitem' }, text);
+      b.addEventListener('click', run);
+      menu.append(b);
+    }
+    wrap.append(btn, menu);
+    return wrap;
+  }
+  function closeMenus(but = null) {
+    for (const m of $$('.more-menu:not([hidden])')) if (m !== but) { m.hidden = true; m.parentElement.classList.remove('open'); }
+  }
+  function wireMenus() {
+    // Capture: opening or closing a menu happens before anything else hears the click.
+    document.addEventListener('click', e => {
+      const btn = e.target.closest('.more-btn');
+      if (btn) {
+        const m = btn.nextElementSibling;
+        closeMenus(m);
+        m.hidden = !m.hidden;
+        btn.parentElement.classList.toggle('open', !m.hidden);
+        if (!m.hidden) {
+          // Open upward when there isn't room below.
+          m.classList.remove('up');
+          const r = m.getBoundingClientRect();
+          if (r.bottom > innerHeight - 8) m.classList.add('up');
+        }
+        return;
+      }
+      const inside = e.target.closest('.more-menu');
+      if (inside && e.target.closest('label, select, input')) return;
+      if (inside) setTimeout(() => closeMenus(), 0); else closeMenus();
+    }, true);
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('.more-menu:not([hidden])')) { closeMenus(); e.stopPropagation(); } }, true);
+  }
   function urlPool(name) {
     for (const u of pools.get(name) || []) URL.revokeObjectURL(u);
     const list = [];
@@ -3060,8 +4293,17 @@
 
   // ---------- wiring ----------
   $('#new-class').addEventListener('click', newClassroom);
-  $('#home-btn').addEventListener('click', showHome);
   $('#set-open').addEventListener('click', showSettings);
+  $('#rail-class').addEventListener('click', () => { if (!current) showClassrooms(); else if (shownCanvas && !$('#canvas-view').hidden) showClassroom(current.code); });
+  // The rail: Home, or a part of Home (Resources, Tags, RTNC ideas) scrolled into view.
+  for (const b of $$('#rail [data-go]')) b.addEventListener('click', () => {
+    if (b.dataset.go === 'Resources') { showResources(); return; }
+    if (b.dataset.go === 'Tags') { showTags(); return; }
+    if (!$('#home').hidden && b.dataset.go === 'home') { $('#detail').scrollTo({ top: 0, behavior: 'smooth' }); return; }
+    if ($('#home').hidden) showHome();
+    const sec = b.dataset.go === 'home' ? null : $(`#home [aria-label="${b.dataset.go}"]`);
+    requestAnimationFrame(() => sec ? sec.scrollIntoView({ behavior: 'smooth', block: 'start' }) : $('#detail').scrollTo({ top: 0 }));
+  });
   buildCanvasSettings();
   buildPaint();
   // Light, dark, or whatever the computer is set to. Kept in this browser; the head of the page puts it on before drawing.
@@ -3076,20 +4318,6 @@
   for (const b of $$('[data-theme-pick]')) b.addEventListener('click', () => { localStorage.setItem('rtn-theme', b.dataset.themePick); applyTheme(); });
   darkQ.addEventListener('change', applyTheme);
   applyTheme();
-  // The graphs' ranges.
-  $('#sk-range').addEventListener('change', e => {
-    skRange.pick = e.target.value;
-    if (skRange.pick === 'custom' && !skRange.from && !skRange.to) { const d = new Date(); skRange.to = isoOf(d); d.setMonth(d.getMonth() - 1); skRange.from = isoOf(d); }
-    saveRange();
-  });
-  $('#sk-from').addEventListener('change', e => { skRange.from = e.target.value; saveRange(); });
-  $('#sk-to').addEventListener('change', e => { skRange.to = e.target.value; saveRange(); });
-  for (const [sel, key] of [['#cz-from', 'from'], ['#cz-to', 'to']]) $(sel).addEventListener('input', e => {
-    if (!shownCanvas || e.target.value === '') return;
-    czRange[key] = +e.target.value;
-    renderCanvasSkills(shownCanvas.id);
-  });
-  $('#cz-range-all').addEventListener('click', () => { if (!shownCanvas) return; czRange = { id: shownCanvas.id, from: 0, to: 0 }; renderCanvasSkills(shownCanvas.id); });
   $('#set-back').addEventListener('click', showHome);
   $('#home-done').addEventListener('change', renderHome);
   $('#home-add').addEventListener('submit', e => {
@@ -3112,17 +4340,19 @@
   $('#res-new-folder').addEventListener('click', () => newFolder(R, null));
   $('#res-add').addEventListener('click', () => chooseFiles(f => addFiles(R, f)));
   $('#res-q').addEventListener('input', () => renderResources());
-  $('#tg-box').addEventListener('toggle', renderTagManager);
-  { let tq; $('#tg-q').addEventListener('input', () => { clearTimeout(tq); tq = setTimeout(renderTagManager, 150); }); }
+  wireTagsPage();
+  wireMenus();
+  wireStations();
   $('#tg-add').addEventListener('submit', e => {
     e.preventDefault();
     const t = cleanTag($('#tg-add-text').value);
     if (!t) return;
     $('#tg-add-text').value = '';
-    if (allTags().some(o => tagKey(o.tag) === tagKey(t))) { toast(`"${t}" is already a tag.`, 3000); return; }
+    const had = allTags().find(o => tagKey(o.tag) === tagKey(t));
+    if (had) { toast(`"${had.tag}" is already a tag, in ${had.group}.`, 3000); return; }
     bankTag(t);
-    toast(`Added "${t}" to your tags.`, 2500);
-    renderTagManager();
+    if (tgFolder !== homeFolder(tagKey(t))) { MAIN.tags.where[tagKey(t)] = tgFolder; saveSoon(MAIN); }
+    renderTagsPage();
   });
   $('#ideas-export').addEventListener('click', exportIdeas);
   $('#set-praise').addEventListener('change', e => setPraise(e.target.checked));
@@ -3156,10 +4386,9 @@
     $('#home-idea-text').value = '';
     addIdea(t);
   });
-  $('#cv-files-new').addEventListener('click', async () => newFolder(await classLib(current), null));
+  $('#str-new-folder').addEventListener('click', () => newFolder(R, null));
   $('#cv-files-add').addEventListener('click', () => { const c = current; chooseFiles(async f => addFiles(await classLib(c), f)); });
   $('#cv-files-q').addEventListener('input', () => renderClassFiles());
-  $('#cz-files-new').addEventListener('click', async () => newFolder(await classLib(current), null));
   $('#cz-files-add').addEventListener('click', () => { const c = current, id = shownCanvas.id; chooseFiles(async f => addFiles(await classLib(c), f, null, id)); });
   $('#cz-files-q').addEventListener('input', () => renderCanvasFiles(shownCanvas.id));
   $('#sk-dlg-close').addEventListener('click', () => $('#sk-dlg').close());
@@ -3228,6 +4457,75 @@
     await showClassroom(current.code);
     toast('Canvas deleted.');
   });
+
+  // ---------- Quote of the day (header) and This day in mathematics (Home) ----------
+  // The data is in math-days.js: a quote and a piece of history for every day of the year, keyed MM-DD.
+  (function mathDays() {
+    const M = window.RTN_MATHDAYS;
+    if (!M) return;
+    const wiki = t => 'https://en.wikipedia.org/wiki/' + encodeURIComponent(t.replace(/ /g, '_'));
+    const key = d => String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    const link = (text, title) => el('a', { href: wiki(title), target: '_blank', rel: 'noopener', title: 'Wikipedia: ' + title }, text);
+    let away = 0;              // days from today shown in the card
+    let today = key(new Date());
+    function quote() {
+      const q = M.quotes[key(new Date())];
+      if (!q) return;
+      const [text, who, page, src] = q;
+      $('#dq-text').textContent = text;
+      $('#dq-text').title = src ? `${text}\n— ${who}, ${src}` : text;
+      const a = $('#dq-who');
+      a.textContent = who; a.href = wiki(page);
+      a.title = (src ? src + ' · ' : '') + 'Wikipedia: ' + page;
+      $('#dash-quote').hidden = false;
+    }
+    function day() {
+      const d = new Date(); d.setDate(d.getDate() + away);
+      const x = M.days[key(d)];
+      if (!x) return;
+      $('#mday-date').textContent = d.toLocaleDateString([], { month: 'long', day: 'numeric' });
+      $('#mday-date').classList.toggle('away', away !== 0);
+      $('#mday-date').title = away ? 'Back to today' : 'Today';
+      $('#mday-when').textContent = (x.k === 'b' ? 'Born on this day in ' : x.k === 'd' ? 'Died on this day in ' : 'On this day in ') + x.y + (x.o ? ' (Old Style date)' : '');
+      const a = $('#mday-link');
+      a.textContent = x.n || x.t; a.href = wiki(x.w); a.title = 'Wikipedia: ' + x.w;
+      $('#mday-desc').textContent = x.d;
+      const more = $('#mday-more');
+      more.replaceChildren();
+      if (x.l && x.l.length) {
+        more.append('More: ');
+        x.l.forEach((t, i) => { if (i) more.append(' · '); more.append(link(t, t)); });
+      }
+      more.hidden = !more.childNodes.length;
+      const also = $('#mday-also');
+      also.replaceChildren();
+      if (x.a.length) {
+        also.append('Also on this day: ');
+        x.a.forEach(([k, y, n, w, o], i) => {
+          if (i) also.append(', ');
+          also.append(link(n, w), ` (${k === 'b' ? 'born' : 'died'} ${y}${o ? ', Old Style' : ''})`);
+        });
+      }
+      also.hidden = !x.a.length;
+      $('#mday').hidden = false;
+    }
+    $('#mday-prev').addEventListener('click', () => { away--; day(); });
+    $('#mday-next').addEventListener('click', () => { away++; day(); });
+    $('#mday-date').addEventListener('click', () => { away = 0; day(); });
+    $('#dq-text').addEventListener('click', () => $('#dash-quote').classList.toggle('open'));
+    // The greeting at the top of Home: the date, and good morning, afternoon or evening.
+    function hello() {
+      const d = new Date(), h = d.getHours();
+      $('#hello-date').textContent = d.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
+      $('#hello-h').textContent = `Good ${h < 12 ? 'morning' : h < 17 ? 'afternoon' : 'evening'}, Jake`;
+    }
+    hello();
+    // A new day while the page stays open (or wakes from sleep): move on to the new quote and history.
+    const tick = () => { hello(); const k = key(new Date()); if (k !== today) { today = k; quote(); if (!away) day(); } };
+    setInterval(tick, 60 * 1000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
+    quote(); day();
+  })();
 
   start().catch(() => askForFolder());
 })();
