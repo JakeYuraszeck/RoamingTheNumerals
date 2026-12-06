@@ -201,6 +201,7 @@ body.dropping #board{outline:4px dashed var(--accent);outline-offset:-10px}
 .overlay-card h2{margin:0 0 8px;font-size:26px}
 .overlay-card p{margin:0 0 4px;color:var(--muted)}
 .overlay-card .btn{margin-top:16px}
+.overlay-card .ov-btn2{margin-left:8px}
 .spinner{width:34px;height:34px;margin:0 auto 14px;border:3px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:spin 1s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.spinner{animation-duration:3s}}
@@ -456,6 +457,11 @@ body:not(.is-host) .minimap{cursor:default}
 .lp-note{margin:8px 0 0;font-size:13px;line-height:1.45}
 .lp-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px}
 .lp-stop{color:var(--danger)}
+.lp-again{background:var(--accent);border-color:var(--accent);color:#fff}
+.lp-crop.ended{cursor:default;outline-style:dashed}
+.lp-crop.ended i{display:none}
+.lp-link{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:13px;font-weight:600;color:var(--muted)}
+.lp-link input{flex:1;min-width:0;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card,#fff);color:var(--ink);font:inherit;font-weight:400}
 
 /* ---------- Dark (the teacher's own screen only: students' pages never set it) ---------- */
 html[data-theme=dark]{--ink:#ecebf3;--muted:#aeabc0;--line:#3a384d;--soft:#15141d;--accent:#6e7ed8;--accent-d:#8592e0;--kicker:#fe87bb;--danger:#fa847d;

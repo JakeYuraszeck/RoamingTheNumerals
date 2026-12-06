@@ -76,7 +76,8 @@
       return;
     }
     root = await kvGet('root').catch(() => null);
-    if (!root) { askForFolder(); return; }
+    // The first visit: your first name, then where to keep everything.
+    if (!root) { if (await kvGet('name').catch(() => null)) askForFolder(); else askName(() => askForFolder()); return; }
     const p = await root.queryPermission({ mode: 'readwrite' }).catch(() => 'denied');
     if (p === 'granted') { await useFolder(); return; }
     gate(`Your classrooms are saved in the folder "${root.name}". Your browser asks each visit before this page may open it.`,
@@ -91,9 +92,43 @@
       ['Choose a folder…', () => pickFolder()],
       'For example, your "Roaming The Numerals Tutoring" folder. Nothing is stored on the website.');
   }
+  // Your first name, for the greeting on Home. Kept in this browser until there's a folder, then in main.json too.
+  const cleanName = v => String(v || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+  function askName(done) {
+    gate("Welcome! What's your first name? It goes in your greeting each day.", null, 'You can change it any time from the round button under the gear.');
+    const f = $('#gate-name'), inp = $('#gate-name-in');
+    f.hidden = false;
+    inp.value = '';
+    inp.focus();
+    f.onsubmit = async e => {
+      e.preventDefault();
+      const n = cleanName(inp.value);
+      if (!n) return;
+      f.hidden = true;
+      await kvSet('name', n).catch(() => {});
+      done(n);
+    };
+  }
+  const myName = () => cleanName(MAIN.settings && MAIN.settings.name);
+  let sayHello = () => {};               // the greeting on Home (set up further down)
+  function showName() {
+    const n = myName();
+    $('#rail-me-i').textContent = n ? n[0].toUpperCase() : '?';
+    $('#rail-me').title = n ? `${n}: your name and folder` : 'Your name and folder';
+    sayHello();
+  }
+  async function setName(n) {
+    n = cleanName(n);
+    if (!n) return;
+    MAIN.settings.name = n;
+    await kvSet('name', n).catch(() => {});
+    saveSoon(MAIN);
+    showName();
+  }
   function gate(text, btn, fine, link) {
     $('#dash').hidden = true;
     $('#gate').hidden = false;
+    $('#gate-name').hidden = true;
     $('#gate-text').textContent = text;
     const b = $('#gate-btn');
     b.hidden = !btn;
@@ -106,7 +141,7 @@
       f.append(a, '.');
     }
   }
-  async function pickFolder() {
+  async function pickFolder(reload = false) {
     let dir;
     try { dir = await showDirectoryPicker({ id: 'rtn-classroom', mode: 'readwrite', startIn: 'documents' }); } catch { return; }   // cancelled
     // Not inside the website's own folder: whatever is there could end up published.
@@ -117,6 +152,7 @@
     }
     root = dir;
     await kvSet('root', dir).catch(() => {});
+    if (reload) { location.reload(); return; }
     await useFolder();
   }
   async function useFolder() {
@@ -127,6 +163,17 @@
     $('#store-name').title = 'The folder on this computer where your classrooms are kept';
     await loadClassrooms();
     await loadMain();
+    // No name yet (a folder chosen before names were asked): ask once.
+    if (!myName()) {
+      let n = cleanName(await kvGet('name').catch(() => null));
+      if (!n) n = await new Promise(res => askName(res));
+      MAIN.settings.name = n;
+      await saveClass(MAIN).catch(() => {});
+      $('#gate').hidden = true;
+      $('#dash').hidden = false;
+    } else kvSet('name', myName()).catch(() => {});
+    showName();
+    $('#me-folder').textContent = `${root.name} › ${DATA}`;
     await loadOrder();
     await loadRes();
     checkImport();
@@ -190,20 +237,6 @@
   const MAIN = { code: 'main', main: true, name: 'Main', actions: [], ideas: [], notes: '', tags: { add: [], hide: [], folders: [], where: {} }, work: [], build: null, settings: {} };
   // Settings (on Home): praise for correct steps, and its phrases.
   const PRAISE = ['Nice!', 'Wow!', 'Great work!', 'Awesome!', 'Well done!', 'Yes!', 'Nailed it!', 'Exactly!', 'Perfect!', 'You got it!', 'Brilliant!', 'Way to go!', 'Smart move!', 'Love it!'];
-  // Colours painted onto the page with the paintbrush: { selector: { bg, fg, bd, ring } }.
-  const HEX = /^#[0-9a-f]{6}$/i;
-  function tidyPaint(o) {
-    const out = {};
-    if (!o || typeof o !== 'object') return out;
-    for (const [k, v] of Object.entries(o).slice(0, 400)) {
-      if (typeof k !== 'string' || !k || k.length > 600 || /[{}<]/.test(k) || !v || typeof v !== 'object') continue;
-      const r = {};
-      for (const f of ['bg', 'fg', 'bd']) if (HEX.test(v[f])) r[f] = v[f].toLowerCase();
-      if (r.bd && v.ring) r.ring = true;
-      if (Object.keys(r).length) out[k] = r;
-    }
-    return out;
-  }
   // What a new student starts with (as on a student's card in a canvas's Students panel): the laser pointer and their
   // tools locked, unless changed. An older "a pen, every tool free" choice carries over.
   const STU_USUAL = { tool: 'laser', color: '#1d1b2e', size: 1, follow: false, lockTools: true, lockView: false, paused: false };
@@ -227,8 +260,8 @@
       hl: one(o.hl, cols, '#f5c400'), hlSize: size(o.hlSize, 1),
       paper: one(o.paper, papers, B.defaultPaper),
       rmAuto: !!o.rmAuto,
-      stu: tidyStu(o.stu, o.stuStart),
-      paint: tidyPaint(o.paint) };
+      name: cleanName(o.name),
+      stu: tidyStu(o.stu, o.stuStart) };
   };
   async function loadMain() {
     const j = await readJson(data, 'main.json', null) || {};
@@ -248,8 +281,39 @@
     MAIN.settings = tidySettings(j.settings);
     renderSettings();
   }
+  // Every tab of this page (Home, or a canvas) hears when another saves main.json, and takes its RTNC ideas and to-dos,
+  // so an idea added anywhere shows everywhere, and no tab saves over it with an older list.
+  const mainBc = 'BroadcastChannel' in window ? new BroadcastChannel('rtn-teach-main') : null;
+  if (mainBc) mainBc.onmessage = e => {
+    const j = e.data;
+    if (!j || typeof j !== 'object' || !data) return;
+    if (saveTimers.has(MAIN.code)) {
+      // This tab has its own change waiting to save: keep it, and add the other tab's new ideas and to-dos to it.
+      for (const k of ['ideas', 'actions']) {
+        const have = new Set(MAIN[k].map(i => i.id));
+        for (const i of Array.isArray(j[k]) ? j[k] : []) if (i && !have.has(i.id)) MAIN[k].push(i);
+      }
+    } else {
+      if (Array.isArray(j.ideas)) MAIN.ideas = j.ideas;
+      if (Array.isArray(j.actions)) MAIN.actions = j.actions;
+      if (j.tags && typeof j.tags === 'object') { MAIN.tags = j.tags; suggestN = -1; }
+      if (Array.isArray(j.work)) MAIN.work = j.work;
+      if ($('#res-view').hidden) MAIN.build = j.build || null;
+      MAIN.settings = tidySettings(j.settings);
+      renderSettings();
+      showName();
+      renderStationsSoon();
+    }
+    refreshIdeas();
+    refreshTodos();
+  };
   async function saveClass(c, touch = true) {
-    if (c.main) { await writeJson(data, 'main.json', { actions: c.actions, ideas: c.ideas, tags: c.tags, work: c.work, build: c.build, settings: c.settings }); return; }
+    if (c.main) {
+      const body = { actions: c.actions, ideas: c.ideas, tags: c.tags, work: c.work, build: c.build, settings: c.settings };
+      await writeJson(data, 'main.json', body);
+      if (mainBc) try { mainBc.postMessage(body); } catch { /* fine */ }
+      return;
+    }
     if (touch) c.updated = Date.now();
     await writeJson(await classDir(c.code), 'classroom.json', c);
   }
@@ -326,6 +390,7 @@
     renderSkills();
     await renderCanvases();
     await renderClassFiles();
+    renderClassRes();
   }
 
   // Notes, the name and the to-dos save themselves a moment after each change.
@@ -597,6 +662,7 @@
     }
     $('#cz-no-pages').hidden = pageFiles.length > 0;
     $('#cz-open').onclick = () => openCanvas(c.code, id);
+    $('#cz-save-res').onclick = () => canvasToRes(c.code, id);
     await renderCanvasSkills(id);
     await renderCanvasFiles(id);
   }
@@ -1039,7 +1105,6 @@
   }
   function renderSettings() {
     const S = MAIN.settings;
-    applyPaint();
     for (const b of $$('.praise-on')) b.checked = !!S.praise;
     const mark = (box, v) => { for (const b of $$('[data-v]', $(box))) b.setAttribute('aria-pressed', String(b.dataset.v === String(v))); };
     mark('#set-tb', S.tb);
@@ -1062,178 +1127,6 @@
     }));
     $('#set-phrases-none').hidden = S.phrases.length > 0;
     $('#set-phrase-reset').hidden = PRAISE.every(p => S.phrases.includes(p));
-  }
-
-  // ---------- the paintbrush: colour any part of the page ----------
-  // A small brush on the right edge opens the RTN palette. Click a part of the page to choose it (Bigger and Smaller
-  // step out to what holds it, and back), then a colour for its fill, its words or its border. A part is remembered by
-  // where it sits on the page, not by which classroom is showing, so colouring part of one classroom's page colours it
-  // on every classroom's page (the canvas pages too); a part of a list (a canvas card, a to-do) colours them all.
-  // The palette: sixteen families chosen to sit beside the logo's magenta, cyan and indigo rather than repeat them
-  // (warm corals, golds and greens to answer the cool blues and pinks, then browns and greys to rest the eye), each
-  // from nearly white to nearly black in even steps of lightness. Rows scroll sideways.
-  const PAINT_PALETTE = [
-    ['Rose', ['#fbf5f7','#fedde8','#ffc5da','#ffaccc','#fe91be','#fe73b0','#f25ea2','#e44b93','#d33a85','#c12a77','#ae1a69','#9b0b5b','#87004e','#710141','#5d0034','#480128','#33051c','#1e0610']],
-    ['Coral', ['#fcf5f3','#ffdfd9','#fec9bf','#feb2a5','#fe9a8a','#ff7f6c','#fa6350','#ea5341','#d84433','#c53627','#b2291c','#9e1e12','#89150a','#740e06','#5f0a04','#490904','#340905','#1e0805']],
-    ['Apricot', ['#fcf5f1','#ffe0cd','#ffcbaa','#feb684','#fe9e58','#f58b35','#e47c22','#d36e0b','#bf6305','#ab5805','#974d04','#844203','#713802','#5f2e01','#4e2400','#3c1b01','#2c1201','#190c04']],
-    ['Marigold', ['#fbf6ee','#ffe3b5','#ffcf7e','#febb2f','#efab05','#dc9d01','#c99006','#b78307','#a57505','#936802','#825c05','#714f00','#614301','#513800','#422c00','#332100','#251700','#160e02']],
-    ['Lime', ['#f6f8ef','#e1f0ab','#cfe474','#bfd649','#b0c72c','#a2b710','#94a804','#869808','#788902','#6b7a02','#5e6c01','#525e00','#455001','#394202','#2e3500','#232900','#181d00','#0e1103']],
-    ['Sage', ['#f5f8f5','#daeeda','#c1e2c1','#abd5ab','#97c897','#84ba85','#74ac75','#659d67','#588f59','#4b804d','#3f7142','#356337','#2b552d','#224724','#1b391c','#142b15','#0e1e0f','#0a120a']],
-    ['Jade', ['#f3f8f6','#c9f2df','#a2eaca','#7edfb6','#5ad3a4','#33c694','#04b785','#09a679','#06966c','#058660','#047655','#046649','#04573e','#004933','#023b28','#002d1e','#002015','#02140c']],
-    ['Lagoon', ['#f2f8f8','#c2f2f4','#96e8ec','#6bdde3','#3fd0d7','#10c1c9','#0db1b8','#04a1a7','#079197','#078186','#057277','#026367','#045458','#014649','#01393b','#022b2d','#001f21','#021314']],
-    ['Sky', ['#f3f7fa','#cfecfe','#ade0fe','#87d3fe','#66c5f9','#47b6f0','#25a8e4','#0399d3','#0789be','#017bab','#056c97','#025e84','#005071','#03425e','#02354d','#00293c','#011d2c','#02111b']],
-    ['Indigo', ['#f5f7fb','#dee7fe','#c9d7fe','#b3c6ff','#9eb6ff','#8aa5fe','#7693fe','#6482f8','#5672ec','#4963de','#3d54ce','#3245bb','#2938a7','#202d90','#182377','#111a5d','#0c1342','#070d25']],
-    ['Violet', ['#f7f6fb','#ebe2ff','#decefe','#d2bafe','#c6a6ff','#ba91ff','#ae7cfa','#a16aef','#935ae1','#864ad2','#783bc0','#692ead','#5b2399','#4c1983','#3e126c','#2f0e54','#210b3b','#130922']],
-    ['Orchid', ['#f9f5fa','#fcdafd','#f9c2fc','#f3aaf7','#eb94f0','#e07fe6','#d46bdb','#c659ce','#b749bf','#a73aaf','#962c9e','#85208d','#74167a','#620e68','#500955','#3d0841','#2b082e','#19071a']],
-    ['Kraft', ['#f8f6f5','#f3e4d7','#ead3bd','#e0c2a6','#d5b291','#c8a27e','#ba936e','#ab8560','#9c7752','#8d6946','#7d5c3b','#6e4f31','#5f4328','#4f371f','#402c18','#312212','#22180d','#140e09']],
-    ['Stone', ['#f7f6f6','#ebe6e4','#ded5d2','#d1c6c1','#c3b6b0','#b5a7a0','#a79891','#998983','#8b7b74','#7d6e67','#6f605a','#61534d','#534741','#453a36','#382f2b','#2a2320','#1e1917','#110f0e']],
-    ['Slate', ['#f6f7f8','#e3e8ee','#d0d8e3','#bfc9d7','#aebacb','#9eacbe','#8e9db0','#7f8fa2','#718094','#647386','#576577','#4b5868','#3f4b5a','#343e4b','#29323d','#1f262e','#161a21','#0d1013']],
-    ['Graphite', ['#f7f7f7','#e7e7e9','#d7d7db','#c8c7cd','#b9b8bf','#aaa9b1','#9b9ba2','#8d8c94','#7f7e86','#717078','#63636a','#56555c','#49494f','#3d3c42','#313035','#252528','#1a1a1c','#0f0f11']],
-  ];
-  const PAINT_STATE = new Set(['on', 'dragging', 'done', 'open', 'archived', 'drop-here', 'stack-here', 'going', 'has-pic', 'boxed', 'sel']);
-  const paint = { on: false, el: null, sel: '', trail: [], what: 'bg' };
-  // The chosen part, found again if the page has redrawn it (a list is drawn afresh after a change).
-  function paintEl() {
-    if (paint.el && !paint.el.isConnected && paint.sel) { try { paint.el = document.querySelector(paint.sel); } catch { paint.el = null; } paint.trail = []; }
-    return paint.el;
-  }
-  // Where a part sits: from the nearest named part down, by kind and class; among look-alike neighbours, which one it
-  // is (but every item of a list is the same).
-  function paintSel(e) {
-    const parts = [];
-    for (let n = e; n && n !== document.body; n = n.parentElement) {
-      if (n.id) { parts.unshift('#' + CSS.escape(n.id)); break; }
-      const tag = n.tagName.toLowerCase(), cls = [...n.classList].filter(c => !PAINT_STATE.has(c));
-      let s = tag + cls.map(c => '.' + CSS.escape(c)).join('');
-      const par = n.parentElement;
-      if (par && !['UL', 'OL'].includes(par.tagName)) {
-        const kin = [...par.children].filter(k => k.tagName === n.tagName);
-        if (kin.filter(k => cls.every(c => k.classList.contains(c))).length > 1) s += `:nth-of-type(${kin.indexOf(n) + 1})`;
-      }
-      parts.unshift(s);
-    }
-    return parts.join(' > ');
-  }
-  function applyPaint() {
-    let st = document.getElementById('rtn-paint');
-    if (!st) { st = el('style', { id: 'rtn-paint' }); document.head.append(st); }
-    const rules = [];
-    for (const [sel, r] of Object.entries((MAIN.settings && MAIN.settings.paint) || {})) {
-      try { document.querySelector(sel); } catch { continue; }
-      if (r.bg) rules.push(`${sel}{background:${r.bg}!important}`);
-      if (r.fg) rules.push(`${sel}{color:${r.fg}!important;--ink:${r.fg};--head:${r.fg};--muted:color-mix(in srgb,${r.fg} 78%,transparent)}`);
-      if (r.bd) rules.push(r.ring ? `${sel}{box-shadow:inset 0 0 0 2px ${r.bd}!important}` : `${sel}{border-color:${r.bd}!important}`);
-    }
-    st.textContent = rules.join('\n');
-  }
-  const KIND_NAMES = { BUTTON: 'Button', A: 'Link', H1: 'Heading', H2: 'Heading', H3: 'Heading', H4: 'Heading', P: 'Words', SPAN: 'Words', STRONG: 'Words', LABEL: 'Label', LI: 'List item', UL: 'List', OL: 'List', INPUT: 'Box', SELECT: 'Menu', TEXTAREA: 'Box', IMG: 'Picture', ASIDE: 'Side bar', HEADER: 'Top bar' };
-  function paintName(n) {
-    const kind = KIND_NAMES[n.tagName] || (n.classList.contains('card') ? 'Card' : 'Area');
-    const named = n.querySelector('.ci-name,.cc-name,h2,h3,h4');
-    const head = named ? named.textContent : n.matches('h1,h2,h3,h4,button,a,label,span,strong,p') ? n.textContent : n.getAttribute('aria-label') || '';
-    const t = String(head || '').replace(/\s+/g, ' ').trim();
-    let many = 0;
-    try { many = document.querySelectorAll(paintSel(n)).length; } catch { /* one */ }
-    return `${kind}${t ? ` “${t.length > 28 ? t.slice(0, 27) + '…' : t}”` : ''}${many > 1 ? ` (and ${many - 1} like it)` : ''}`;
-  }
-  function paintBox(box, n) {
-    if (!n) { box.hidden = true; return; }
-    const r = n.getBoundingClientRect();
-    box.hidden = false;
-    Object.assign(box.style, { left: r.left - 3 + 'px', top: r.top - 3 + 'px', width: r.width + 6 + 'px', height: r.height + 6 + 'px' });
-  }
-  function paintChoose(n) {
-    paint.el = n;
-    paint.sel = n ? paintSel(n) : '';
-    paintBox($('#paint-sel'), n);
-    $('#paint-chosen').textContent = n ? paintName(n) : 'Click any part of the page to choose it.';
-    $('#paint-bigger').disabled = !n || !n.parentElement || n.parentElement === $('#dash');
-    $('#paint-smaller').disabled = !paint.trail.length;
-    $('#paint-clear').disabled = !n || !(MAIN.settings.paint || {})[paintSel(n)];
-    for (const b of $$('#paint-pop .paint-sw')) b.disabled = !n;
-  }
-  function paintSet(col) {
-    const n = paintEl();
-    if (!n) return;
-    const sel = paintSel(n), P = MAIN.settings.paint || (MAIN.settings.paint = {}), r = { ...(P[sel] || {}) };
-    r[paint.what] = col;
-    if (paint.what === 'bd') r.ring = !(parseFloat(getComputedStyle(n).borderTopWidth) > 0);
-    P[sel] = r;
-    saveSoon(MAIN);
-    applyPaint();
-    requestAnimationFrame(() => paintChoose(paintEl()));
-  }
-  function paintMode(on) {
-    paint.on = on;
-    $('#paint-pop').hidden = !on;
-    $('#paint-btn').setAttribute('aria-expanded', String(on));
-    document.body.classList.toggle('painting', on);
-    if (!on) { paint.el = null; paint.trail = []; $('#paint-sel').hidden = $('#paint-hover').hidden = true; }
-    else paintChoose(null);
-  }
-  function buildPaint() {
-    const dash = $('#dash');
-    const btn = el('button', { id: 'paint-btn', type: 'button', class: 'paint-btn', 'aria-expanded': 'false', 'aria-controls': 'paint-pop', title: 'Paint the page with the RTN colours', 'aria-label': 'Paint the page' });
-    btn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 0 0 0 18c1.1 0 1.6-.8 1.6-1.6 0-.5-.2-.8-.5-1.2-.3-.3-.5-.7-.5-1.2 0-.9.7-1.6 1.6-1.6h1.9A4.9 4.9 0 0 0 21 10.5C21 6.4 17 3 12 3z" fill="#fff" stroke="currentColor" stroke-width="1.5"/><circle cx="7.5" cy="11" r="1.5" fill="#fa6350"/><circle cx="10" cy="7.2" r="1.5" fill="#febb2f"/><circle cx="14.6" cy="7.2" r="1.5" fill="#04b785"/><circle cx="17.3" cy="10.8" r="1.5" fill="#4963de"/></svg>';
-    const pop = el('aside', { id: 'paint-pop', class: 'paint-pop', 'aria-label': 'Paint the page', hidden: '' });
-    pop.innerHTML = `
-      <div class="paint-head"><h2>Paint the page</h2><button id="paint-x" type="button" class="x" aria-label="Stop painting">×</button></div>
-      <p id="paint-chosen" class="paint-chosen"></p>
-      <div class="paint-row"><button id="paint-bigger" type="button" class="chip">Bigger</button><button id="paint-smaller" type="button" class="chip">Smaller</button></div>
-      <div id="paint-what" class="paint-what" role="group" aria-label="What to colour">
-        <button type="button" data-w="bg">Fill</button><button type="button" data-w="fg">Words</button><button type="button" data-w="bd">Border</button>
-      </div>
-      <div id="paint-scroll" class="paint-scroll"><div id="paint-grid" class="paint-grid" role="group" aria-label="The palette"></div></div>
-      <label class="paint-own">Any colour <input id="paint-pick" type="color" value="#313b88"></label>
-      <div class="paint-row"><button id="paint-clear" type="button" class="link-btn">Clear this part</button><button id="paint-all" type="button" class="link-btn danger">Clear everything</button></div>
-      <p class="muted paint-note">Colouring part of a classroom's page colours it on every classroom; the same for the canvas pages.</p>`;
-    const hover = el('div', { id: 'paint-hover', class: 'paint-hover', hidden: '' }), chosen = el('div', { id: 'paint-sel', class: 'paint-mark', hidden: '' });
-    dash.append(btn, pop, hover, chosen);
-    const grid = $('#paint-grid');
-    grid.style.setProperty('--n', PAINT_PALETTE[0][1].length);
-    for (const [name, row] of PAINT_PALETTE) {
-      grid.append(el('span', { class: 'paint-fam' }, name));
-      row.forEach((c, k) => {
-        const b = el('button', { type: 'button', class: 'paint-sw', title: `${name} ${k + 1} · ${c}`, 'aria-label': `${name} ${k + 1}` });
-        b.style.setProperty('--c', c);
-        b.addEventListener('click', () => paintSet(c));
-        grid.append(b);
-      });
-    }
-    // The wheel scrolls the palette sideways (like the recent canvases), until it reaches an end.
-    const wrap = $('#paint-scroll');
-    wrap.addEventListener('wheel', e => {
-      if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
-      const max = wrap.scrollWidth - wrap.clientWidth, x = wrap.scrollLeft;
-      if ((e.deltaY > 0 && x >= max - 1) || (e.deltaY < 0 && x <= 0)) return;
-      e.preventDefault();
-      wrap.scrollLeft = x + e.deltaY;
-    }, { passive: false });
-    const markWhat = () => { for (const b of $$('#paint-what button')) b.setAttribute('aria-pressed', String(b.dataset.w === paint.what)); };
-    for (const b of $$('#paint-what button')) b.addEventListener('click', () => { paint.what = b.dataset.w; markWhat(); });
-    markWhat();
-    $('#paint-pick').addEventListener('change', e => paintSet(e.target.value));
-    btn.addEventListener('click', () => paintMode(!paint.on));
-    $('#paint-x').addEventListener('click', () => paintMode(false));
-    $('#paint-bigger').addEventListener('click', () => { const n = paint.el; if (n && n.parentElement) { paint.trail.push(n); paintChoose(n.parentElement); } });
-    $('#paint-smaller').addEventListener('click', () => { if (paint.trail.length) paintChoose(paint.trail.pop()); });
-    $('#paint-clear').addEventListener('click', () => { if (!paintEl() || !MAIN.settings.paint) return; delete MAIN.settings.paint[paint.sel]; saveSoon(MAIN); applyPaint(); requestAnimationFrame(() => paintChoose(paintEl())); });
-    $('#paint-all').addEventListener('click', () => {
-      const n = Object.keys(MAIN.settings.paint || {}).length;
-      if (!n || !confirm(`Clear every colour you've painted (${n} part${n > 1 ? 's' : ''})? The page goes back to its own colours.`)) return;
-      MAIN.settings.paint = {}; saveSoon(MAIN); applyPaint(); paintChoose(paint.el);
-    });
-    // While painting, a click chooses a part of the page instead of doing what it usually does.
-    const part = e => paint.on && e.target instanceof Element && e.target.closest('#dash') && !e.target.closest('#paint-pop, #paint-btn');
-    for (const t of ['pointerdown', 'mousedown', 'mouseup', 'dblclick', 'dragstart', 'submit', 'change', 'input']) document.addEventListener(t, e => { if (part(e)) { e.preventDefault(); e.stopPropagation(); } }, true);
-    document.addEventListener('click', e => { if (!part(e)) return; e.preventDefault(); e.stopPropagation(); paint.trail = []; paintChoose(e.target); }, true);
-    document.addEventListener('mousemove', e => { if (!paint.on) return; paintBox(hover, part(e) ? e.target : null); }, true);
-    document.addEventListener('scroll', () => { if (paint.on) { paintBox(chosen, paintEl()); hover.hidden = true; } }, true);
-    addEventListener('resize', () => { if (paint.on) paintBox(chosen, paintEl()); });
-    // Whenever the page redraws a part, the outline follows it.
-    new MutationObserver(() => { if (paint.on && paint.el && !paint.el.isConnected) paintChoose(paintEl()); }).observe($('#detail'), { childList: true, subtree: true });
-    new MutationObserver(() => { if (paint.on && paint.el && !paint.el.isConnected) paintChoose(paintEl()); }).observe($('.dash-list'), { childList: true, subtree: true });
-    addEventListener('keydown', e => { if (paint.on && e.key === 'Escape') paintMode(false); });
   }
 
   // The reMarkable pen: the bridge files, made next to the Classroom Data folder.
@@ -2151,7 +2044,7 @@
   }
   const R = makeLib({
     key: 'res', what: 'resource',
-    async save() { try { await writeJson(data, 'resources.json', { folders: R.folders, items: R.items }); } catch { toast('Could not save your resources list.', 5000); } },
+    async save() { try { await writeJson(data, 'resources.json', { folders: R.folders, items: R.items, held: R.held, canvases: R.canvases }); } catch { toast('Could not save your resources list.', 5000); } },
     file: p => partFile(p.file),
     previews: () => dirPath('resource-previews'),
     ref: p => 'res:' + p.file,
@@ -2161,7 +2054,13 @@
     const r = await readJson(data, 'resources.json', null) || {};
     R.folders = Array.isArray(r.folders) ? r.folders : [];
     R.items = Array.isArray(r.items) ? r.items : [];
+    // Taken out of Your resources while in the work station: kept (with their files) for the work station only.
+    R.held = Array.isArray(r.held) ? r.held : [];
+    // Canvases saved as resources: a copy of each kept in resources/canvases/<id>.
+    R.canvases = Array.isArray(r.canvases) ? r.canvases.filter(z => z && typeof z.id === 'string') : [];
   }
+  R.held = []; R.canvases = [];
+  R.byId = id => R.items.find(i => i.id === id) || R.held.find(i => i.id === id);
 
   // A classroom's files.
   const classLibs = new Map();           // code -> library
@@ -2257,6 +2156,14 @@
   }
   // Out of the library for good, with its files (a resource's copies; a classroom's own files).
   async function dropItem(L, it) {
+    // A resource in the work station stays there: out of Your resources, but its files are kept.
+    if (L === R && inWork(R, it) && !R.held.includes(it)) {
+      R.items = R.items.filter(i => i !== it);
+      R.held.push(it);
+      toast(`"${it.name}" is out of Your resources. It stays in the work station.`, 3500);
+      renderStationsSoon();
+      return;
+    }
     forgetItem(L, it);
     await L.forgetFiles(partsOf(it));
   }
@@ -2390,6 +2297,10 @@
     if (!f) { toast('That file is missing from your folder.'); return; }
     const keep = urlPool('preview'), url = keep(URL.createObjectURL(f)), pdf = isPdfName(part.file);
     $('#pv-name').textContent = it.name;
+    // Opened from a canvas: add it to the board from here (a PDF's pages are chosen first).
+    const tb = $('#pv-to-board');
+    tb.hidden = !(boardCanvas && $('#dash').hidden);
+    tb.textContent = parts.some(p => isPdfName(p.file || '')) ? 'Choose pages for the board…' : 'Add to the board';
     const where = L.folderPath(it.folder);
     const kind = pdf ? `PDF${n === 1 && it.pages ? ` · ${it.pages} page${it.pages > 1 ? 's' : ''}` : ''}` : 'Picture';
     const place = L === R ? '' : part.canvas ? `from ${L.names.get(part.canvas) || 'a canvas'}` : 'added to the classroom';
@@ -2810,10 +2721,95 @@
     const none = $('#tg-none');
     none.hidden = list.length > 0;
     none.textContent = q ? 'No tag like that.' : 'No tags here yet.';
+    renderTagHits();
+  }
+  // Tags turned on (key -> the tag as written). Everything with any of them shows in rows: files, resources,
+  // questions, strengths and weaknesses, skill checks. The most matches first; each row scrolls sideways.
+  const tgOn = new Map();
+  function renderTagHits() {
+    const known = new Map(allTags().map(e => [tagKey(e.tag), e.tag]));
+    for (const k of [...tgOn.keys()]) if (!known.has(k)) tgOn.delete(k);
+    const box = $('#tg-hits');
+    box.hidden = !tgOn.size;
+    $('.tg-main').classList.toggle('short', tgOn.size > 0);
+    if (!tgOn.size) return;
+    $('#tg-on').replaceChildren(...[...tgOn].map(([k, t]) => {
+      const c = el('span', { class: 'tag-chip' }, t);
+      const x = el('button', { type: 'button', 'aria-label': `Turn off ${t}`, title: 'Turn off' }, '×');
+      x.addEventListener('click', () => { tgOn.delete(k); renderTagsPage(); });
+      c.append(x);
+      return c;
+    }));
+    const hits = list => (list || []).filter(t => tgOn.has(tagKey(t))).length;
+    const byHits = (a, b) => b.n - a.n;
+    const live = [...classrooms.values()].filter(c => !c.archived);
+    const keep = urlPool('tg-hits');
+    // Files (every classroom's), resources, and questions.
+    const files = [], res = [], qs = [];
+    for (const c of live) { const L = classLibs.get(c.code); if (L) for (const it of L.items) { const n = hits(tagsOf(it)); if (n) files.push({ L, it, n, c }); } }
+    for (const it of R.items) { const n = hits(tagsOf(it)); if (n) (it.clipOf ? qs : res).push({ L: R, it, n }); }
+    const fileCard = ({ L, it, c }, open) => {
+      const b = el('button', { type: 'button', class: 'tgh-card', title: it.name });
+      const th = el('span', { class: 'tgh-pic file-thumb' });
+      thumbInto(th, L, it, keep);
+      b.append(th, el('span', { class: 'tgh-name' }, it.name), el('span', { class: 'tgh-meta' }, c ? nameOf(c) : placeOf(L, it)),
+        tagLine(tagsOf(it)));
+      b.addEventListener('click', open);
+      return b;
+    };
+    // Strengths, growths and weaknesses: one card for each classroom and kind.
+    const traits = [];
+    for (const c of live) for (const [k, label, cls] of TRAITS) {
+      const list = ((c.traits && c.traits[k]) || []).filter(t => tgOn.has(tagKey(t)));
+      if (list.length) traits.push({ c, label, cls, list, n: list.length });
+    }
+    // Skill checks: tagged themselves, or in one of their steps.
+    const checks = [];
+    for (const c of live) {
+      const S = skillSets.get(c.code);
+      if (S) for (const k of S.checks) { const n = hits(k.tags) + k.steps.reduce((m, st) => m + hits(st.tags), 0); if (n) checks.push({ c, k, n }); }
+    }
+    const row = (title, cards, none) => {
+      const ul = el('ul', { class: 'tgh-strip' });
+      for (const cd of cards) ul.append(elWith('li', {}, cd));
+      ul.addEventListener('wheel', e => {
+        if (Math.abs(e.deltaY) <= Math.abs(e.deltaX) || ul.scrollWidth <= ul.clientWidth) return;
+        e.preventDefault();
+        ul.scrollLeft += e.deltaY;
+      }, { passive: false });
+      return elWith('section', { class: 'tgh-row' }, elWith('h3', {}, title, el('span', { class: 'count-badge' }, String(cards.length))),
+        cards.length ? ul : el('p', { class: 'muted tgh-none' }, none));
+    };
+    $('#tg-rows').replaceChildren(
+      row('Files', files.sort(byHits).map(f => fileCard(f, () => openPreview(f.L, f.it))), 'No classroom files with these tags.'),
+      row('Resources', res.sort(byHits).map(f => fileCard(f, () => openPreview(R, f.it))), 'No resources with these tags.'),
+      row('Questions', qs.sort(byHits).map(f => fileCard(f, () => openClipSource(f.it))), 'No questions with these tags.'),
+      row('Strengths and weaknesses', traits.sort(byHits).map(({ c, label, cls, list }) => {
+        const b = el('button', { type: 'button', class: 'tgh-card tgh-trait ' + cls, title: `Open ${nameOf(c)}` });
+        b.append(el('span', { class: 'tgh-name' }, nameOf(c)), el('span', { class: 'tgh-meta' }, label), tagLine(list));
+        b.addEventListener('click', () => showClassroom(c.code));
+        return b;
+      }), 'No strengths, growths or weaknesses with these tags.'),
+      row('Skill checks', checks.sort(byHits).map(({ c, k }) => {
+        const b = el('button', { type: 'button', class: 'tgh-card', title: 'Open this skill check' });
+        const n = countSteps(k);
+        b.append(elWith('span', { class: 'tgh-pic' }, picImg(c, k.pic, 'The problem')), el('span', { class: 'tgh-name' }, nameOf(c)),
+          el('span', { class: 'tgh-meta' }, `${dayText(k.date)} · ${n.ok} ✓ ${n.fix} ↺ ${n.miss} ✗`), tagLine(k.tags.concat(...k.steps.map(st => st.tags))));
+        b.addEventListener('click', () => openCheck(c, k));
+        return b;
+      }), 'No skill checks with these tags.'));
+  }
+  // A card's tags, the ones turned on first and marked.
+  function tagLine(list) {
+    const uniq = [...new Map((list || []).map(t => [tagKey(t), t])).values()].sort((a, b) => tgOn.has(tagKey(b)) - tgOn.has(tagKey(a)));
+    return elWith('span', { class: 'tgh-tags' }, ...uniq.slice(0, 4).map(t => el('span', { class: 'tgh-tag' + (tgOn.has(tagKey(t)) ? ' on' : '') }, t)),
+      ...(uniq.length > 4 ? [el('span', { class: 'tgh-tag more' }, `+${uniq.length - 4}`)] : []));
   }
   function tagChip(e, n, showFolder) {
-    const li = el('li', { class: 'tg-chip', draggable: 'true' });
-    const name = el('span', { class: 'tg-name' }, e.tag);
+    const on = tgOn.has(tagKey(e.tag));
+    const li = el('li', { class: 'tg-chip' + (on ? ' on' : ''), draggable: 'true' });
+    const name = el('button', { type: 'button', class: 'tg-name', 'aria-pressed': String(on), title: on ? 'Turn off' : 'Turn on: show everything tagged with it' }, e.tag);
+    name.addEventListener('click', () => { const k = tagKey(e.tag); if (tgOn.has(k)) tgOn.delete(k); else tgOn.set(k, e.tag); renderTagsPage(); });
     li.append(name);
     if (showFolder) li.append(el('span', { class: 'tg-in' }, e.group));
     li.append(el('span', { class: 'tg-n', title: n === 1 ? 'Used once' : `Used ${n} times` }, String(n)));
@@ -2863,6 +2859,7 @@
   }
   function wireTagsPage() {
     { let tq; $('#tg-q').addEventListener('input', () => { clearTimeout(tq); tq = setTimeout(renderTagsPage, 150); }); }
+    $('#tg-clear').addEventListener('click', () => { tgOn.clear(); renderTagsPage(); });
     $('#tg-new-folder').addEventListener('click', () => {
       const n = cleanTag(prompt('Name the new folder') || '');
       if (!n) return;
@@ -3019,6 +3016,11 @@
       $(id).addEventListener('click', () => { pvSel = mode; drawBody(); });
     }
     $('#pv-q-open').addEventListener('click', () => qMode(true));
+    $('#pv-to-board').addEventListener('click', () => {
+      const L = pvLib, it = pvItem;
+      d.close();
+      if (L && it) libInsert(L, it);
+    });
     $('#pv-q-done').addEventListener('click', () => qMode(false));
     d.addEventListener('close', () => {
       $('#pv-body').replaceChildren(); $('#pv-body').classList.remove('selecting');
@@ -3039,7 +3041,8 @@
     const files = await Promise.all(parts.map(p => L.file(p)));
     const ok = parts.map((p, i) => i).filter(i => files[i]);
     if (!ok.length) { toast('That file is missing from your folder.'); return false; }
-    B.insert(ok.map(i => files[i]), x, y, { stack: ok.length > 1, refs: ok.map(i => L.ref(parts[i])), picks: ok.map(i => parts[i].pick || null) });
+    // A PDF's pages are chosen before anything goes on the board.
+    B.insert(ok.map(i => files[i]), x, y, { stack: ok.length > 1, refs: ok.map(i => L.ref(parts[i])), picks: ok.map(i => parts[i].pick || null), choose: true });
     return true;
   }
 
@@ -3146,6 +3149,8 @@
         // A classroom's file dropped into Your resources: a copy goes in this folder.
         const SL = L === R && libByKey(key), si = SL && SL.byId(oid);
         if (si) await toResources(SL, si, id);
+        // A resource dropped into a classroom's files: a copy goes in this folder.
+        else if (L !== R && key === R.key && R.byId(oid)) await resToClass(L, R.byId(oid), id, o.canvas);
         return;
       } else if (t.includes(RES_TYPE)) {
         const it = key === L.key && L.byId(oid);
@@ -3383,9 +3388,23 @@
     MAIN.work.push({ lib: L.key, id: it.id, at: Date.now() });
     saveSoon(MAIN); renderStationsSoon();
   }
-  function unwork(L, it) {
+  async function unwork(L, it) {
     MAIN.work = MAIN.work.filter(w => !(w.lib === L.key && w.id === it.id));
     saveSoon(MAIN); renderStationsSoon();
+    // Kept only for the work station: now it goes for good.
+    if (L === R && R.held.includes(it)) {
+      R.held = R.held.filter(i => i !== it);
+      dropThumb(R, it);
+      await R.forgetFiles(partsOf(it));
+      await R.save();
+    }
+  }
+  const isHeld = (L, it) => L === R && R.held.includes(it);
+  async function unhold(it) {
+    R.held = R.held.filter(i => i !== it);
+    R.items.push(it);
+    await R.save(); R.redraw(); renderStationsSoon();
+    toast(`"${it.name}" is back in Your resources.`, 2500);
   }
   // One file in Canvas files or the work station.
   function stRow(L, it, keep, o = {}) {
@@ -3399,7 +3418,7 @@
     name.addEventListener('click', () => openPreview(L, it));
     const c = classrooms.get(codeOf(L, it)), qs = clipsOf(L, it).length;
     const info = elWith('div', { class: 'st-info' }, name,
-      el('span', { class: 'st-meta' }, [c ? nameOf(c) : L === R ? 'Your resources' : '', L === R ? '' : placeOf(L, it)].filter(Boolean).join(' · ')),
+      el('span', { class: 'st-meta' }, [isHeld(L, it) ? 'Only in the work station' : c ? nameOf(c) : L === R ? 'Your resources' : '', L === R ? '' : placeOf(L, it)].filter(Boolean).join(' · ')),
       el('span', { class: 'st-meta' }, whenText(it.added || Date.now()) + (qs ? ` · ${qs} question${qs > 1 ? 's' : ''}` : '')));
     const side = el('div', { class: 'st-side' });
     info.append(side);
@@ -3407,7 +3426,11 @@
     side.append(qtCheck(L, it));
     const items = [['Open', () => openPreview(L, it)], ['Edit in resource maker', () => editInMaker(L, it)], ['Rename', () => renameItem(L, it).then(ok => ok && renderStationsSoon())]];
     if (L !== R && !resOfItem(L, it)) items.push(['Add to Your resources', () => toResources(L, it)]);
-    if (o.work) items.push(['Take out of the work station', () => unwork(L, it)]);
+    if (isHeld(L, it)) items.push(['Put back in Your resources', () => unhold(it)]);
+    if (o.work) items.push([isHeld(L, it) ? 'Take out of the work station (deletes it)' : 'Take out of the work station', () => {
+      if (isHeld(L, it) && !confirm(`"${it.name}" is no longer in Your resources, so taking it out of the work station deletes it. Go ahead?`)) return;
+      unwork(L, it);
+    }]);
     else if (!inWork(L, it)) items.push(['Add to the work station', () => toWork(L, it)]);
     li.append(pic, info, moreMenu(items, `More for ${it.name}`));
     return li;
@@ -3454,6 +3477,7 @@
     const shown = work.filter(e => stMatch(v, e.L, e.it)).sort(stSorter(v, e => e.at));
     drawStation('stw', shown.map(e => stRow(e.L, e.it, keep, { work: true })), shown.length, work.length ? 'Nothing matches.' : "Drag files you're working on here.");
     renderResources();
+    drawResCanvases();
     renderBank();
   }
   function wireStations() {
@@ -4074,6 +4098,149 @@
       filter: it => partsOf(it).some(p => (p.canvas || '') === id) });
   }
 
+  // A classroom's Resources section: your resources (not the questions), and canvases kept as resources.
+  function renderClassRes() {
+    mountLib(R, { box: $('#cv-res-files'), q: $('#cv-res-q'), none: $('#cv-res-none'), pool: 'class-res', keepQ: false, filter: it => !it.clipOf });
+    drawResCanvases();
+  }
+  // A copy of a resource in a classroom: in its own files (or beside a canvas), in folder, with the resource's tags.
+  async function resToClass(L, r, folder = null, canvas = null) {
+    const c = L.c;
+    try {
+      const d = await partDir(c.code, canvas, true), parts = [];
+      for (const p of partsOf(r)) {
+        const f = await R.file(p);
+        if (!f) continue;
+        const name = await freeName(d, p.name || p.file);
+        await writeFile(d, name, f);
+        parts.push({ file: name, name: p.name || p.file, size: f.size, canvas: canvas || null, ...(p.pick ? { pick: p.pick } : {}) });
+      }
+      if (!parts.length) { toast("That resource's file is missing from your folder.", 4000); return; }
+      const it = { id: B.randCode(8), folder: folder || null, added: Date.now() };
+      setParts(L, it, parts);
+      if (r.named || !isStack(r)) { it.name = r.name; if (r.named) it.named = true; }
+      if (r.qtag) it.qtag = true;
+      if (tagsOf(r).length) it.tags = tagsOf(r).slice();
+      L.items.push(it);
+      await L.save(); L.redraw();
+      toast(`Copied "${it.name}" into ${nameOf(c)}'s files.`, 3000);
+    } catch { toast('Could not copy that resource.', 4000); }
+  }
+
+  // ---------- canvases kept as resources ----------
+  // "Save as a resource" on a canvas's page copies the whole canvas (its board, pictures, files and page previews) into
+  // Classroom Data/resource-canvases/<id>. Dragging one into a classroom's Canvases starts a new canvas from a copy.
+  const CANVAS_RES = 'application/x-rtn-canvas-res';
+  const resCanvasDir = async (id, create = true) => dirIn(await dirPath('resource-canvases'), id, create);
+  async function copyDir(src, dst) {
+    for (const { name, h } of await listDir(src)) {
+      if (h.kind === 'directory') await copyDir(h, await dirIn(dst, name));
+      else await writeFile(dst, name, await h.getFile());
+    }
+  }
+  async function canvasToRes(code, id) {
+    const src = await canvasDir(code, id), info = await readJson(src, 'info.json', { name: id }), name = info.name || id;
+    if (R.canvases.some(z => z.from && z.from.code === code && z.from.id === id) && !confirm(`"${name}" is already in Your resources. Save another copy of it as it is now?`)) return;
+    const rid = B.randCode(8);
+    toast(`Saving "${name}" as a resource…`, 60000);
+    try {
+      await copyDir(src, await resCanvasDir(rid));
+      R.canvases.push({ id: rid, name, pages: info.pages || 1, added: Date.now(), from: { code, id } });
+      await R.save();
+      toast(`Saved "${name}" in Your resources. Drag it into any classroom's Canvases to start a canvas from it.`, 5000);
+      drawResCanvases();
+    } catch {
+      toast('Could not save that canvas as a resource.', 5000);
+      (await dirPath('resource-canvases')).removeEntry(rid, { recursive: true }).catch(() => {});
+    }
+  }
+  async function canvasFromRes(rid, code) {
+    const z = R.canvases.find(x => x.id === rid), c = classrooms.get(code);
+    if (!z || !c) return;
+    toast(`Copying "${z.name}" into ${nameOf(c)}…`, 60000);
+    try {
+      const id = await newCanvas(code), d = await canvasDir(code, id);
+      await copyDir(await resCanvasDir(rid, false), d);
+      const list = await listCanvases(code);
+      let name = z.name, n = 2;
+      while (list.some(x => x.id !== id && x.name === name)) name = `${z.name} (${n++})`;
+      await writeJson(d, 'info.json', { ...(await readJson(d, 'info.json', {})), name, created: Date.now(), updated: Date.now() });
+      const L = await classLib(c);
+      await syncClassLib(L, id);
+      L.redraw();
+      toast(`Added "${name}" to ${nameOf(c)}'s canvases.`, 3500);
+      if (current === c && !$('#class-view').hidden) await renderCanvases();
+    } catch { toast('Could not copy that canvas.', 5000); }
+  }
+  function resCanvasCard(z, keep) {
+    const li = el('li', { class: 'res-cv' });
+    const b = el('div', { class: 'canvas-card res-cv-card', draggable: 'true', title: `${z.name}: drag it into a classroom's Canvases to start a canvas from it` });
+    const th = el('span', { class: 'cc-thumb' });
+    resCanvasDir(z.id, false).then(d => dirIn(d, 'pages', false)).then(d => d.getFileHandle('page-01.webp')).then(h => h.getFile())
+      .then(f => th.append(el('img', { alt: '', src: keep(URL.createObjectURL(f)) }))).catch(() => {});
+    b.append(th, el('span', { class: 'cc-name' }, z.name), el('span', { class: 'cc-meta' }, `${z.pages || 1} page${(z.pages || 1) > 1 ? 's' : ''} · saved ${dateText(z.added || Date.now())}`));
+    b.addEventListener('dragstart', e => { e.dataTransfer.setData(CANVAS_RES, z.id); e.dataTransfer.effectAllowed = 'copy'; b.classList.add('dragging'); });
+    b.addEventListener('dragend', () => b.classList.remove('dragging'));
+    const here = current && !$('#class-view').hidden ? current : null;
+    const more = moreMenu([
+      ...(here ? [[`Start a canvas from it in ${nameOf(here)}`, () => canvasFromRes(z.id, here.code)]] : []),
+      ['Rename', async () => { const n = (prompt('Name', z.name) || '').trim().slice(0, 60); if (n) { z.name = n; await R.save(); drawResCanvases(); } }],
+      ['Remove from resources', async () => {
+        if (!confirm(`Remove the canvas "${z.name}" from your resources? Canvases already started from it stay.`)) return;
+        R.canvases = R.canvases.filter(x => x !== z);
+        await R.save();
+        (await dirPath('resource-canvases')).removeEntry(z.id, { recursive: true }).catch(() => {});
+        drawResCanvases();
+      }, true],
+    ], `More for ${z.name}`);
+    more.classList.add('res-cv-more');
+    li.append(b, more);
+    return li;
+  }
+  function drawResCanvases() {
+    const list = [...R.canvases].sort((a, b) => (b.added || 0) - (a.added || 0));
+    if (!$('#res-view').hidden) {
+      const keep = urlPool('res-cv');
+      $('#res-canvases').replaceChildren(...list.map(z => resCanvasCard(z, keep)));
+      $('#res-canvases-box').hidden = !list.length;
+    }
+    if (current && !$('#class-view').hidden) {
+      const keep = urlPool('cv-res-cv');
+      $('#cv-res-canvases').replaceChildren(...list.map(z => resCanvasCard(z, keep)));
+      $('#cv-res-no-canvas').hidden = list.length > 0;
+    }
+  }
+  // The classroom's page takes them: a resource dropped anywhere on Files, a canvas anywhere on Canvases.
+  // While dragging, the page scrolls when the pointer is near its top or bottom edge.
+  function wireClassDrops() {
+    const fc = $('#cv-files').closest('.card'), cc = $('#cv-canvases').closest('.card');
+    const resDrag = () => draggingRes && draggingRes.L === R && current;
+    fc.addEventListener('dragover', e => { if (!resDrag()) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; fc.classList.add('drop-here'); });
+    fc.addEventListener('dragleave', e => { if (!fc.contains(e.relatedTarget)) fc.classList.remove('drop-here'); });
+    fc.addEventListener('drop', async e => {
+      fc.classList.remove('drop-here');
+      if (!resDrag()) return;
+      e.preventDefault();
+      const it = draggingRes.it, c = current;
+      await resToClass(await classLib(c), it);
+    });
+    const isCv = e => [...e.dataTransfer.types].includes(CANVAS_RES) && current;
+    cc.addEventListener('dragover', e => { if (!isCv(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; cc.classList.add('drop-here'); });
+    cc.addEventListener('dragleave', e => { if (!cc.contains(e.relatedTarget)) cc.classList.remove('drop-here'); });
+    cc.addEventListener('drop', e => {
+      cc.classList.remove('drop-here');
+      if (!isCv(e)) return;
+      e.preventDefault();
+      canvasFromRes(e.dataTransfer.getData(CANVAS_RES), current.code);
+    });
+    document.addEventListener('dragover', e => {
+      if ($('#dash').hidden) return;
+      const d = $('#detail'), r = d.getBoundingClientRect(), edge = 80, y = e.clientY;
+      if (y < r.top + edge && y > r.top - 20) d.scrollTop -= Math.ceil((r.top + edge - y) / 3);
+      else if (y > r.bottom - edge && y < r.bottom + 20) d.scrollTop += Math.ceil((y - (r.bottom - edge)) / 3);
+    });
+  }
+
   // Home: the boards worked on last, from every classroom.
   let recentRun = 0;
   let recentSeen = null;
@@ -4296,6 +4463,24 @@
   // ---------- wiring ----------
   $('#new-class').addEventListener('click', newClassroom);
   $('#set-open').addEventListener('click', showSettings);
+  // The round button under the gear: your name, and the folder.
+  function meOpen(on) {
+    $('#me-pop').hidden = !on;
+    $('#rail-me').setAttribute('aria-expanded', String(on));
+    if (on) { $('#me-name').value = myName(); $('#me-name').focus(); $('#me-name').select(); }
+  }
+  $('#rail-me').addEventListener('click', () => meOpen($('#me-pop').hidden));
+  $('#me-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const n = cleanName($('#me-name').value);
+    if (!n) { $('#me-name').focus(); return; }
+    await setName(n);
+    meOpen(false);
+    toast(`Saved. Hello, ${n}!`, 2200);
+  });
+  $('#me-folder-btn').addEventListener('click', () => { meOpen(false); pickFolder(true); });
+  document.addEventListener('pointerdown', e => { if (!$('#me-pop').hidden && !e.target.closest('#me-pop, #rail-me')) meOpen(false); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#me-pop').hidden) meOpen(false); });
   $('#rail-class').addEventListener('click', () => { if (!current) showClassrooms(); else if (shownCanvas && !$('#canvas-view').hidden) showClassroom(current.code); });
   // The rail: Home, or a part of Home (Resources, Tags, RTNC ideas) scrolled into view.
   for (const b of $$('#rail [data-go]')) b.addEventListener('click', () => {
@@ -4307,7 +4492,7 @@
     requestAnimationFrame(() => sec ? sec.scrollIntoView({ behavior: 'smooth', block: 'start' }) : $('#detail').scrollTo({ top: 0 }));
   });
   buildCanvasSettings();
-  buildPaint();
+  wireClassDrops();
   // Light, dark, or whatever the computer is set to. Kept in this browser; the head of the page puts it on before drawing.
   const darkQ = matchMedia('(prefers-color-scheme: dark)');
   const themePick = () => { try { return localStorage.getItem('rtn-theme') || 'auto'; } catch { return 'auto'; } };
@@ -4519,8 +4704,10 @@
     function hello() {
       const d = new Date(), h = d.getHours();
       $('#hello-date').textContent = d.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
-      $('#hello-h').textContent = `Good ${h < 12 ? 'morning' : h < 17 ? 'afternoon' : 'evening'}, Jake`;
+      const n = myName();
+      $('#hello-h').textContent = `Good ${h < 12 ? 'morning' : h < 17 ? 'afternoon' : 'evening'}${n ? `, ${n}` : ''}`;
     }
+    sayHello = hello;
     hello();
     // A new day while the page stays open (or wakes from sleep): move on to the new quote and history.
     const tick = () => { hello(); const k = key(new Date()); if (k !== today) { today = k; quote(); if (!away) day(); } };

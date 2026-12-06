@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <!-- Must match BUILD in classroom.js. Raise both (and the ?v= below) whenever the classroom changes. -->
-  <meta name="rtn-build" content="32">
+  <meta name="rtn-build" content="34">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex, nofollow">
   <title>Teaching | Roaming the Numerals</title>
@@ -12,8 +12,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gelasio&display=swap">
-  <link rel="stylesheet" href="classroom.css?v=32">
-  <link rel="stylesheet" href="teach.css?v=32">
+  <link rel="stylesheet" href="classroom.css?v=34">
+  <link rel="stylesheet" href="teach.css?v=34">
   <script>
     // Light or dark, before anything is drawn (Settings › Appearance). Students' pages are never dark.
     (function () {
@@ -33,6 +33,10 @@
       <p class="kicker">Roaming the Numerals</p>
       <h1 id="gate-h">Teaching</h1>
       <p id="gate-text" class="gate-lead"></p>
+      <form id="gate-name" class="gate-name" hidden>
+        <label for="gate-name-in">Your first name</label>
+        <div class="gate-name-row"><input id="gate-name-in" maxlength="40" autocomplete="given-name" required><button class="btn" type="submit">Next</button></div>
+      </form>
       <button id="gate-btn" class="btn" type="button" hidden></button>
       <p id="gate-fine" class="fine"></p>
     </section>
@@ -47,6 +51,16 @@
       <button id="import-delete" type="button" class="link-btn danger">Delete them from this browser</button>
     </div>
 
+    <!-- From the round button under the gear: your name (in the greeting) and the folder everything is kept in -->
+    <div id="me-pop" class="me-pop" role="dialog" aria-label="Your name and folder" hidden>
+      <form id="me-form" class="me-form">
+        <label for="me-name">Your first name</label>
+        <div class="me-row"><input id="me-name" maxlength="40" autocomplete="given-name"><button type="submit" class="btn">Save</button></div>
+      </form>
+      <p class="muted me-where">Everything is saved in <b id="me-folder"></b></p>
+      <button id="me-folder-btn" type="button" class="link-btn">Choose a different folder…</button>
+    </div>
+
     <div class="dash-body">
       <!-- The rail: the main places. Classrooms opens the list of classrooms (and the first one); only there is the list beside the page. -->
       <nav id="rail" class="rail" aria-label="Places">
@@ -58,6 +72,7 @@
         <button type="button" class="rail-btn" data-go="RTNC ideas" aria-label="RTNC ideas" title="RTNC ideas"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/></svg></button>
         <span class="rail-gap"></span>
         <button id="set-open" type="button" class="rail-btn" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L4.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg></button>
+        <button id="rail-me" type="button" class="rail-me" aria-label="Your name and folder" title="Your name and folder" aria-expanded="false" aria-controls="me-pop"><span id="rail-me-i">?</span></button>
       </nav>
       <aside class="dash-list" aria-label="Classrooms">
         <button id="new-class" type="button" class="btn new-class">+ New classroom</button>
@@ -73,15 +88,30 @@
           <div class="hello">
             <div class="hello-t">
               <p id="hello-date" class="hello-date"></p>
-              <h2 id="hello-h" class="hello-h">Hello, Jake</h2>
+              <h2 id="hello-h" class="hello-h">Hello</h2>
               <figure id="dash-quote" class="dash-quote" hidden><blockquote id="dq-text"></blockquote> <figcaption>— <a id="dq-who" target="_blank" rel="noopener"></a></figcaption></figure>
             </div>
-            <button id="hello-go" type="button" class="btn hello-go" hidden></button>
+            <section id="mday" class="card home-card mday mday-card" aria-labelledby="mday-h" hidden>
+              <div class="card-top"><h2 id="mday-h">This day in mathematics</h2>
+                <div class="mday-nav">
+                  <button id="mday-prev" type="button" class="mday-step" aria-label="The day before" title="The day before">‹</button>
+                  <button id="mday-date" type="button" class="mday-date" title="Back to today"></button>
+                  <button id="mday-next" type="button" class="mday-step" aria-label="The day after" title="The day after">›</button>
+                </div>
+              </div>
+              <p id="mday-when" class="mday-when"></p>
+              <h3 class="mday-title"><a id="mday-link" target="_blank" rel="noopener"></a></h3>
+              <p id="mday-desc" class="mday-desc"></p>
+              <p id="mday-more" class="mday-more" hidden></p>
+              <p id="mday-also" class="mday-also" hidden></p>
+            </section>
           </div>
           <div class="home-cols">
             <div class="home-col">
               <section id="recent" class="card home-card recent" aria-labelledby="recent-h" hidden>
-                <div class="card-top"><h2 id="recent-h">Recent canvases</h2></div>
+                <div class="card-top"><h2 id="recent-h">Recent canvases</h2>
+                  <button id="hello-go" type="button" class="btn hello-go" hidden></button>
+                </div>
                 <ul id="recent-list" class="canvases recent-list"></ul>
               </section>
               <section class="card home-card" aria-label="To-do">
@@ -98,20 +128,6 @@
               </section>
             </div>
             <div class="home-col">
-              <section id="mday" class="card home-card mday mday-card" aria-labelledby="mday-h" hidden>
-                <div class="card-top"><h2 id="mday-h">This day in mathematics</h2>
-                  <div class="mday-nav">
-                    <button id="mday-prev" type="button" class="mday-step" aria-label="The day before" title="The day before">‹</button>
-                    <button id="mday-date" type="button" class="mday-date" title="Back to today"></button>
-                    <button id="mday-next" type="button" class="mday-step" aria-label="The day after" title="The day after">›</button>
-                  </div>
-                </div>
-                <p id="mday-when" class="mday-when"></p>
-                <h3 class="mday-title"><a id="mday-link" target="_blank" rel="noopener"></a></h3>
-                <p id="mday-desc" class="mday-desc"></p>
-                <p id="mday-more" class="mday-more" hidden></p>
-                <p id="mday-also" class="mday-also" hidden></p>
-              </section>
               <section class="card home-card" aria-label="RTNC ideas">
                 <div class="card-top"><h2>RTNC ideas</h2>
                   <div id="ideas-more" class="more"><button type="button" class="more-btn" aria-label="More" title="More" aria-haspopup="menu">⋯</button><div class="more-menu" role="menu" hidden>
@@ -255,6 +271,10 @@
                   <select id="res-qt" aria-label="Questions tagged"><option value="">All files</option><option value="yes">Questions tagged</option><option value="no">Not tagged yet</option></select>
                 </div>
               </div>
+              <div id="res-canvases-box" class="res-cv-box" hidden>
+                <h3 class="res-cv-h">Canvases</h3>
+                <ul id="res-canvases" class="res-canvases"></ul>
+              </div>
               <div id="res-folders" class="res-folders st-scroll"></div>
               <p id="res-none" class="st-none" hidden>Drag files here.</p>
             </section>
@@ -312,6 +332,14 @@
           </div>
           <div class="tg-layout">
             <nav id="tg-folders" class="card tg-folders" aria-label="Tag folders"></nav>
+            <div class="tg-right">
+            <!-- Drawn by teach.js: everything with a tag that's turned on, a row for each kind, scrolling sideways -->
+            <section id="tg-hits" class="card tg-hits" aria-labelledby="tg-hits-h" hidden>
+              <div class="card-top"><h2 id="tg-hits-h">Tagged</h2><div id="tg-on" class="tg-on"></div>
+                <button id="tg-clear" type="button" class="chip">Turn all off</button>
+              </div>
+              <div id="tg-rows" class="tgh-rows"></div>
+            </section>
             <section class="card tg-main" aria-labelledby="tg-folder-h">
               <div class="card-top"><h2 id="tg-folder-h"></h2><span id="tg-folder-n" class="count-badge"></span>
                 <div id="tg-folder-more" class="more"><button type="button" class="more-btn" aria-label="More" title="More" aria-haspopup="menu">⋯</button><div class="more-menu" role="menu" hidden>
@@ -323,9 +351,11 @@
                 <input id="tg-add-text" maxlength="40" placeholder="New tag" aria-label="New tag">
                 <button type="submit" class="chip">Add</button>
               </form>
+              <p class="muted tg-tip">Click a tag to turn it on: everything tagged with it shows above. Click it again to turn it off.</p>
               <ul id="tg-list" class="tg-chips"></ul>
               <p id="tg-none" class="muted" hidden></p>
             </section>
+            </div>
           </div>
         </article>
 
@@ -388,6 +418,19 @@
             <p id="cv-no-files" class="muted" hidden>No pictures or PDFs yet.</p>
           </section>
 
+          <!-- Your resources, to bring into this classroom: a file into Files, a canvas into Canvases -->
+          <section class="card cv-res">
+            <h3>Resources</h3>
+            <p class="muted card-note">Drag a file up into <b>Files</b> to copy it into this classroom, or a canvas into <b>Canvases</b> to start a new canvas from it.</p>
+            <h4 class="cv-res-h">Canvases</h4>
+            <ul id="cv-res-canvases" class="res-canvases"></ul>
+            <p id="cv-res-no-canvas" class="muted" hidden>No canvases saved as resources yet. On a canvas's page, press <b>Save as a resource</b>.</p>
+            <h4 class="cv-res-h">Files</h4>
+            <input id="cv-res-q" class="search res-q" type="search" placeholder="Search your resources by name or tag…" autocomplete="off" aria-label="Search your resources">
+            <div id="cv-res-files" class="res-folders"></div>
+            <p id="cv-res-none" class="muted" hidden>No resources yet.</p>
+          </section>
+
           <div class="cv-foot">
             <button id="cv-archive" type="button" class="link-btn"></button>
             <button id="cv-delete" type="button" class="link-btn danger">Delete this classroom</button>
@@ -399,6 +442,7 @@
           <div class="cz-head">
             <input id="cz-name" class="cv-name" maxlength="60" aria-label="Canvas name">
             <button id="cz-open" type="button" class="btn">Open this canvas</button>
+            <button id="cz-save-res" type="button" class="btn btn-outline">Save as a resource</button>
           </div>
           <p id="cz-meta" class="muted"></p>
           <section class="card">
@@ -451,6 +495,7 @@
       <span id="pv-queue" class="pv-queue" hidden></span>
       <button id="pv-next-new" type="button" class="chip" hidden>Next file ›</button>
       <div id="pv-q-pages" class="pv-pages" hidden></div>
+      <button id="pv-to-board" type="button" class="btn pv-to-board" hidden>Add to the board</button>
       <div class="more"><button type="button" class="more-btn" aria-label="More" title="More" aria-haspopup="menu">⋯</button><div class="more-menu" role="menu" hidden>
         <button id="pv-rename" type="button" class="more-item" role="menuitem">Rename</button>
         <a id="pv-open" class="more-item" role="menuitem" target="_blank" rel="noopener">Open in a new tab</a>
@@ -494,9 +539,9 @@
   </div>
 
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-  <script src="classroom.js?v=32"></script>
-  <script src="tags.js?v=32"></script>
-  <script src="math-days.js?v=32"></script>
-  <script src="teach.js?v=32"></script>
+  <script src="classroom.js?v=34"></script>
+  <script src="tags.js?v=34"></script>
+  <script src="math-days.js?v=34"></script>
+  <script src="teach.js?v=34"></script>
 </body>
 </html>

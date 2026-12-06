@@ -10,7 +10,7 @@
 
   // Browsers keep each file of the site for a while, so right after an update a page can arrive older than this
   // script. If the page doesn't match, load it again, fresh (once).
-  const BUILD = '32';
+  const BUILD = '34';
   const pageBuild = document.querySelector('meta[name="rtn-build"]');
   if (!pageBuild || pageBuild.content !== BUILD) {
     const u = new URL(location.href);
@@ -1964,7 +1964,7 @@
   }
   const imgNet = {
     put(im) { if (role.host) for (const st of [...students.values(), ...pvWins.values()]) if (st.admitted) sendImgs(st, [im]); },
-    geom(im) { if (role.host) hostBroadcast({ t: 'imgset', id: im.id, x: im.x, y: im.y, w: im.w, h: im.h, cur: im.cur, view: im.view, ...(im.live ? { live: im.live } : {}) }); },
+    geom(im) { if (role.host) hostBroadcast({ t: 'imgset', id: im.id, x: im.x, y: im.y, w: im.w, h: im.h, cur: im.cur, view: im.view, ...(im.live ? { live: forStudents(im).live } : {}) }); },
     del(ids) { if (role.host) hostBroadcast({ t: 'imgdel', ids }); },
   };
   const picked = () => (imgSel && images.get(imgSel)) || null;
@@ -2100,6 +2100,7 @@
     $('#pic-more-btn').setAttribute('aria-expanded', String(picMore));
     $('#pic-crop').hidden = !!pic.live;
     $('#pic-live').hidden = !pic.live;
+    if (pic.live) $('#pic-live').textContent = pic.live.on || liveShares.has(pic.id) ? 'Shared tab…' : 'Share again…';
     // A PDF's pages are labelled with their page in the PDF, as Chrome's PDF viewer counts them.
     $('#pic-page').textContent = pic.pdf ? `p. ${pic.pdf.pages[pic.cur] + 1} · ${pic.cur + 1}/${pic.srcs.length}` : `${pic.cur + 1} / ${pic.srcs.length}`;
     $('#pic-page').title = pic.pdf ? `Page ${pic.pdf.pages[pic.cur] + 1} of ${pic.pdf.name || 'the PDF'}; page ${pic.cur + 1} of ${pic.srcs.length} in this picture` : '';
@@ -3155,13 +3156,18 @@
   const liveMsgs = new Map();        // window id -> the message that sent it, for students who join later (teacher)
   const liveShares = new Map();      // window id -> the sharing behind it (teacher)
   let liveCur = null;                // the window the Shared tab panel shows
+  const liveOpened = new Set();      // ended windows whose link was just opened again, waiting for the tab to be picked
   function cleanLive(o) {
     if (!o || typeof o !== 'object') return null;
     const c = o.crop && typeof o.crop === 'object' ? o.crop : {};
     const x = clamp(num(c.x), 0, 0.98), y = clamp(num(c.y), 0, 0.98);
     return { on: !!o.on, cw: clamp(Math.round(num(o.cw, 1280)), 1, 20000), ch: clamp(Math.round(num(o.ch, 800)), 1, 20000),
-      crop: { x: r4(x), y: r4(y), w: r4(clamp(num(c.w, 1), 0.02, 1 - x)), h: r4(clamp(num(c.h, 1), 0.02, 1 - y)) } };
+      crop: { x: r4(x), y: r4(y), w: r4(clamp(num(c.w, 1), 0.02, 1 - x)), h: r4(clamp(num(c.h, 1), 0.02, 1 - y)) },
+      url: cleanUrl(o.url) };
   }
+  const cleanUrl = u => (typeof u === 'string' && /^https?:\/\/\S+$/i.test(u.trim()) ? u.trim().slice(0, 2000) : undefined);
+  // What students get of a window: everything but the link the teacher keeps for opening the tab again.
+  const forStudents = im => (im.live && im.live.url ? { ...im, live: { ...im.live, url: undefined } } : im);
   // The picture to show: the newest one, or (after a reload) the one kept with the canvas.
   function liveEl(im) {
     const f = liveFrames.get(im.id);
@@ -3211,10 +3217,14 @@
     }
   }
 
-  // Share a tab: Chrome asks which one, and a window for it goes on the board.
-  async function liveStart() {
+  // Share a tab: Chrome asks which one, and a window for it goes on the board. Sharing again into a window whose
+  // sharing ended (again = its id) keeps the window where it was, its size, the part of the tab it showed, and the
+  // writing on it; its last picture shows until the first new one comes.
+  async function liveStart(again) {
     closePops();
     if (!role.host) return;
+    const re = typeof again === 'string' ? images.get(again) : null;
+    if (re && liveShares.has(re.id)) return;
     const md = navigator.mediaDevices;
     if (!md || !md.getDisplayMedia) { toast('Sharing a tab needs Chrome or Edge on a computer.', 5000); return; }
     let ctl = null;
@@ -3231,15 +3241,24 @@
     try { track.contentHint = 'text'; } catch { /* fine */ }
     const set = track.getSettings ? track.getSettings() : {};
     const cw = Math.round(set.width || 1280), ch = Math.round(set.height || 800);
-    const w = Math.min(900, PAGE_W), h = r2(w * ch / cw);
-    const cx = cam.x + visibleArea().w / 2 / cam.z, cy = cam.y + H / 2 / cam.z;
-    const im = { id: 'T:' + randCode(8), by: 'T', pg: page.cur, ly: curLayer() || undefined, x: r2(clamp(cx - w / 2, 0, PAGE_W - w)), y: r2(clamp(cy - h / 2, 0, Math.max(0, PAGE_H - h))), w, h,
-      srcs: [], cur: 0, view: null, live: { on: true, cw, ch, crop: { x: 0, y: 0, w: 1, h: 1 } }, bc: nextBorder() };
-    images.set(im.id, im);
-    imgNet.put(im);
-    pushUndo({ type: 'imgs', before: [{ id: im.id, im: null }], after: [imgSnap(im.id)] });
-    saveImages();
-    imgsChanged();
+    let im;
+    if (re && images.get(re.id) === re && re.live) {
+      im = re;
+      im.live = { ...im.live, on: true };
+      imgNet.put(im);
+      saveImages();
+      imgsChanged();
+    } else {
+      const w = Math.min(900, PAGE_W), h = r2(w * ch / cw);
+      const cx = cam.x + visibleArea().w / 2 / cam.z, cy = cam.y + H / 2 / cam.z;
+      im = { id: 'T:' + randCode(8), by: 'T', pg: page.cur, ly: curLayer() || undefined, x: r2(clamp(cx - w / 2, 0, PAGE_W - w)), y: r2(clamp(cy - h / 2, 0, Math.max(0, PAGE_H - h))), w, h,
+        srcs: [], cur: 0, view: null, live: { on: true, cw, ch, crop: { x: 0, y: 0, w: 1, h: 1 } }, bc: nextBorder() };
+      images.set(im.id, im);
+      imgNet.put(im);
+      pushUndo({ type: 'imgs', before: [{ id: im.id, im: null }], after: [imgSnap(im.id)] });
+      saveImages();
+      imgsChanged();
+    }
     const video = document.createElement('video');
     video.muted = true; video.playsInline = true; video.srcObject = stream;
     video.play().catch(() => {});
@@ -3265,8 +3284,10 @@
     }
     track.addEventListener('ended', () => liveEnd(im.id));
     sh.timer = setInterval(() => liveTick(im.id), 500);
+    liveOpened.delete(im.id);
     openLivePanel(im.id);
-    toast('Sharing that tab. Drag the box in the Shared tab panel to choose what your students see.', 6000);
+    toast(re ? 'Sharing again, in the same window, with the same part showing. Drag the box in the Shared tab panel to change it.'
+      : 'Sharing that tab. Drag the box in the Shared tab panel to choose what your students see.', 6000);
   }
   // Every 2 seconds: a picture of the chosen part, sent only if something in it changed.
   function liveTick(id) {
@@ -3365,7 +3386,7 @@
       imgNet.put(im);
       saveImages();
       imgsChanged();
-      if (!quiet) toast('Stopped sharing that tab. Its last picture stays on the board.', 4000);
+      if (!quiet) toast('Stopped sharing that tab. Its last picture stays; Share again picks up where it left off.', 5000);
     }
     if (liveCur === id) refreshLivePanel();
   }
@@ -3390,16 +3411,28 @@
       v.hidden = false; still.hidden = true;
     } else {
       v.pause(); v.srcObject = null; v.hidden = true;
-      const e = liveEl(im);
+      // The last picture is only the part that showed: it sits where that part was in the tab.
+      const e = liveEl(im), c = im.live.crop;
       still.hidden = !e; if (e) still.src = e.src;
+      Object.assign(still.style, { position: 'absolute', left: c.x * 100 + '%', top: c.y * 100 + '%', width: c.w * 100 + '%', height: c.h * 100 + '%' });
     }
-    $('#lp-crop').hidden = !sh;
+    if (sh) still.removeAttribute('style');
+    // Ended: the part that showed stays marked, for sharing again.
+    $('#lp-crop').hidden = false;
+    $('#lp-crop').classList.toggle('ended', !sh);
     $('#lp-whole').hidden = !sh;
     $('#lp-stop').hidden = !sh;
+    const url = im.live.url, opened = liveOpened.has(im.id);
+    let host = '';
+    try { host = url ? new URL(url).host : ''; } catch { host = ''; }
     $('#lp-again').hidden = !!sh;
+    $('#lp-again').textContent = url && !opened ? 'Share again' : opened ? 'Choose the tab' : 'Share again';
+    if (document.activeElement !== $('#lp-url')) $('#lp-url').value = url || '';
     $('#lp-note').textContent = sh
       ? 'Drag the box to choose what your students see; drag its edges or corners to change its size. They get a fresh picture every 2 seconds when it changes.'
-      : 'This window keeps the last picture of the tab. Share a tab again for a new live window.';
+      : opened ? `${host || 'The link'} is open in a new tab. Press Choose the tab and pick it in the list: it goes back in this window, with the same part showing.`
+        : url ? `Share again opens ${host} in a new tab, then you pick that tab. It goes back in this window, with the same part showing.`
+          : 'Share again: pick the tab in the list, and it goes back in this window with the same part showing. Put the tab\u2019s link below, and Share again opens it for you.';
     layoutLivePanel();
   }
   // The panel's size: the tab in its true shape, as big as fits.
@@ -3410,7 +3443,7 @@
     if (!im) return;
     const vw = (sh && (sh.video.videoWidth || (sh.frame && sh.frame.displayWidth))) || (im.live.cw / im.live.crop.w) || 1280;
     const vh = (sh && (sh.video.videoHeight || (sh.frame && sh.frame.displayHeight))) || (im.live.ch / im.live.crop.h) || 800;
-    const top = p.getBoundingClientRect().top, maxW = Math.min(1100, innerWidth - 24 - 32), maxH = innerHeight - top - 12 - 140;
+    const top = p.getBoundingClientRect().top, maxW = Math.min(1100, innerWidth - 24 - 32), maxH = innerHeight - top - 12 - 185;   // room under the tab for the note, the buttons and the link
     let w = maxW, h = w * vh / vw;
     if (h > maxH) { h = Math.max(120, maxH); w = h * vw / vh; }
     const stage = $('#lp-stage');
@@ -3460,7 +3493,28 @@
   function buildLivePanel() {
     for (const b of $$('#tools-pop [data-shape]')) b.addEventListener('click', () => { closePops(); startShape(b.dataset.shape); });
     $('#live-btn').addEventListener('click', liveStart);
-    $('#lp-again').addEventListener('click', liveStart);
+    $('#lp-again').addEventListener('click', () => {
+      const im = liveCur && images.get(liveCur);
+      if (!im || !im.live || liveShares.has(im.id)) return;
+      // With a link: open it first (a browser lets a page do only one of these per click), then pick that tab.
+      if (im.live.url && !liveOpened.has(im.id)) {
+        window.open(im.live.url, '_blank');
+        liveOpened.add(im.id);
+        refreshLivePanel();
+        return;
+      }
+      liveStart(im.id);
+    });
+    $('#lp-url').addEventListener('change', () => {
+      const im = liveCur && images.get(liveCur);
+      if (!im || !im.live) return;
+      const raw = $('#lp-url').value.trim(), url = cleanUrl(/^[\w-]+(\.[\w-]+)+/.test(raw) && !/^https?:/i.test(raw) ? 'https://' + raw : raw);
+      if (raw && !url) { toast('That doesn\u2019t look like a link. Copy it from the tab\u2019s address bar.', 4000); return; }
+      im.live = { ...im.live, url };
+      liveOpened.delete(im.id);
+      saveImages();
+      refreshLivePanel();
+    });
     $('#lp-close').addEventListener('click', closeLivePanel);
     $('#lp-stop').addEventListener('click', () => { if (liveCur) liveEnd(liveCur); });
     $('#lp-whole').addEventListener('click', () => {
@@ -4127,6 +4181,18 @@
   }
   const hideOverlay = () => { $('#overlay').hidden = true; };
   function fatal(title, text) { overlay(title, text, ['Reload', () => location.reload()], false); }
+  // This classroom is open in another tab (a room is hosted by one tab): this one stays out of the way (it never saves), with a way back to the classroom.
+  let dupTab = false;
+  function otherTabOpen() {
+    dupTab = true;
+    const back = hostOpts && hostOpts.back;
+    overlay('This classroom is open in another tab', back ? 'Another tab has this classroom (one of its canvases) open. Use that tab, or go back to the classroom from here.' : 'Use the other tab, or close it and reload this one.',
+      back ? ['Back to the classroom', () => back()] : ['Reload', () => location.reload()], false);
+    const b2 = $('#ov-btn2');
+    b2.hidden = false;
+    b2.textContent = back ? 'Try again' : 'Close';
+    b2.onclick = () => (back ? location.reload() : window.close());
+  }
   let toastT;
   function toast(text, ms = 3200) {
     const t = $('#toast');
@@ -4471,6 +4537,23 @@
     dirty = true;
   }
 
+  // With the canvas open in more than one tab, the pen writes only in the tab in use: the last one shown or clicked.
+  const RM_TAB = randCode(8), RM_KEY = 'rtn-rm-tab';
+  function rmClaim() { if (!document.hidden && !dupTab) try { localStorage.setItem(RM_KEY, RM_TAB); } catch { /* private mode */ } }
+  function rmMine() {
+    if (document.hidden || dupTab) return false;
+    try { const t = localStorage.getItem(RM_KEY); return !t || t === RM_TAB; } catch { return true; }
+  }
+  addEventListener('focus', rmClaim);
+  addEventListener('pointerdown', rmClaim, true);
+  document.addEventListener('visibilitychange', rmClaim);
+  addEventListener('pagehide', () => { try { if (localStorage.getItem(RM_KEY) === RM_TAB) localStorage.removeItem(RM_KEY); } catch { /* fine */ } });
+  function rmLetGo() {
+    if (rm.act) rmEndStroke();
+    if (rm.ui) { uiPointer('pointercancel', rm.ui.el, rm.ui.pt, 0); rm.ui = null; }
+    rmHoverUi(null);
+    if (rm.hover) rmCursor(null);
+  }
   function rmConnect() {
     clearTimeout(rm.retryT);
     if (!rm.enabled || rm.ws) return;
@@ -4483,6 +4566,7 @@
       let m;
       try { m = JSON.parse(e.data); } catch { return; }
       if (m.t === 'status') rmLink(true, !!m.pen);
+      else if (!rmMine()) rmLetGo();
       else if (m.t === 'pen') rmPen(m);
       else if (m.t === 'touch') rmTouch(m);
     };
@@ -4889,6 +4973,7 @@
     refreshPanel();
     updateShareBanner();
     updateRmMenu();
+    rmClaim();
     if (rm.enabled) rmConnect();
     $('#back-btn').addEventListener('click', goBack);
     $('#canvas-name').textContent = opts.title || '';
@@ -4909,7 +4994,7 @@
     setTimeout(() => {
       if (otherTab) {
         hostStopped = true;
-        fatal('This classroom is open in another tab', 'Use the other tab, or close it and reload this one.');
+        otherTabOpen();
         return;
       }
       openHostPeer();
@@ -5349,7 +5434,7 @@
     const conn = st.conn;
     if (!st.have) st.have = new Set();
     for (const im of list) {
-      if (!im.srcs.length) { hostSendTo(st, { t: 'img', img: im }); continue; }
+      if (!im.srcs.length) { hostSendTo(st, { t: 'img', img: forStudents(im) }); continue; }
       const keys = im.srcs.map(srcKey);
       const small = await Promise.all(im.srcs.map((v, i) => (st.have.has(keys[i]) ? v : previewOf(v))));
       if (st.conn !== conn) return;
@@ -5361,7 +5446,7 @@
         srcs.push(small[i]);
         if (small[i] !== v) { sharp.push([i, k]); st.q.push({ k, src: v }); }
       });
-      hostSendTo(st, { t: 'img', img: { ...im, srcs }, ...(sharp.length ? { keys: sharp } : {}), ...(refs.length ? { refs } : {}) });
+      hostSendTo(st, { t: 'img', img: { ...forStudents(im), srcs }, ...(sharp.length ? { keys: sharp } : {}), ...(refs.length ? { refs } : {}) });
     }
     pump(st);
   }
@@ -5754,7 +5839,7 @@
     for (const f of list) {
       try {
         if (isPdf(f)) {
-          const pages = await pdfForBoard(f, pickOf(f), refOf(f) || saved.get(f));
+          const pages = await pdfForBoard(f, pickOf(f), refOf(f) || saved.get(f), !!opts.choose);
           if (!pages || !pages.length) continue;
           if (!stack) { groups.push(pages); continue; }
           if (!photos) groups.push(photos = []);
@@ -5925,15 +6010,15 @@
     }
     return out;
   }
-  // A PDF going onto the board: over 30 pages, or with pages chosen before, the teacher chooses which;
-  // otherwise all of it. Null if they cancel.
-  async function pdfForBoard(f, preset, ref) {
+  // A PDF going onto the board: over 30 pages, with pages chosen before, or from the teacher's files (choose), the
+  // teacher chooses which first; otherwise all of it. Null if they cancel.
+  async function pdfForBoard(f, preset, ref, choose = false) {
     toast(`Opening ${f.name || 'the PDF'}…`, 30000);
     const doc = await openPdf(f);
     try {
       const n = doc.numPages;
       let pick = allPages(n);
-      if (n > MAX_PDF_PAGES || preset) {
+      if (n > MAX_PDF_PAGES || preset || (choose && n > 1)) {
         $('#toast').hidden = true;
         pick = await choosePages(doc, f.name || 'PDF', preset ? parsePages(preset, n) : pick);
         if (!pick) { toast(`Left out ${f.name || 'the PDF'}.`, 2500); return null; }
@@ -6201,7 +6286,7 @@
   }
   async function doSave() {
     clearTimeout(saveT);
-    if (!hostOpts) return;
+    if (!hostOpts || dupTab) return;
     if (saving) { saveAgain = true; return saving; }
     const thumbs = thumbsDue ? pageThumbs() : null;
     thumbsDue = false;
@@ -6937,6 +7022,7 @@
       <div class="pop-title menu-sep">On the board</div>
       <button type="button" id="text-add">Text <span class="menu-note">Times New Roman</span></button>
       <button type="button" id="snip-add">Snip <span class="menu-note">copy part of the board</span></button>
+      <button type="button" id="live-btn">Share a browser tab <span class="menu-note">live, in a window</span></button>
     </div>
     <div id="text-bar" class="text-bar host-only" role="toolbar" aria-label="Text size" hidden>
       <span class="tx-label">Text size</span>
@@ -6974,7 +7060,6 @@
       <button id="insert-btn" type="button" class="host-only">Insert a picture or PDF…</button>
       <button id="rm-btn" type="button" class="host-only" role="menuitemcheckbox" aria-checked="false">reMarkable pen <span id="rm-status" class="menu-note"></span></button>
       <button id="rm-rotate" type="button" class="host-only sub" hidden>Rotate the reMarkable page</button>
-      <button id="live-btn" type="button" class="host-only">Share a browser tab <span class="menu-note">live, in a window</span></button>
       <button id="pv-btn" type="button" class="host-only">Open the student view <span class="menu-note">in its own window</span></button>
       <button id="pdf-btn" type="button">Save all pages as a PDF</button>
       <button id="save-btn" type="button">Save this page as a picture</button>
@@ -7000,8 +7085,9 @@
       <div class="lp-row">
         <button id="lp-whole" type="button" class="chip">Whole tab</button>
         <button id="lp-stop" type="button" class="chip lp-stop">Stop sharing</button>
-        <button id="lp-again" type="button" class="chip" hidden>Share a tab…</button>
+        <button id="lp-again" type="button" class="chip lp-again" hidden>Share again</button>
       </div>
+      <label class="lp-link">Link <input id="lp-url" type="url" placeholder="The tab's link, so Share again can open it" autocomplete="off" spellcheck="false"></label>
     </aside>
 
     <aside id="panel" class="panel host-only" aria-label="Students" hidden>
@@ -7063,6 +7149,7 @@
         <h2 id="ov-title"></h2>
         <p id="ov-text"></p>
         <button id="ov-btn" type="button" class="btn" hidden></button>
+        <button id="ov-btn2" type="button" class="btn btn-outline ov-btn2" hidden></button>
       </div>
     </div>
     <input id="insert-file" type="file" accept="image/*,.heic,.heif,application/pdf,.pdf" multiple hidden>

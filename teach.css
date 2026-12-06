@@ -489,37 +489,6 @@ html[data-theme=dark] .class-row:hover{box-shadow:0 3px 10px rgba(0,0,0,.35)}
 @media(max-width:620px){.set-grid{grid-template-columns:minmax(0,1fr)}}
 
 
-/* ---------- The paintbrush: a small tab on the right edge, and its palette ---------- */
-.paint-btn{position:fixed;right:0;top:50%;z-index:60;display:grid;place-items:center;width:38px;height:44px;padding:0 0 0 4px;border:1px solid var(--line);border-right:0;border-radius:12px 0 0 12px;background:var(--card);color:var(--ink);box-shadow:0 4px 14px rgba(29,27,46,.14);cursor:pointer;transform:translateY(-50%)}
-.paint-btn svg{width:24px;height:24px}
-.paint-btn:hover,.paint-btn[aria-expanded=true]{width:44px}
-.paint-pop{position:fixed;right:52px;top:50%;z-index:61;width:340px;max-height:calc(100vh - 24px);overflow:auto;transform:translateY(-50%);padding:12px 14px 12px;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:0 14px 40px rgba(29,27,46,.24);font-size:14px}
-.paint-head{display:flex;align-items:center;gap:8px}
-.paint-head h2{margin:0;flex:1;font-size:20px}
-.paint-chosen{margin:6px 0 8px;min-height:2.6em;font-weight:600;line-height:1.3}
-.paint-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0}
-.paint-row .chip:disabled{opacity:.45;cursor:default}
-.paint-row .link-btn{font-size:13px}
-.paint-row .link-btn:disabled{opacity:.45;cursor:default;text-decoration:none}
-.paint-what{display:flex;gap:4px;margin:8px 0}
-.paint-what button{flex:1;padding:5px 0;border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--ink);font-size:13px;font-weight:600;cursor:pointer}
-.paint-what button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--card)}
-.paint-scroll{overflow-x:auto;overscroll-behavior-x:contain;margin:0 -4px;padding:4px 4px 8px;scrollbar-width:thin}
-.paint-grid{display:grid;grid-template-columns:62px repeat(var(--n),24px);gap:4px;width:max-content}
-.paint-fam{position:sticky;left:-4px;z-index:1;display:flex;align-items:center;margin-left:-4px;padding:0 6px 0 4px;background:var(--card);font-size:12px;font-weight:600;color:var(--muted)}
-.paint-sw{width:24px;height:24px;padding:0;border:0;border-radius:6px;background:var(--c);box-shadow:inset 0 0 0 1px rgba(0,0,0,.12);cursor:pointer}
-.paint-sw:hover:not(:disabled){transform:scale(1.12);box-shadow:inset 0 0 0 1px rgba(0,0,0,.2),0 2px 6px rgba(0,0,0,.2)}
-.paint-sw:disabled{opacity:.8;cursor:default}
-.paint-own{display:flex;align-items:center;gap:10px;margin:10px 0 4px;font-weight:600}
-.paint-own input{width:44px;height:30px;padding:0;border:1px solid var(--line);border-radius:6px;background:none;cursor:pointer}
-.paint-note{margin:6px 0 0;font-size:12px;line-height:1.4}
-.paint-hover,.paint-mark{position:fixed;z-index:59;pointer-events:none;border-radius:6px}
-.paint-hover{outline:2px dashed #980453;outline-offset:0;background:rgba(152,4,83,.06)}
-.paint-mark{outline:3px solid #313b88;box-shadow:0 0 0 6px rgba(49,59,136,.18)}
-body.painting #dash{cursor:crosshair}
-body.painting #dash :is(button,a,input,select,textarea,label,summary){cursor:crosshair}
-body.painting #paint-pop,body.painting #paint-pop *{cursor:auto}
-body.painting #paint-pop button:not(:disabled){cursor:pointer}
 
 /* A file: its name and tags on one line, then where it's from, Tags, Rename and its folder on the next */
 .res-main{gap:4px}
@@ -576,7 +545,7 @@ body.painting #paint-pop button:not(:disabled){cursor:pointer}
 /* ---------- The look: Night Rail ----------
    A navy-to-plum rail of icons on the left, a white column of classrooms, and white cards on a soft mist page.
    No top bar: Home opens with the date, a greeting and the day's quote. Magenta is the colour for the main
-   buttons and the selected classroom's edge; navy for headings. The board keeps its own colours, and paint wins. */
+   buttons and the selected classroom's edge; navy for headings. The board keeps its own colours. */
 html:not([data-theme=dark]) :is(#dash,#preview,#sk-dlg,#big-pic){--soft:#f4f3f9;--card:#fff;--line:#ebe9f3;--sel:#f1f0fb;--sel-line:#d6d3ee;--head:#232b6b}
 html[data-theme=dark] #dash{--head:var(--ink)}
 :root{--rtn-magenta:#980453}
@@ -973,3 +942,67 @@ html[data-theme=dark] .qt-check.on{background:rgba(70,170,110,.18);color:#8fd6a8
 .dash-body.no-list>.dash-list{display:none}
 @media(max-width:760px){.dash-body.no-list{grid-template-columns:minmax(0,1fr)}}
 .class-none .page-h{margin-top:0}
+
+/* ---------- Home: This day in mathematics beside the greeting; Continue in Recent canvases ---------- */
+.hello{align-items:flex-start}
+.hello>.mday{flex:0 1 460px;min-width:300px;margin:0}
+.card-top>.hello-go{margin-left:auto;padding:7px 14px;font-size:14px}
+@media(max-width:900px){.hello>.mday{flex-basis:100%}}
+
+/* ---------- Your name: asked for on the first visit, changed from the round button under the gear ---------- */
+.gate-name{display:flex;flex-direction:column;align-items:center;gap:8px;margin:8px 0 4px}
+.gate-name label{font-weight:600}
+.gate-name-row,.me-row{display:flex;gap:8px;align-items:center}
+.gate-name input,.me-row input{min-width:0;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:inherit;font-size:16px}
+.gate-name input{flex:none;width:220px}
+.gate-name .btn{width:auto;flex:none;padding:9px 22px;font-size:16px}
+.rail-me{display:grid;place-items:center;width:36px;height:36px;margin-top:8px;padding:0;border:2px solid rgba(255,255,255,.35);border-radius:50%;background:linear-gradient(135deg,#f25ea2,#980453);color:#fff;font:700 15px "Segoe UI",system-ui,sans-serif;cursor:pointer}
+.rail-me:hover,.rail-me:focus-visible,.rail-me[aria-expanded=true]{border-color:#fff}
+.me-pop{position:fixed;left:72px;bottom:14px;z-index:70;width:300px;padding:14px 16px;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:0 14px 40px rgba(29,27,46,.24);color:var(--ink);font-size:14px}
+.me-form label{display:block;margin:0 0 6px;font-weight:600}
+.me-row input{flex:1}
+#dash .me-row .btn{flex:none;padding:8px 16px;font-size:15px;border-width:0}
+.me-where{margin:12px 0 2px;font-size:13px;overflow-wrap:anywhere}
+@media(max-width:760px){.rail-me{margin:0 0 0 6px}.me-pop{left:12px;top:64px;bottom:auto}}
+
+/* ---------- Tags page: tags turned on, and a row for each kind of thing with them ---------- */
+.tg-right{display:flex;flex-direction:column;gap:18px;min-width:0}
+.tg-tip{margin:0 0 10px;font-size:13px}
+.tg-main.short #tg-list{max-height:min(320px,38vh);overflow:auto;padding:2px}
+.tg-chip .tg-name{padding:0;border:0;background:none;color:inherit;font:inherit;font-weight:600;cursor:pointer}
+.tg-chip.on{background:var(--rtn-magenta,#980453);color:#fff;box-shadow:none}
+.tg-chip.on .tg-n{background:rgba(255,255,255,.22);color:#fff}
+.tg-chip.on .more-btn{color:#fff}
+.tg-on{display:flex;flex-wrap:wrap;gap:6px;flex:1 1 auto;min-width:0}
+.tg-hits .card-top h2{flex:0 0 auto}
+.tgh-rows{display:flex;flex-direction:column;gap:14px}
+.tgh-row h3{display:flex;align-items:center;gap:8px;margin:0 0 6px;font-size:15px}
+.tgh-none{margin:0;font-size:13.5px}
+.tgh-strip{display:flex;gap:10px;list-style:none;margin:0;padding:2px 2px 10px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin}
+.tgh-strip>li{flex:0 0 172px;min-width:0}
+.tgh-card{display:flex;flex-direction:column;align-items:stretch;gap:3px;width:100%;height:100%;padding:8px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.tgh-card:hover,.tgh-card:focus-visible{border-color:var(--rtn-magenta,#980453)}
+.tgh-pic{display:block;height:104px;margin-bottom:4px;border-radius:8px;background:var(--soft) center/contain no-repeat;overflow:hidden;position:relative}
+.tgh-pic img{width:100%;height:100%;object-fit:contain}
+.tgh-name{font-weight:600;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tgh-meta{font-size:12.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tgh-tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:3px}
+.tgh-tag{padding:1px 7px;border-radius:999px;background:var(--sel);color:var(--muted);font-size:11.5px}
+.tgh-tag.on{background:var(--rtn-magenta,#980453);color:#fff}
+.tgh-trait{border-left-width:4px}
+.tgh-trait.t-str{border-left-color:#04b785}.tgh-trait.t-grow{border-left-color:#efab05}.tgh-trait.t-weak{border-left-color:#e44b5a}
+.pv-head .pv-to-board{flex:none;padding:7px 14px;font-size:14px;border-radius:10px}
+
+/* ---------- Canvases kept as resources; the classroom's Resources section ---------- */
+.cv-res .card-note{margin:0 0 10px}
+.cv-res-h{margin:14px 0 8px;font-size:15px}
+.res-canvases{display:flex;gap:12px;list-style:none;margin:0;padding:2px 2px 10px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin}
+.res-canvases>li{position:relative;flex:0 0 172px;min-width:0}
+.res-cv-card{cursor:grab}
+.res-cv-card.dragging{opacity:.5}
+.res-cv-more{position:absolute;top:12px;right:12px}
+.res-cv-more .more-btn{background:var(--card);border-radius:999px;box-shadow:0 1px 4px rgba(0,0,0,.18)}
+.res-cv-box{margin:0 0 10px}
+.res-cv-h{margin:0 0 6px;font-size:14px;color:var(--muted)}
+#class-view .card.drop-here{box-shadow:inset 0 0 0 2px var(--rtn-magenta),0 6px 18px rgba(152,4,83,.12)}
+.cz-head{flex-wrap:wrap}
