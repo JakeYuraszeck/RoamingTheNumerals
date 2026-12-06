@@ -4495,7 +4495,7 @@
   wireClassDrops();
   // Light, dark, or whatever the computer is set to. Kept in this browser; the head of the page puts it on before drawing.
   const darkQ = matchMedia('(prefers-color-scheme: dark)');
-  const themePick = () => { try { return localStorage.getItem('rtn-theme') || 'auto'; } catch { return 'auto'; } };
+  const themePick = () => { try { return localStorage.getItem('rtn-theme') || 'light'; } catch { return 'light'; } };
   function applyTheme() {
     const t = themePick(), dark = t === 'dark' || (t === 'auto' && darkQ.matches);
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';

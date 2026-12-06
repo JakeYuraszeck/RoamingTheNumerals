@@ -950,12 +950,12 @@ html[data-theme=dark] .qt-check.on{background:rgba(70,170,110,.18);color:#8fd6a8
 @media(max-width:900px){.hello>.mday{flex-basis:100%}}
 
 /* ---------- Your name: asked for on the first visit, changed from the round button under the gear ---------- */
-.gate-name{display:flex;flex-direction:column;align-items:center;gap:8px;margin:8px 0 4px}
-.gate-name label{font-weight:600}
+.gate-name{display:flex;flex-direction:column;align-items:stretch;gap:8px;margin:0 0 18px}
+.gate-name label{font-weight:600;font-size:15px}
 .gate-name-row,.me-row{display:flex;gap:8px;align-items:center}
 .gate-name input,.me-row input{min-width:0;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:inherit;font-size:16px}
-.gate-name input{flex:none;width:220px}
-.gate-name .btn{width:auto;flex:none;padding:9px 22px;font-size:16px}
+.gate-name input{flex:1;width:auto;height:46px}
+.gate .gate-name .btn{width:auto;flex:none;height:46px;margin:0;padding:0 26px;font-size:16px}
 .rail-me{display:grid;place-items:center;width:36px;height:36px;margin-top:8px;padding:0;border:2px solid rgba(255,255,255,.35);border-radius:50%;background:linear-gradient(135deg,#f25ea2,#980453);color:#fff;font:700 15px "Segoe UI",system-ui,sans-serif;cursor:pointer}
 .rail-me:hover,.rail-me:focus-visible,.rail-me[aria-expanded=true]{border-color:#fff}
 .me-pop{position:fixed;left:72px;bottom:14px;z-index:70;width:300px;padding:14px 16px;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:0 14px 40px rgba(29,27,46,.24);color:var(--ink);font-size:14px}
