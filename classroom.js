@@ -10,7 +10,7 @@
 
   // Browsers keep each file of the site for a while, so right after an update a page can arrive older than this
   // script. If the page doesn't match, load it again, fresh (once).
-  const BUILD = '31';
+  const BUILD = '32';
   const pageBuild = document.querySelector('meta[name="rtn-build"]');
   if (!pageBuild || pageBuild.content !== BUILD) {
     const u = new URL(location.href);
@@ -247,6 +247,7 @@
 
   // ---------- which picture page a stroke is written on ----------
   const srcKeys = new Map();
+  const pageStore = new Map();          // on a student's board: every picture page it has been sent, by name
   // A short name for a picture page, the same on every computer (sampled, since a page is a long string).
   function srcKey(src) {
     let k = srcKeys.get(src);
@@ -1566,9 +1567,14 @@
   }
   function deleteSel() {
     if (imgSel && role.host && !shareSid) {
+      // The writing on a picture goes with it, rather than moving onto another copy of the same page.
+      placed();
       const id = imgSel, before = [imgSnap(id)], after = [{ id, im: null }];
+      const on = [...strokes.values()].filter(s => s.n && s.im === id);
       imgApply(after);
-      pushUndo({ type: 'imgs', before, after });
+      const parts = [{ type: 'imgs', before, after }];
+      if (on.length) parts.push(removeStrokes(on));
+      pushUndo(parts.length === 1 ? parts[0] : { type: 'multi', parts });
     }
     const shs = selShapes();
     if (shs.length) {
@@ -5337,19 +5343,29 @@
     if (previews.size > 400) previews.delete(previews.keys().next().value);
     return p;
   }
-  // Send pictures to one student: small copies now, sharp pages queued behind.
+  // Send pictures to one student: small copies now, sharp pages queued behind. A page goes to each student once:
+  // a copy of a picture (or another picture with the same page) only names the pages the student already has (refs).
   async function sendImgs(st, list) {
     const conn = st.conn;
+    if (!st.have) st.have = new Set();
     for (const im of list) {
       if (!im.srcs.length) { hostSendTo(st, { t: 'img', img: im }); continue; }
-      const small = await Promise.all(im.srcs.map(previewOf));
+      const keys = im.srcs.map(srcKey);
+      const small = await Promise.all(im.srcs.map((v, i) => (st.have.has(keys[i]) ? v : previewOf(v))));
       if (st.conn !== conn) return;
-      const keys = [];
-      im.srcs.forEach((v, i) => { if (small[i] !== v) { keys.push([i, srcKey(v)]); st.q.push({ id: im.id, i, src: v }); } });
-      hostSendTo(st, { t: 'img', img: keys.length ? { ...im, srcs: small } : im, ...(keys.length ? { keys } : {}) });
+      const srcs = [], sharp = [], refs = [];
+      im.srcs.forEach((v, i) => {
+        const k = keys[i];
+        if (st.have.has(k)) { srcs.push(''); refs.push([i, k]); return; }
+        st.have.add(k);
+        srcs.push(small[i]);
+        if (small[i] !== v) { sharp.push([i, k]); st.q.push({ k, src: v }); }
+      });
+      hostSendTo(st, { t: 'img', img: { ...im, srcs }, ...(sharp.length ? { keys: sharp } : {}), ...(refs.length ? { refs } : {}) });
     }
     pump(st);
   }
+  const anyHolds = k => [...images.values()].some(im => im.srcs.some(v => srcKey(v) === k));
   // One sharp page at a time, only while little is waiting to go: a ping or a stroke never waits behind a whole PDF.
   function pump(st) {
     clearTimeout(st.pumpT);
@@ -5357,8 +5373,10 @@
     if (!c || !c.open) { st.q = []; return; }
     const waiting = () => ((c.dataChannel && c.dataChannel.bufferedAmount) || 0) + (c.bufferSize || 0) * 16000;
     while (st.q.length && waiting() < 256000) {
-      const j = st.q.shift(), im = images.get(j.id);
-      if (im && im.srcs[j.i] === j.src) hostSendTo(st, { t: 'imgsrc', id: j.id, i: j.i, k: srcKey(j.src), src: j.src });
+      // The sharp page, for every picture showing it; if none still does, it is forgotten, so it goes again if needed.
+      const j = st.q.shift();
+      if (anyHolds(j.k)) hostSendTo(st, { t: 'imgsrc', k: j.k, src: j.src });
+      else if (st.have) st.have.delete(j.k);
     }
     if (st.q.length || waiting() > 0) { st.pumpT = setTimeout(() => pump(st), 250); return; }
     if (st.loading) { st.loading = false; hostSendTo(st, { t: 'loaded' }); refreshPanel(); }
@@ -5366,7 +5384,7 @@
 
   async function welcome(st) {
     const conn = st.conn;
-    st.q = []; st.loading = true;
+    st.q = []; st.have = new Set(); st.loading = true;
     hostSendTo(st, { t: 'welcome', settings: st.settings, color: st.color, ptrs: showPtrs, cv: String(hostOpts.canvas || hostOpts.title || room), page: { cur: page.cur, count: page.count, paper: page.paper, lys: page.lys } });
     // Pictures first, so writing on them lands right: this page's first, then the rest.
     const pics = [...images.values()];
@@ -6619,24 +6637,39 @@
         break;
       case 'settings': applySettings(m.settings); break;
       case 'img': {
-        const im = mkImage(m.img);
+        const o = m.img && typeof m.img === 'object' ? { ...m.img } : null;
+        if (!o) break;
+        if (Array.isArray(o.srcs)) {
+          // Small copies stand in for big pages until the sharp ones arrive: they keep the sharp page's name,
+          // so writing on the picture stays tied to the right page. Every page is kept by its name, and a copy
+          // of a picture names the pages it shares (refs) instead of sending them again.
+          const srcs = o.srcs.slice(0, MAX_PICTURE_PAGES), small = new Map();
+          if (Array.isArray(m.keys)) for (const [i, k] of m.keys) if (typeof k === 'string') small.set(i, k.slice(0, 40));
+          srcs.forEach((v, i) => {
+            if (typeof v !== 'string' || !SRC_RE.test(v)) return;
+            const k = small.get(i);
+            if (k) { srcKeys.set(v, k); if (!pageStore.has(k)) pageStore.set(k, v); } else pageStore.set(srcKey(v), v);
+          });
+          if (Array.isArray(m.refs)) for (const [i, k] of m.refs) if (typeof k === 'string' && i >= 0 && i < srcs.length) srcs[i] = pageStore.get(k.slice(0, 40)) || '';
+          o.srcs = srcs;
+        }
+        const im = mkImage(o);
         if (!im) break;
-        // Small copies stand in for big pages until the sharp ones arrive: they keep the sharp page's name,
-        // so writing on the picture stays tied to the right page.
-        if (Array.isArray(m.keys)) for (const [i, k] of m.keys) if (typeof k === 'string' && im.srcs[i]) srcKeys.set(im.srcs[i], k.slice(0, 40));
         images.set(im.id, im); imgsChanged();
         break;
       }
       case 'imgsrc': {
-        const src = m.src, i = Math.round(num(m.i, -1));
-        if (typeof src !== 'string' || !SRC_RE.test(src)) break;
+        const src = m.src, k = typeof m.k === 'string' ? m.k.slice(0, 40) : '';
+        if (!k || typeof src !== 'string' || !SRC_RE.test(src)) break;
         const e = new Image();
-        e.onload = () => {         // swapped in only once it is ready, so the picture never blinks
-          const im = images.get(m.id);
-          if (!im || !im.srcs[i] || srcKey(im.srcs[i]) !== m.k) return;
-          im.srcs[i] = src;
+        e.onload = () => {         // swapped in only once it is ready, so the picture never blinks; in every copy showing it
+          pageStore.set(k, src);
           e._src = src;
-          imgEls.set(im.id + '#' + i, e);
+          for (const im of images.values()) im.srcs.forEach((v, i) => {
+            if (v === src || srcKey(v) !== k) return;
+            im.srcs[i] = src;
+            imgEls.set(im.id + '#' + i, e);
+          });
           dirty = true;
         };
         e.src = src;

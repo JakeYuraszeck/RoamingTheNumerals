@@ -2017,11 +2017,13 @@
   async function loadPictures(d, board) {
     let pd = null;
     try { pd = await dirIn(d, 'pictures', false); } catch { /* no pictures */ }
-    const images = [];
+    const images = [], read = new Map();     // each page file is read once; copies of a picture share it
     for (const im of board.images || []) {
       const srcs = [];
       for (const f of im.files || []) {
-        try { srcs.push(await blobUrl(await (await pd.getFileHandle(f)).getFile())); } catch { /* missing page */ }
+        if (!read.has(f)) read.set(f, (async () => blobUrl(await (await pd.getFileHandle(f)).getFile()))().catch(() => null));
+        const src = await read.get(f);
+        if (src) srcs.push(src);
       }
       if (srcs.length || im.live) images.push({ ...im, srcs, files: undefined });
     }
