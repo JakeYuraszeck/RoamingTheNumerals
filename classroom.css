@@ -169,6 +169,11 @@ body.dropping #board{outline:4px dashed var(--accent);outline-offset:-10px}
 .st[aria-current=true]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
 .st-main{display:flex;align-items:center;gap:10px;width:100%;padding:9px 12px;border:0;background:var(--card);text-align:left;cursor:pointer}
 .st-main:hover{background:var(--soft)}
+.st-row{display:flex;background:var(--card)}
+.st-row .st-main{flex:1;min-width:0}
+.st-view{flex:none;width:42px;display:grid;place-items:center;border:0;border-left:1px solid var(--line);background:var(--card);color:var(--muted);cursor:pointer}
+.st-view:hover{background:var(--soft);color:var(--accent)}
+.st-view svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 .st-dot{width:12px;height:12px;border-radius:3px;background:var(--c);flex:none}
 .st-name{font-weight:700;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .st-state{font-size:13px;color:var(--muted);white-space:nowrap}
@@ -271,6 +276,9 @@ body.framed .toast{bottom:82px}
 .time-chip.off .time-val{color:var(--muted)}
 .tm-lesson{margin-top:12px;padding-top:10px;border-top:1px solid var(--line);text-align:left}
 .tm-lesson .pop-title{margin:0 0 6px}
+.ls-go{display:block;width:100%;margin:0 0 8px;padding:9px 10px;border:1px solid var(--accent);border-radius:8px;background:var(--accent);color:#fff;font-size:14px;font-weight:700;cursor:pointer}
+body.solo #panel-btn,body.solo #panel,body.solo #lesson-bar{display:none!important}
+.lesson-bar.ls-ready{color:var(--accent)}
 .tm-lrow{display:flex;align-items:center;gap:6px}
 .tm-lrow label{flex:1;display:flex;align-items:center;gap:6px;font-size:14px;font-weight:600}
 .tm-lrow input{flex:1;min-width:0;padding:5px 6px;border:1px solid var(--line);border-radius:8px;font:inherit;font-size:14px}
@@ -424,7 +432,7 @@ body:not(.is-host) .minimap{cursor:default}
 .sk-m-new{--k:#313b88}
 .sk-m-ok{--k:#2a9d55}
 .sk-m-fix{--k:#e0ac00;color:#2e2400!important}
-.sk-m-miss{--k:#d9566a}
+.sk-m-miss{--k:#8a8799}
 .skill-menu .sk-m-x{background:var(--soft);color:var(--muted);margin-top:2px}
 
 /* The teacher's window on the student view */

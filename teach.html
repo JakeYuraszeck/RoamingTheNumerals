@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <!-- Must match BUILD in classroom.js. Raise both (and the ?v= below) whenever the classroom changes. -->
-  <meta name="rtn-build" content="35">
+  <meta name="rtn-build" content="36">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex, nofollow">
   <title>Teaching | Roaming the Numerals</title>
@@ -12,8 +12,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gelasio&display=swap">
-  <link rel="stylesheet" href="classroom.css?v=35">
-  <link rel="stylesheet" href="teach.css?v=35">
+  <link rel="stylesheet" href="classroom.css?v=36">
+  <link rel="stylesheet" href="teach.css?v=36">
   <script>
     // Light or dark, before anything is drawn (Settings › Appearance). Students' pages are never dark.
     (function () {
@@ -67,9 +67,10 @@
         <img class="rail-logo" src="Logo%20and%20Color%20Pallet/Logo-shape.png" alt="Roaming the Numerals" width="400" height="437">
         <button id="rail-home" type="button" class="rail-btn" data-go="home" aria-label="Home" title="Home"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg></button>
         <button type="button" id="rail-class" class="rail-btn" aria-label="Classrooms" title="Classrooms"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.5"/><path d="M15.5 14.2A5 5 0 0 1 21 19"/></svg></button>
+        <button type="button" id="rail-lessons" class="rail-btn" aria-label="Lessons" title="Lessons: canvases for planning a lesson"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20l4-4 4 4M7 8.5h6M7 11.5h9"/></svg></button>
         <button type="button" id="rail-res" class="rail-btn" data-go="Resources" aria-label="Resources" title="Resources"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></button>
         <button type="button" id="rail-tags" class="rail-btn" data-go="Tags" aria-label="Tags" title="Tags"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.3"/></svg></button>
-        <button type="button" class="rail-btn" data-go="RTNC ideas" aria-label="RTNC ideas" title="RTNC ideas"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/></svg></button>
+        <button type="button" id="rail-insights" class="rail-btn" aria-label="Insights" title="Insights: lessons, skills and time"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/></svg></button>
         <span class="rail-gap"></span>
         <button id="set-open" type="button" class="rail-btn" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L4.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg></button>
         <button id="rail-me" type="button" class="rail-me" aria-label="Your name and folder" title="Your name and folder" aria-expanded="false" aria-controls="me-pop"><span id="rail-me-i">?</span></button>
@@ -142,6 +143,12 @@
                 <ul class="idea-list home-ideas"></ul>
                 <p id="home-ideas-none" class="muted" hidden>No ideas yet.</p>
               </section>
+              <!-- Drawn by teach.js: skill checks in any classroom with no tag yet -->
+              <section id="untagged" class="card home-card" aria-labelledby="untagged-h" hidden>
+                <div class="card-top"><h2 id="untagged-h">Skills to tag</h2><span id="untagged-n" class="count-badge"></span></div>
+                <p class="muted card-note">Skill checks from every classroom with no tags yet. Click one to tag it.</p>
+                <ul id="untagged-list" class="sk-list untagged-list"></ul>
+              </section>
             </div>
           </div>
         </article>
@@ -178,6 +185,12 @@
               <div class="set-ink"><div id="set-hl" class="swatches small" role="group" aria-label="Highlighter colour"></div><div class="set-seg" id="set-hl-size" role="group" aria-label="Highlighter thickness"></div></div>
               <label class="set-l" for="set-paper">Paper for a new canvas</label>
               <div><select id="set-paper" class="set-select"></select></div>
+              <label class="set-l" for="set-lesson-min">Lesson length</label>
+              <div class="set-num"><input id="set-lesson-min" type="number" min="5" max="240" step="5" class="set-select"> minutes <span class="muted">· Go on the lesson bar starts a lesson this long</span></div>
+              <label class="set-l" for="set-mouse-tool">The mouse starts with</label>
+              <div><select id="set-mouse-tool" class="set-select"></select></div>
+              <label class="set-l" for="set-rm-tool">The reMarkable pen starts with</label>
+              <div><select id="set-rm-tool" class="set-select"></select></div>
             </div>
           </section>
           <section class="card set-card">
@@ -236,6 +249,15 @@
               <button id="store-change" type="button" class="chip">Change folder</button>
             </div>
             <p class="muted card-note">A folder on this computer. Everything you make here is kept in its Classroom Data folder.</p>
+          </section>
+          <section class="card set-card">
+            <h3>Background log</h3>
+            <label class="toggle"><input type="checkbox" id="set-log-on"> Keep a log of what the page does</label>
+            <p class="muted card-note">Buttons pressed, pages opened, tools picked, students joining and leaving, saves, the reMarkable and any errors, each with the time, for the last 4 days. Nothing you write on a board is kept, and it stays in this browser. When something odd happens, note the time, save the log, and send the file with that time.</p>
+            <div class="set-log-row">
+              <button id="set-log-save" type="button" class="chip">Save the log</button>
+              <button id="set-log-clear" type="button" class="link-btn">Clear it</button>
+            </div>
           </section>
         </article>
 
@@ -333,13 +355,6 @@
           <div class="tg-layout">
             <nav id="tg-folders" class="card tg-folders" aria-label="Tag folders"></nav>
             <div class="tg-right">
-            <!-- Drawn by teach.js: everything with a tag that's turned on, a row for each kind, scrolling sideways -->
-            <section id="tg-hits" class="card tg-hits" aria-labelledby="tg-hits-h" hidden>
-              <div class="card-top"><h2 id="tg-hits-h">Tagged</h2><div id="tg-on" class="tg-on"></div>
-                <button id="tg-clear" type="button" class="chip">Turn all off</button>
-              </div>
-              <div id="tg-rows" class="tgh-rows"></div>
-            </section>
             <section class="card tg-main" aria-labelledby="tg-folder-h">
               <div class="card-top"><h2 id="tg-folder-h"></h2><span id="tg-folder-n" class="count-badge"></span>
                 <div id="tg-folder-more" class="more"><button type="button" class="more-btn" aria-label="More" title="More" aria-haspopup="menu">⋯</button><div class="more-menu" role="menu" hidden>
@@ -351,12 +366,62 @@
                 <input id="tg-add-text" maxlength="40" placeholder="New tag" aria-label="New tag">
                 <button type="submit" class="chip">Add</button>
               </form>
-              <p class="muted tg-tip">Click a tag to turn it on: everything tagged with it shows above. Click it again to turn it off.</p>
+              <p class="muted tg-tip">Click a tag to turn it on: everything tagged with it shows below. Click it again to turn it off.</p>
               <ul id="tg-list" class="tg-chips"></ul>
               <p id="tg-none" class="muted" hidden></p>
             </section>
+            <!-- Drawn by teach.js: everything with a tag that's turned on, a row for each kind, scrolling sideways -->
+            <section id="tg-hits" class="card tg-hits" aria-labelledby="tg-hits-h" hidden>
+              <div class="card-top"><h2 id="tg-hits-h">Tagged</h2><div id="tg-on" class="tg-on"></div>
+                <button id="tg-clear" type="button" class="chip">Turn all off</button>
+              </div>
+              <div id="tg-rows" class="tgh-rows"></div>
+            </section>
             </div>
           </div>
+        </article>
+
+        <article id="lessons-view" class="page-view" hidden>
+          <div class="page-top">
+            <h2 class="page-h">Lessons</h2>
+            <button id="lesson-new" type="button" class="btn">New lesson canvas</button>
+          </div>
+          <p class="muted page-note">Plan a lesson on a canvas of its own. While you work, the <strong>Classrooms</strong> panel shows any classroom's canvases, files and skills. Each lesson canvas is also in Resources › Canvases, so you can drag it into a classroom's Canvases to teach from it.</p>
+          <ul id="lesson-list" class="canvases lesson-list"></ul>
+          <p id="lesson-none" class="muted" hidden>No lesson canvases yet. Press <strong>New lesson canvas</strong> to start one.</p>
+        </article>
+
+        <article id="insights-view" class="page-view insights" hidden>
+          <div class="page-top"><h2 class="page-h">Insights</h2></div>
+          <section class="card" aria-labelledby="in-les-h">
+            <div class="card-top"><h2 id="in-les-h">Lessons</h2><select id="in-les-class" class="set-select" aria-label="Which classrooms"></select></div>
+            <div id="in-tiles" class="in-tiles"></div>
+            <h4>Lessons a week</h4>
+            <div id="in-weeks"></div>
+            <p id="in-les-none" class="muted" hidden>No lessons counted yet. On a canvas, press <strong>Go</strong> on the lesson bar when a lesson starts.</p>
+            <div id="in-per-class"></div>
+            <p class="muted card-note">A lesson is a day a classroom had its lesson bar started. Hours are each lesson's length, or until the bar was cleared. Counting began with this update.</p>
+          </section>
+          <section class="card" aria-labelledby="in-sk-h">
+            <div class="card-top"><h2 id="in-sk-h">Skills</h2><select id="in-sk-class" class="set-select" aria-label="Which classrooms"></select></div>
+            <div class="in-sk-opts">
+              <label class="in-opt">Order <select id="in-sk-sort" class="set-select">
+                <option value="miss">Most mistakes first</option><option value="used">Most used</option><option value="up">Improving most</option><option value="az">A to Z</option>
+              </select></label>
+              <label class="toggle small-toggle"><input type="checkbox" id="in-sk-recent"> Only skills from the last 4 weeks</label>
+            </div>
+            <div id="in-explain" class="in-explain"></div>
+            <div id="in-skill-list"></div>
+            <p class="muted card-note">Each skill: how its steps went (<span class="in-key k-ok">correct</span>, <span class="in-key k-fix">corrected</span>, <span class="in-key k-miss">mistake</span>), the share right the first time, and the change in that share in the last 4 weeks against before.</p>
+          </section>
+          <section class="card" aria-labelledby="in-time-h">
+            <div class="card-top"><h2 id="in-time-h">Time on the site</h2><span id="in-time-total" class="muted"></span>
+              <div id="in-time-range" class="set-seg" role="group" aria-label="Over"><button type="button" data-v="7">Week</button><button type="button" data-v="28">4 weeks</button><button type="button" data-v="all">All</button></div>
+            </div>
+            <div id="in-time-chart"></div>
+            <div id="in-time-weeks"></div>
+            <p class="muted card-note">Counted while this page is in front, in this browser, from this update on.</p>
+          </section>
         </article>
 
         <article id="class-none" class="class-none" hidden>
@@ -480,6 +545,16 @@
     <div id="sk-dlg-body"></div>
   </dialog>
   <!-- A captured picture, large -->
+  <dialog id="lv-dlg" class="lv-dlg" aria-labelledby="lv-title">
+    <div class="pv-head"><h2 id="lv-title"></h2><button id="lv-close" type="button" class="x" aria-label="Close">×</button></div>
+    <div class="lv-stage"><img id="lv-img" alt="The canvas page"><p id="lv-none" class="muted" hidden>This canvas has no page pictures yet. Open it once to make them.</p></div>
+    <div class="lv-foot">
+      <button id="lv-prev" type="button" class="chip" aria-label="Previous page">‹</button>
+      <span id="lv-page" class="lv-page"></span>
+      <button id="lv-next" type="button" class="chip" aria-label="Next page">›</button>
+      <button id="lv-enter" type="button" class="btn">Enter this canvas</button>
+    </div>
+  </dialog>
   <dialog id="big-pic" class="big-pic" aria-label="Picture"><img id="big-pic-img" alt=""></dialog>
   <datalist id="tag-suggest"></datalist>
 
@@ -539,9 +614,10 @@
   </div>
 
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-  <script src="classroom.js?v=35"></script>
-  <script src="tags.js?v=35"></script>
-  <script src="math-days.js?v=35"></script>
-  <script src="teach.js?v=35"></script>
+  <script src="debug-log.js?v=36"></script>
+  <script src="classroom.js?v=36"></script>
+  <script src="tags.js?v=36"></script>
+  <script src="math-days.js?v=36"></script>
+  <script src="teach.js?v=36"></script>
 </body>
 </html>

@@ -43,6 +43,7 @@
   const sizeText = n => (n < 1024 * 1024 ? Math.max(1, Math.round(n / 1024)) + ' KB' : (n / 1024 / 1024).toFixed(1) + ' MB');
   let toastT;
   function toast(text, ms = 3200) {
+    if (window.RTNLog) RTNLog.add('message', text);
     const t = $('#dash-toast');
     t.textContent = text; t.hidden = false;
     clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, ms);
@@ -177,13 +178,17 @@
     await loadOrder();
     await loadRes();
     checkImport();
+    if (!timeOn) { timeOn = true; startTimeKeeping(); }
     // Reopening after a reload: go straight back to the canvas that was open.
     const c = params.get('c'), cz = params.get('canvas');
     if (c && classrooms.has(c)) {
       await showClassroom(c);
       if (cz && params.has('open')) openCanvas(c, cz);
       else if (cz) showCanvas(cz);
-    } else if (params.has('settings')) showSettings();
+    } else if (params.get('lesson') && params.has('open')) openLesson(params.get('lesson'));
+    else if (params.has('lesson') || params.has('lessons')) showLessons();
+    else if (params.has('insights')) showInsights();
+    else if (params.has('settings')) showSettings();
     else if (params.has('classes')) showClassrooms();
     else if (params.has('resources')) showResources();
     else if (params.has('tags')) showTags();
@@ -229,6 +234,8 @@
       code: c.code, name: String(c.name || '').slice(0, 60), created: c.created || Date.now(), updated: c.updated || Date.now(),
       notes: String(c.notes || ''), actions: Array.isArray(c.actions) ? c.actions : [], students: Array.isArray(c.students) ? c.students : [],
       lastCanvas: c.lastCanvas || null, archived: !!c.archived,
+      // Each lesson taught (the lesson bar started on a canvas): { start, end, canvas }.
+      lessons: Array.isArray(c.lessons) ? c.lessons.filter(l => l && l.start > 0) : [],
       traits: Object.fromEntries(['str', 'grow', 'weak'].map(k => [k, c.traits && Array.isArray(c.traits[k]) ? c.traits[k].map(cleanTag).filter(Boolean) : []])),
     };
   }
@@ -247,6 +254,8 @@
       size: [0, 1, 2].includes(o.size) ? o.size : 1,
       follow: !!o.follow, lockTools: 'lockTools' in o ? !!o.lockTools : true, lockView: !!o.lockView, paused: !!o.paused };
   }
+  // What the mouse and the reMarkable pen hold when a canvas opens.
+  const START_TOOLS = [['pen', 'Pen'], ['hl', 'Highlighter'], ['eraser', 'Eraser'], ['laser', 'Laser pointer'], ['select', 'Select'], ['win', 'Move windows'], ['hand', 'Move the board']];
   const tidySettings = j => {
     const o = j && typeof j === 'object' ? j : {};
     const ph = Array.isArray(o.phrases) ? o.phrases.map(v => String(v || '').replace(/\s+/g, ' ').trim().slice(0, 40)).filter(Boolean) : PRAISE.slice();
@@ -260,6 +269,8 @@
       hl: one(o.hl, cols, '#f5c400'), hlSize: size(o.hlSize, 1),
       paper: one(o.paper, papers, B.defaultPaper),
       rmAuto: !!o.rmAuto,
+      lessonMin: Number.isFinite(+o.lessonMin) && +o.lessonMin >= 5 ? Math.min(240, Math.round(+o.lessonMin)) : 50,
+      mouseTool: one(o.mouseTool, START_TOOLS.map(t => t[0]), 'pen'), rmTool: one(o.rmTool, START_TOOLS.map(t => t[0]), 'pen'),
       name: cleanName(o.name),
       stu: tidyStu(o.stu, o.stuStart) };
   };
@@ -341,6 +352,8 @@
     $('#rail-home').classList.toggle('on', !current && shown('home'));
     $('#rail-res').classList.toggle('on', shown('res-view'));
     $('#rail-tags').classList.toggle('on', shown('tags-view'));
+    $('#rail-lessons').classList.toggle('on', shown('lessons-view'));
+    $('#rail-insights').classList.toggle('on', shown('insights-view'));
     $('#set-open').classList.toggle('on', shown('settings-view'));
     const ul = $('#class-list');
     ul.replaceChildren();
@@ -374,7 +387,7 @@
     setUrl({ c: code });
     $('#home').hidden = true;
     $('#settings-view').hidden = true;
-    $('#res-view').hidden = $('#tags-view').hidden = $('#class-none').hidden = true;
+    $('#res-view').hidden = $('#tags-view').hidden = $('#class-none').hidden = $('#lessons-view').hidden = $('#insights-view').hidden = true;
     $('#canvas-view').hidden = true;
     $('#class-view').hidden = false;
     $('#detail').scrollTop = 0;
@@ -527,17 +540,18 @@
     $('#class-view').hidden = true;
     $('#canvas-view').hidden = true;
     $('#settings-view').hidden = true;
-    $('#res-view').hidden = $('#tags-view').hidden = $('#class-none').hidden = true;
+    $('#res-view').hidden = $('#tags-view').hidden = $('#class-none').hidden = $('#lessons-view').hidden = $('#insights-view').hidden = true;
     $('#home').hidden = false;
     refreshTodos();
     renderList();
     renderRecent();
+    renderUntagged();
   }
   // Resources and Tags: pages of their own, from the rail.
   function showPage(id, url) {
     current = null;
     setUrl(url);
-    for (const v of ['home', 'settings-view', 'class-view', 'canvas-view', 'res-view', 'tags-view', 'class-none']) $('#' + v).hidden = v !== id;
+    for (const v of ['home', 'settings-view', 'class-view', 'canvas-view', 'res-view', 'tags-view', 'class-none', 'lessons-view', 'insights-view']) $('#' + v).hidden = v !== id;
     $('#detail').scrollTop = 0;
     renderList();
   }
@@ -556,7 +570,7 @@
     $('#class-view').hidden = true;
     $('#canvas-view').hidden = true;
     $('#home').hidden = true;
-    $('#res-view').hidden = $('#tags-view').hidden = $('#class-none').hidden = true;
+    $('#res-view').hidden = $('#tags-view').hidden = $('#class-none').hidden = $('#lessons-view').hidden = $('#insights-view').hidden = true;
     $('#settings-view').hidden = false;
     renderList();
     renderSettings();
@@ -612,16 +626,22 @@
     if (last) { go.textContent = `Continue: ${last.name}`; go.onclick = () => openCanvas(c.code, last.id); }
     for (const z of list) {
       const li = el('li');
-      const b = el('button', { type: 'button', class: 'canvas-card' });
+      const b = canvasLink(c.code, z.id, () => showCanvas(z.id));
       const thumb = el('span', { class: 'cc-thumb' });
       const url = keepUrl(await firstPage(c.code, z.id));
       if (url) { const img = el('img', { alt: '', src: url }); thumb.append(img); }
       b.append(thumb, el('span', { class: 'cc-name' }, z.name),
         el('span', { class: 'cc-meta' }, `${whenText(z.updated)} · ${z.pages || 1} page${(z.pages || 1) > 1 ? 's' : ''}`));
-      b.addEventListener('click', () => showCanvas(z.id));
       li.append(b);
       ul.append(li);
     }
+  }
+  // A canvas card is a link to the open canvas, so a right-click (or Ctrl+click, or the middle button) opens it in a new
+  // tab. A plain click does what the card always did.
+  function canvasLink(code, id, click) {
+    const a = el('a', { class: 'canvas-card', href: `teach.html?c=${encodeURIComponent(code)}&canvas=${encodeURIComponent(id)}&open` });
+    a.addEventListener('click', e => { if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; e.preventDefault(); click(); });
+    return a;
   }
   async function newCanvas(code) {
     const list = await listCanvases(code);
@@ -705,7 +725,9 @@
   function startBoard(c, id, d, info, state, L) {
     boardCanvas = id;
     L.names.set(id, info.name || id);
-    setUrl({ c: c.code, canvas: id, open: '' });
+    // Entered from a lesson canvas's Classrooms panel: the back button goes back to the lesson.
+    const from = String(params.get('from') || '').replace(/[^A-Za-z0-9]/g, ''), lessonBack = from && R.canvases.find(z => z.id === from);
+    setUrl({ c: c.code, canvas: id, open: '', ...(lessonBack ? { from } : {}) });
     $('#dash').hidden = true;
     document.title = `${nameOf(c)} | Teaching`;
     const written = new Set();          // picture files already in the folder
@@ -717,6 +739,15 @@
       canvas: `${c.code}/${id}`,
       data: state,
       save: (st, thumbs) => saveBoard(c, d, info, st, thumbs, written),
+      // The lesson bar started (or changed, or was cleared): kept with the classroom, to count lessons taught.
+      // One cleared within 5 minutes of starting was a slip, and isn't counted.
+      lesson: ({ start, end, cleared }) => {
+        const L = c.lessons, i = L.findIndex(l => l.start === start);
+        if (cleared) { if (i >= 0) { if (cleared - start < 5 * 60000) L.splice(i, 1); else L[i].end = Math.min(L[i].end, cleared); } }
+        else if (i >= 0) L[i].end = end;
+        else L.push({ start, end, canvas: id });
+        saveSoon(c);
+      },
       // Each file added is kept beside the canvas, and joins the classroom's files (photos added together, as a stack).
       upload: (f, stack) => {
         const p = uploading.then(() => saveUpload(d, f, stack));
@@ -745,7 +776,8 @@
         }
         for (const lib of changed) lib.save();
       },
-      back: () => { location.href = `${location.pathname}?c=${encodeURIComponent(c.code)}`; },
+      ...(lessonBack ? { backLabel: '← Back to the lesson' } : {}),
+      back: () => { location.href = lessonBack ? `${location.pathname}?lesson=${encodeURIComponent(from)}&open` : `${location.pathname}?c=${encodeURIComponent(c.code)}`; },
     });
     buildPanels(c, L);
   }
@@ -1101,6 +1133,11 @@
     });
     for (const [k, n] of B.papers) $('#set-paper').append(el('option', { value: k }, n));
     $('#set-paper').addEventListener('change', e => setSetting('paper', e.target.value));
+    $('#set-lesson-min').addEventListener('change', e => { const v = Math.round(+e.target.value); if (v >= 5 && v <= 240) setSetting('lessonMin', v); else renderSettings(); });
+    for (const [id, k] of [['#set-mouse-tool', 'mouseTool'], ['#set-rm-tool', 'rmTool']]) {
+      for (const [t, n] of START_TOOLS) $(id).append(el('option', { value: t }, n));
+      $(id).addEventListener('change', e => setSetting(k, e.target.value));
+    }
     $('#set-rm-auto').addEventListener('change', e => setSetting('rmAuto', e.target.checked));
   }
   function renderSettings() {
@@ -1115,6 +1152,8 @@
     $('#set-stu-reset').hidden = Object.entries({ ...STU_USUAL, color: B.colors[0][0] }).every(([k, v]) => U[k] === v);
     mark('#set-pen', S.pen); mark('#set-hl', S.hl); mark('#set-pen-size', S.penSize); mark('#set-hl-size', S.hlSize);
     $('#set-paper').value = S.paper;
+    $('#set-lesson-min').value = S.lessonMin;
+    $('#set-mouse-tool').value = S.mouseTool; $('#set-rm-tool').value = S.rmTool;
     $('#set-rm-auto').checked = !!S.rmAuto;
     const ul = $('#set-phrases');
     if (!ul) return;
@@ -1884,6 +1923,27 @@
     box.replaceChildren(head, svg);
   }
   // A problem the student did, in full.
+  // Home: every skill check, in any classroom not archived, with no tag anywhere on it (its problem or a step).
+  let untagRun = 0;
+  async function renderUntagged() {
+    const run = ++untagRun, out = [];
+    // Another tab may have added checks: read them again, unless a board in this tab is keeping them.
+    if (!boardClass) skillSets.clear();
+    for (const c of [...classrooms.values()].filter(c => !c.archived)) {
+      let S;
+      try { S = await skillsOf(c); } catch { continue; }
+      for (const k of S.checks) if (!k.tags.length && k.steps.every(s => !s.tags.length)) out.push({ c, k });
+    }
+    if (run !== untagRun) return;
+    out.sort((a, b) => String(b.k.date || '').localeCompare(String(a.k.date || '')));
+    $('#untagged-list').replaceChildren(...out.map(({ c, k }) => {
+      const li = checkCard(c, k, () => openCheck(c, k));
+      $('.sk-card', li).prepend(el('span', { class: 'sk-card-class' }, nameOf(c)));
+      return li;
+    }));
+    $('#untagged-n').textContent = String(out.length);
+    $('#untagged').hidden = !out.length;
+  }
   function openCheck(c, k) {
     const d = $('#sk-dlg');
     const redraw = () => {
@@ -1922,7 +1982,8 @@
     }
     return { ...board, images };
   }
-  async function saveBoard(c, d, info, st, thumbs, written) {
+  // c: the classroom; or z: the lesson canvas (in resources), for a lesson.
+  async function saveBoard(c, d, info, st, thumbs, written, z) {
     const pd = await dirIn(d, 'pictures');
     if (!written.size) for (const { name } of await listDir(pd)) written.add(name);
     const images = [];
@@ -1954,6 +2015,11 @@
     info.updated = Date.now();
     info.pages = st.page.count;
     await writeJson(d, 'info.json', info);
+    if (!c) {
+      // A lesson: its card in Lessons and Resources shows its pages and when it was last changed (now and then).
+      if (z && (z.pages !== info.pages || Date.now() - (z.updated || 0) > 2 * 60000)) { z.pages = info.pages; z.updated = info.updated; await R.save(); }
+      return;
+    }
     if (JSON.stringify(c.students) !== JSON.stringify(students)) c.students = students;
     c.lastCanvas = d.name;
     await saveClass(c);
@@ -4127,6 +4193,476 @@
     } catch { toast('Could not copy that resource.', 4000); }
   }
 
+  // ---------- lessons: canvases for designing a lesson ----------
+  // A lesson canvas is a canvas kept in resources (Classroom Data/resource-canvases/<id>), so it can be dragged into any
+  // classroom's Canvases. It opens on the same board, with no students: in their place, a Classrooms panel to look at
+  // any classroom's canvases, files and skills while designing.
+  function showLessons() { showPage('lessons-view', { lessons: '' }); renderLessons(); }
+  const lessonOrder = () => [...R.canvases].sort((a, b) => (b.updated || b.added || 0) - (a.updated || a.added || 0));
+  function renderLessons() {
+    if ($('#lessons-view').hidden) return;
+    const keep = urlPool('lessons');
+    const list = lessonOrder();
+    $('#lesson-list').replaceChildren(...list.map(z => {
+      const li = el('li', { class: 'res-cv' });
+      const a = el('a', { class: 'canvas-card', href: `teach.html?lesson=${encodeURIComponent(z.id)}&open`, title: `Open ${z.name}` });
+      a.addEventListener('click', e => { if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; e.preventDefault(); openLesson(z.id); });
+      const th = el('span', { class: 'cc-thumb' });
+      resCanvasDir(z.id, false).then(d => dirIn(d, 'pages', false)).then(d => d.getFileHandle('page-01.webp')).then(h => h.getFile())
+        .then(f => th.append(el('img', { alt: '', src: keep(URL.createObjectURL(f)) }))).catch(() => {});
+      a.append(th, el('span', { class: 'cc-name' }, z.name),
+        el('span', { class: 'cc-meta' }, `${z.pages || 1} page${(z.pages || 1) > 1 ? 's' : ''} · ${z.updated ? 'edited ' + whenText(z.updated) : 'saved ' + dateText(z.added || Date.now())}`));
+      const more = moreMenu([
+        ['Rename', async () => { const n = (prompt('Name', z.name) || '').trim().slice(0, 60); if (n) { z.name = n; await R.save(); renderLessons(); } }],
+        ['Remove', async () => {
+          if (!confirm(`Remove the lesson canvas "${z.name}"? It goes from Lessons and Resources. Canvases already started from it in a classroom stay.`)) return;
+          R.canvases = R.canvases.filter(x => x !== z);
+          await R.save();
+          (await dirPath('resource-canvases')).removeEntry(z.id, { recursive: true }).catch(() => {});
+          renderLessons();
+        }, true],
+      ], `More for ${z.name}`);
+      more.classList.add('res-cv-more');
+      li.append(a, more);
+      return li;
+    }));
+    $('#lesson-none').hidden = list.length > 0;
+  }
+  async function newLesson() {
+    const day = `Lesson ${dateText(Date.now())}`;
+    let name = day, n = 2;
+    while (R.canvases.some(z => z.name === name)) name = `${day} (${n++})`;
+    const rid = B.randCode(8), d = await resCanvasDir(rid);
+    await writeJson(d, 'info.json', { name, created: Date.now(), updated: Date.now(), pages: 1 });
+    R.canvases.push({ id: rid, name, pages: 1, added: Date.now(), updated: Date.now(), lesson: true });
+    await R.save();
+    await openLesson(rid);
+  }
+  let boardLesson = null;                  // the lesson canvas open on the board
+  async function openLesson(rid) {
+    const z = R.canvases.find(x => x.id === rid);
+    if (!z) { toast('That lesson canvas is gone.'); showLessons(); return; }
+    loading(true);
+    try {
+      const d = await resCanvasDir(rid, false);
+      const info = await readJson(d, 'info.json', { name: z.name, created: z.added || Date.now() });
+      info.name = z.name;
+      $('#cv-load-name').textContent = z.name;
+      const board = await readJson(d, 'board.json', null);
+      const state = board ? await loadPictures(d, board) : {};
+      startLesson(z, d, info, state);
+    } catch (err) { console.error('Opening a lesson canvas:', err); toast('Could not open that lesson canvas.', 5000); $('#dash').hidden = false; showLessons(); } finally { loading(false); }
+  }
+  function startLesson(z, d, info, state) {
+    boardLesson = z;
+    boardCanvas = 'lesson:' + z.id;
+    setUrl({ lesson: z.id, open: '' });
+    $('#dash').hidden = true;
+    document.title = `${z.name} | Lesson`;
+    const written = new Set();
+    B.host({
+      prefs: { ...MAIN.settings },
+      solo: true,
+      room: 'L' + z.id,
+      title: z.name,
+      canvas: `lesson/${z.id}`,
+      data: state,
+      backLabel: '← Lessons',
+      save: (st, thumbs) => saveBoard(null, d, info, st, thumbs, written, z),
+      upload: f => saveUpload(d, f),
+      pdfFile: async ref => {
+        if (ref.startsWith('up:')) return (await (await dirIn(d, 'uploads', false)).getFileHandle(ref.slice(3))).getFile();
+        if (ref.startsWith('res:')) return partFile(ref.slice(4));
+        return null;
+      },
+      picked: (ref, pages) => {
+        if (!ref.startsWith('res:')) return;
+        for (const it of R.items) for (const p of partsOf(it)) if (p.file === ref.slice(4)) { if (p.pick !== pages) { setPick(it, p, pages); R.save(); } return; }
+      },
+      back: () => { location.href = `${location.pathname}?lessons`; },
+    });
+    // Its panels: your resources, and the Classrooms panel (where the students' panel would be).
+    boardClass = { name: z.name, code: '', actions: [], lesson: true };
+    buildLibPanel(R, 'res-panel', 'Resources', 'Your resources', 'No resources yet. Add them from Resources, on the left.');
+    buildClassViewer(z);
+    wireBoardDrop();
+    layoutPanels();
+  }
+
+  // The Classrooms panel on a lesson canvas: pick a classroom, then look at its canvases (page by page), its files and
+  // its skills. Look only: nothing comes across. "Enter this canvas" opens it; its back button comes back here.
+  function buildClassViewer(z) {
+    PANELS.push('cls-panel');
+    const { panel, setOpen } = sidePanel(boardClass, 'cls-panel', 'Classrooms', 'Look at a classroom', '<div class="lv-body"></div>');
+    $('.sp-class', panel).textContent = 'Look at any classroom while you plan. Nothing here changes it.';
+    const body = $('.lv-body', panel);
+    let cls = null, tab = 'canvases';
+    const keep = () => urlPool('lv-panel');
+    const draw = async () => {
+      const pool = keep();
+      if (!cls) {
+        const list = [...classrooms.values()].filter(c => !c.archived).sort((a, b) => b.updated - a.updated);
+        const ul = el('ul', { class: 'lv-classes' });
+        for (const c of list) {
+          const b = el('button', { type: 'button', class: 'lv-class' });
+          const dot = el('span', { class: 'class-dot' });
+          dot.style.setProperty('--dot', DOTS[[...c.code].reduce((h, ch) => h * 31 + ch.charCodeAt(0) >>> 0, 7) % DOTS.length]);
+          b.append(dot, el('span', { class: 'lv-class-name' }, nameOf(c)), el('span', { class: 'lv-class-when' }, whenText(c.updated)));
+          b.addEventListener('click', () => { cls = c; tab = 'canvases'; draw(); });
+          const li = el('li');
+          li.append(b);
+          ul.append(li);
+        }
+        body.replaceChildren(list.length ? ul : el('p', { class: 'muted' }, 'No classrooms yet.'));
+        return;
+      }
+      const c = cls;
+      const back = el('button', { type: 'button', class: 'link-btn lv-back' }, '← All classrooms');
+      back.addEventListener('click', () => { cls = null; draw(); });
+      const tabs = el('div', { class: 'set-seg lv-tabs', role: 'group', 'aria-label': 'Show' });
+      for (const [k, n] of [['canvases', 'Canvases'], ['files', 'Files'], ['skills', 'Skills']]) {
+        const b = el('button', { type: 'button', 'aria-pressed': String(tab === k) }, n);
+        b.addEventListener('click', () => { tab = k; draw(); });
+        tabs.append(b);
+      }
+      const box = el('div', { class: 'lv-tab' });
+      body.replaceChildren(back, el('h3', { class: 'lv-h' }, nameOf(c)), tabs, box);
+      if (tab === 'canvases') {
+        const list = await listCanvases(c.code);
+        if (cls !== c || tab !== 'canvases') return;
+        if (!list.length) { box.append(el('p', { class: 'muted' }, 'No canvases yet.')); return; }
+        const ul = el('ul', { class: 'lv-canvases' });
+        for (const zc of list) {
+          const b = el('button', { type: 'button', class: 'canvas-card lv-cv', title: `Look at ${zc.name}` });
+          const th = el('span', { class: 'cc-thumb' });
+          firstPage(c.code, zc.id).then(u => { if (u) th.append(el('img', { alt: '', src: pool(u) })); });
+          b.append(th, el('span', { class: 'cc-name' }, zc.name), el('span', { class: 'cc-meta' }, `${whenText(zc.updated || Date.now())} · ${zc.pages || 1} page${(zc.pages || 1) > 1 ? 's' : ''}`));
+          b.addEventListener('click', () => lookAtCanvas(c, zc, z));
+          const li = el('li');
+          li.append(b);
+          ul.append(li);
+        }
+        box.append(ul);
+      } else if (tab === 'files') {
+        const L = await classLib(c);
+        if (cls !== c || tab !== 'files') return;
+        const items = L.items.filter(it => !it.clipOf);
+        if (!items.length) { box.append(el('p', { class: 'muted' }, 'No files yet.')); return; }
+        box.append(el('p', { class: 'muted lv-tip' }, 'Click one to page through it.'));
+        const ul = el('ul', { class: 'rp-items' });
+        for (const it of items) {
+          const b = el('button', { type: 'button', class: 'rp-item', title: `Look at ${it.name}` });
+          const th = el('span', { class: 'rp-thumb' });
+          thumbInto(th, L, it, pool);
+          b.append(th, el('span', { class: 'rp-name' }, it.name));
+          b.addEventListener('click', () => openPreview(L, it));
+          const li = el('li');
+          li.append(b);
+          ul.append(li);
+        }
+        box.append(ul);
+      } else {
+        const S = await skillsOf(c);
+        if (cls !== c || tab !== 'skills') return;
+        // Strengths, growths and weaknesses, then each skill with how its steps went, then the problems themselves.
+        const traits = el('div', { class: 'lv-traits' });
+        for (const [k, n] of [['str', 'Strengths'], ['grow', 'Growing'], ['weak', 'Weaknesses']]) {
+          if (!c.traits[k].length) continue;
+          traits.append(el('h4', {}, n), elWith('p', { class: 'lv-trait' }, c.traits[k].join(', ')));
+        }
+        if (traits.childNodes.length) box.append(traits);
+        const rows = skillRows(S.checks);
+        if (rows.length) {
+          box.append(el('h4', {}, 'Skills'));
+          const ul = el('ul', { class: 'in-skills lv-skills' });
+          for (const r of rows.sort((a, b) => b.total - a.total)) ul.append(skillRow(r, false));
+          box.append(ul);
+        }
+        const checks = S.checks.slice().sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+        if (checks.length) {
+          box.append(el('h4', {}, 'Problems'));
+          const ul = el('ul', { class: 'sk-list' });
+          for (const k of checks) ul.append(checkCard(c, k, () => bigPic(c, k.pic, '')));
+          box.append(ul);
+        }
+        if (!traits.childNodes.length && !rows.length && !checks.length) box.append(el('p', { class: 'muted' }, 'No skill checks or strengths yet.'));
+      }
+    };
+    $('#cls-panel-btn').addEventListener('click', () => { if (!panel.hidden) draw(); });
+    draw();
+    setOpen(innerWidth > 700);
+  }
+  // One of a classroom's canvases, page by page, from its page pictures.
+  let lvAt = null;                         // { c, zc, z, pg, n }
+  async function lookAtCanvas(c, zc, z) {
+    let n = zc.pages || 1;
+    try { const d = await dirIn(await canvasDir(c.code, zc.id), 'pages', false); n = 0; for (const { name } of await listDir(d)) if (/^page-\d+\.webp$/.test(name)) n++; } catch { n = 0; }
+    lvAt = { c, zc, z, pg: 0, n };
+    $('#lv-title').textContent = `${nameOf(c)} · ${zc.name}`;
+    lvDraw();
+    if (!$('#lv-dlg').open) $('#lv-dlg').showModal();
+  }
+  async function lvDraw() {
+    const a = lvAt;
+    if (!a) return;
+    const img = $('#lv-img'), keep = urlPool('lv-dlg');
+    img.removeAttribute('src');
+    $('#lv-none').hidden = a.n > 0;
+    img.hidden = !a.n;
+    $('#lv-page').textContent = a.n ? `Page ${a.pg + 1} of ${a.n}` : '';
+    $('#lv-prev').disabled = a.pg <= 0;
+    $('#lv-next').disabled = a.pg >= a.n - 1;
+    if (!a.n) return;
+    try {
+      const d = await dirIn(await canvasDir(a.c.code, a.zc.id), 'pages', false);
+      const f = await (await d.getFileHandle(`page-${String(a.pg + 1).padStart(2, '0')}.webp`)).getFile();
+      if (lvAt === a) img.src = keep(URL.createObjectURL(f));
+    } catch { /* that page has no picture yet */ }
+  }
+  function wireLessonViewer() {
+    const step = d => { if (!lvAt) return; lvAt.pg = Math.max(0, Math.min(lvAt.n - 1, lvAt.pg + d)); lvDraw(); };
+    $('#lv-prev').addEventListener('click', () => step(-1));
+    $('#lv-next').addEventListener('click', () => step(1));
+    $('#lv-dlg').addEventListener('keydown', e => { if (e.key === 'ArrowLeft') step(-1); else if (e.key === 'ArrowRight') step(1); });
+    $('#lv-close').addEventListener('click', () => $('#lv-dlg').close());
+    $('#lv-dlg').addEventListener('click', e => { if (e.target === $('#lv-dlg')) $('#lv-dlg').close(); });
+    $('#lv-dlg').addEventListener('close', () => { lvAt = null; urlPool('lv-dlg'); });
+    // Enter it: the lesson is saved, the classroom's canvas opens, and its back button comes back to the lesson.
+    $('#lv-enter').addEventListener('click', async () => {
+      const a = lvAt;
+      if (!a) return;
+      $('#lv-dlg').close();
+      try { await B.saveNow(); } catch { /* the lesson keeps its last save */ }
+      location.href = `teach.html?c=${encodeURIComponent(a.c.code)}&canvas=${encodeURIComponent(a.zc.id)}&open&from=${encodeURIComponent(a.z.id)}`;
+    });
+  }
+
+  // ---------- skills, added up (Insights, and a classroom's Skills on a lesson canvas) ----------
+  // For each tag: how its steps went. A step counts for its own tags and its problem's tags (once each).
+  // recent: steps of problems in the last 4 weeks; before: the ones before that.
+  const RECENT_DAYS = 28;
+  function skillRows(checks) {
+    const cut = isoDay(Date.now() - RECENT_DAYS * 86400000), m = new Map();
+    const blank = tag => ({ tag, ok: 0, fix: 0, miss: 0, total: 0, early: { ok: 0, n: 0 }, late: { ok: 0, n: 0 }, last: '' });
+    for (const k of checks) {
+      const recent = (k.date || '') >= cut;
+      for (const s of k.steps) {
+        const tags = new Map();
+        for (const t of [...k.tags, ...s.tags]) tags.set(tagKey(t), t);
+        for (const [key, t] of tags) {
+          if (!m.has(key)) m.set(key, blank(t));
+          const r = m.get(key);
+          r[s.kind]++; r.total++;
+          const half = recent ? r.late : r.early;
+          half.n++; if (s.kind === 'ok') half.ok++;
+          if ((k.date || '') > r.last) r.last = k.date || '';
+        }
+      }
+    }
+    return [...m.values()];
+  }
+  const pctOf = (a, b) => Math.round((a / Math.max(1, b)) * 100);
+  // How a skill is going: correct share now, and against before the last 4 weeks when both have a few steps.
+  function trendOf(r) {
+    if (r.early.n < 3 || r.late.n < 3) return null;
+    return pctOf(r.late.ok, r.late.n) - pctOf(r.early.ok, r.early.n);
+  }
+  function skillRow(r, withTrend) {
+    const li = el('li', { class: 'in-skill' });
+    const bar = el('span', { class: 'sk-bar in-bar', title: `${r.tag}: ${r.ok} correct, ${r.fix} corrected, ${r.miss} mistakes` });
+    for (const kind of ['ok', 'fix', 'miss']) if (r[kind]) bar.append(el('span', { class: KINDS[kind][1], style: `flex:${r[kind]}` }));
+    const t = withTrend ? trendOf(r) : null;
+    const tr = t == null ? el('span', { class: 'in-trend muted' }, withTrend ? '—' : '')
+      : el('span', { class: 'in-trend' + (t > 0 ? ' up' : t < 0 ? ' down' : ''), title: `Correct steps: ${pctOf(r.early.ok, r.early.n)}% before the last 4 weeks, ${pctOf(r.late.ok, r.late.n)}% in them` },
+        t > 0 ? `↑ ${t} pts` : t < 0 ? `↓ ${-t} pts` : 'Same');
+    li.append(el('strong', { class: 'in-tag' }, r.tag), bar, el('span', { class: 'in-pc' }, `${pctOf(r.ok, r.total)}% correct`), el('span', { class: 'in-n muted' }, `${r.total} step${r.total === 1 ? '' : 's'}`));
+    if (withTrend) li.append(tr);
+    return li;
+  }
+
+  // ---------- time on the site ----------
+  // Every 15 seconds the tab is in front, the part of the site showing gets 15 seconds. Kept by day in this browser
+  // (rtn-time), and copied into the folder (time.json) every few minutes, so it survives a cleared browser.
+  const TIME_KEY = 'rtn-time', TIME_TICK = 15000;
+  const SECTIONS = ['Home', 'Classrooms', 'Canvases', 'Lessons', 'Resources', 'Tags', 'Insights', 'Settings'];
+  function sectionNow() {
+    if ($('#dash').hidden) return boardLesson ? 'Lessons' : boardCanvas ? 'Canvases' : null;
+    const on = id => !$('#' + id).hidden;
+    if (on('home')) return 'Home';
+    if (on('class-view') || on('class-none') || on('canvas-view')) return 'Classrooms';
+    if (on('lessons-view')) return 'Lessons';
+    if (on('res-view')) return 'Resources';
+    if (on('tags-view')) return 'Tags';
+    if (on('insights-view')) return 'Insights';
+    if (on('settings-view')) return 'Settings';
+    return null;
+  }
+  const timeLoad = () => { try { const j = JSON.parse(localStorage.getItem(TIME_KEY) || '{}'); return j && typeof j === 'object' ? j : {}; } catch { return {}; } };
+  let timeLast = Date.now();
+  function timeTick() {
+    const t = Date.now(), gone = Math.min(t - timeLast, TIME_TICK + 5000);
+    timeLast = t;
+    if (document.hidden || !data) return;
+    const s = sectionNow();
+    if (!s) return;
+    const all = timeLoad(), day = isoDay(t);
+    all[day] = all[day] || {};
+    all[day][s] = Math.round((all[day][s] || 0) + gone / 1000);
+    try { localStorage.setItem(TIME_KEY, JSON.stringify(all)); } catch { /* full: skip */ }
+  }
+  // The folder's copy and this browser's, put together: for each day and part, the larger.
+  async function timeSync() {
+    if (!data) return;
+    const file = await readJson(data, 'time.json', {}) || {}, mine = timeLoad();
+    let changed = false;
+    for (const [day, o] of Object.entries(file)) for (const [s, v] of Object.entries(o || {})) {
+      if (!mine[day]) mine[day] = {};
+      if ((mine[day][s] || 0) < v) { mine[day][s] = v; }
+    }
+    for (const [day, o] of Object.entries(mine)) for (const [s, v] of Object.entries(o)) if (!file[day] || (file[day][s] || 0) < v) changed = true;
+    try { localStorage.setItem(TIME_KEY, JSON.stringify(mine)); } catch { /* fine */ }
+    if (changed) await writeJson(data, 'time.json', mine).catch(() => {});
+  }
+  let timeOn = false;
+  function startTimeKeeping() {
+    timeLast = Date.now();
+    setInterval(timeTick, TIME_TICK);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) timeTick(); else timeLast = Date.now(); });
+    timeSync().catch(() => {});
+    setInterval(() => timeSync().catch(() => {}), 5 * 60000);
+    addEventListener('pagehide', () => timeTick());
+  }
+
+  // ---------- Insights (the lightbulb): lessons, skills and time ----------
+  function showInsights() { showPage('insights-view', { insights: '' }); timeTick(); renderInsights(); }
+  const weekStart = t => { const d = new Date(t); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.getTime(); };
+  const shortDay = t => new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric' });
+  const hrs = s => { const m = Math.round(s / 60); return s > 0 && m < 1 ? 'under 1 min' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} hr${m % 60 ? ` ${m % 60} min` : ''}`; };
+  // Lessons taught: one for each day a classroom had its lesson bar started.
+  function lessonDays(only) {
+    const out = [];
+    for (const c of classrooms.values()) {
+      if (only && c.code !== only) continue;
+      const byDay = new Map();
+      for (const l of c.lessons || []) {
+        const day = isoDay(l.start), ms = Math.max(0, (l.end || l.start) - l.start);
+        const o = byDay.get(day) || { c, day, start: l.start, ms: 0 };
+        o.ms += ms; o.start = Math.min(o.start, l.start);
+        byDay.set(day, o);
+      }
+      out.push(...byDay.values());
+    }
+    return out.sort((a, b) => a.start - b.start);
+  }
+  // Columns, one per entry: { label, value, tip }. The tallest fills the box.
+  function columns(list, unit) {
+    const max = Math.max(1, ...list.map(d => d.value));
+    const box = el('div', { class: 'in-cols', role: 'img', 'aria-label': list.map(d => `${d.label}: ${d.value} ${unit}`).join(', ') });
+    const top = el('div', { class: 'in-axis' }, `${Math.round(max * 10) / 10} ${unit}`);
+    const row = el('div', { class: 'in-col-row' });
+    for (const d of list) {
+      const col = el('div', { class: 'in-col', title: d.tip });
+      const bar = el('div', { class: 'in-col-bar' + (d.value ? '' : ' zero') });
+      bar.style.height = `${(d.value / max) * 100}%`;
+      col.append(elWith('div', { class: 'in-col-track' }, bar), el('span', { class: 'in-col-label' }, d.label));
+      row.append(col);
+    }
+    box.append(top, row);
+    return box;
+  }
+  // Bars across, one per entry: { label, value, text, tip }.
+  function barsAcross(list) {
+    const max = Math.max(1, ...list.map(d => d.value));
+    const ul = el('ul', { class: 'in-hbars' });
+    for (const d of list) {
+      const li = el('li', { title: d.tip });
+      const bar = el('span', { class: 'in-hbar' });
+      bar.style.width = `${Math.max(d.value ? 1.5 : 0, (d.value / max) * 100)}%`;
+      li.append(el('span', { class: 'in-hlabel' }, d.label), elWith('span', { class: 'in-htrack' }, bar), el('span', { class: 'in-hval' }, d.text));
+      ul.append(li);
+    }
+    return ul;
+  }
+  function tile(n, label, sub) {
+    return elWith('div', { class: 'in-tile' }, el('span', { class: 'in-tile-n' }, n), el('span', { class: 'in-tile-l' }, label), ...(sub ? [el('span', { class: 'in-tile-s muted' }, sub)] : []));
+  }
+  function fillClassPick(sel) {
+    const was = sel.value;
+    sel.replaceChildren(el('option', { value: '' }, 'All classrooms'),
+      ...[...classrooms.values()].filter(c => !c.archived).sort((a, b) => nameOf(a).localeCompare(nameOf(b))).map(c => el('option', { value: c.code }, nameOf(c))));
+    sel.value = [...sel.options].some(o => o.value === was) ? was : '';
+  }
+  let inTimeRange = '28';
+  async function renderInsights() {
+    if ($('#insights-view').hidden) return;
+    fillClassPick($('#in-les-class'));
+    fillClassPick($('#in-sk-class'));
+    // Lessons
+    const only = $('#in-les-class').value, days = lessonDays(only), now = Date.now();
+    const thisWeek = weekStart(now), weeks = [];
+    for (let i = 11; i >= 0; i--) { const s = new Date(thisWeek); s.setDate(s.getDate() - 7 * i); weeks.push(s.getTime()); }
+    const inWeek = (w, d) => d.start >= w && d.start < w + 7 * 86400000;
+    const month = new Date(now); month.setDate(1); month.setHours(0, 0, 0, 0);
+    const totalMs = days.reduce((a, d) => a + d.ms, 0), monthDays = days.filter(d => d.start >= month.getTime());
+    $('#in-tiles').replaceChildren(
+      tile(String(days.filter(d => inWeek(thisWeek, d)).length), 'lessons this week'),
+      tile(String(monthDays.length), 'lessons this month', hrs(monthDays.reduce((a, d) => a + d.ms, 0) / 1000)),
+      tile(String(days.length), 'lessons in all', days.length ? `${hrs(totalMs / 1000)} · since ${shortDay(days[0].start)}` : ''));
+    $('#in-weeks').replaceChildren(columns(weeks.map(w => {
+      const n = days.filter(d => inWeek(w, d)), ms = n.reduce((a, d) => a + d.ms, 0);
+      return { label: shortDay(w), value: n.length, tip: `Week of ${shortDay(w)}: ${n.length} lesson${n.length === 1 ? '' : 's'}${n.length ? `, ${hrs(ms / 1000)}` : ''}${n.length && !only ? ` (${[...new Set(n.map(d => nameOf(d.c)))].join(', ')})` : ''}` };
+    }), 'lessons'));
+    $('#in-les-none').hidden = days.length > 0;
+    // Each classroom: lessons and hours, when looking at all of them.
+    const per = new Map();
+    for (const d of days) { const o = per.get(d.c.code) || { c: d.c, n: 0, ms: 0 }; o.n++; o.ms += d.ms; per.set(d.c.code, o); }
+    $('#in-per-class').replaceChildren(...(!only && per.size > 1 ? [el('h4', {}, 'By classroom'), barsAcross([...per.values()].sort((a, b) => b.n - a.n).map(o => ({ label: nameOf(o.c), value: o.n, text: `${o.n} · ${hrs(o.ms / 1000)}`, tip: `${nameOf(o.c)}: ${o.n} lesson${o.n === 1 ? '' : 's'}, ${hrs(o.ms / 1000)}` })))] : []));
+    // Skills
+    const skOnly = $('#in-sk-class').value, checks = [];
+    for (const c of [...classrooms.values()].filter(c => !c.archived && (!skOnly || c.code === skOnly))) {
+      try { checks.push(...(await skillsOf(c)).checks); } catch { /* skip it */ }
+    }
+    if ($('#insights-view').hidden) return;
+    let rows = skillRows(checks);
+    const cut = isoDay(now - RECENT_DAYS * 86400000);
+    if ($('#in-sk-recent').checked) rows = rows.filter(r => r.last >= cut);
+    const sort = $('#in-sk-sort').value;
+    const SORTS = {
+      miss: (a, b) => (b.miss + b.fix) / b.total - (a.miss + a.fix) / a.total || b.total - a.total,
+      used: (a, b) => b.total - a.total,
+      up: (a, b) => (trendOf(b) ?? -999) - (trendOf(a) ?? -999),
+      az: (a, b) => a.tag.localeCompare(b.tag),
+    };
+    rows.sort(SORTS[sort] || SORTS.miss);
+    // The ones to look at: at least 5 steps, and fewer than 60% right first time.
+    const weak = rows.filter(r => r.total >= 5 && r.ok / r.total < 0.6).sort(SORTS.miss).slice(0, 3);
+    $('#in-explain').replaceChildren(...(weak.length ? [el('h4', {}, 'May need a better explanation'),
+      elWith('ul', { class: 'in-skills' }, ...weak.map(r => skillRow(r, true))),
+      el('p', { class: 'muted card-note' }, 'Skills with at least 5 steps where fewer than 6 in 10 were right the first time.')] : []));
+    $('#in-skill-list').replaceChildren(rows.length ? elWith('ul', { class: 'in-skills' }, ...rows.map(r => skillRow(r, true)))
+      : el('p', { class: 'muted' }, checks.length ? 'No skills in the last 4 weeks.' : 'No skill checks yet. On a canvas, the Skill check tool marks a problem and each step.'));
+    // Time on the site
+    const all = timeLoad(), from = inTimeRange === 'all' ? '' : isoDay(now - (+inTimeRange - 1) * 86400000);
+    const sum = Object.fromEntries(SECTIONS.map(s => [s, 0]));
+    for (const [day, o] of Object.entries(all)) if (day >= from) for (const [s, v] of Object.entries(o)) if (s in sum) sum[s] += v;
+    const total = Object.values(sum).reduce((a, b) => a + b, 0);
+    for (const b of $$('#in-time-range [data-v]')) b.setAttribute('aria-pressed', String(b.dataset.v === inTimeRange));
+    $('#in-time-total').textContent = total ? `${hrs(total)} in all` : '';
+    $('#in-time-chart').replaceChildren(total ? barsAcross(SECTIONS.filter(s => sum[s]).sort((a, b) => sum[b] - sum[a]).map(s => ({ label: s, value: sum[s], text: hrs(sum[s]), tip: `${s}: ${hrs(sum[s])} (${pctOf(sum[s], total)}%)` })))
+      : el('p', { class: 'muted' }, 'Nothing counted yet. Time is counted from now on, while this page is in front.'));
+    // Hours a week, over the last 12 weeks.
+    const wk = weeks.map(w => {
+      let s = 0;
+      for (const [day, o] of Object.entries(all)) { const [y, m, d] = day.split('-').map(Number), t = new Date(y, m - 1, d).getTime(); if (t >= w && t < w + 7 * 86400000) for (const v of Object.values(o)) s += v; }
+      return { label: shortDay(w), value: Math.round(s / 360) / 10, tip: `Week of ${shortDay(w)}: ${hrs(s)}` };
+    });
+    $('#in-time-weeks').replaceChildren(...(wk.some(d => d.value) ? [el('h4', {}, 'Hours a week'), columns(wk, 'hr')] : []));
+  }
+  function wireInsights() {
+    for (const id of ['#in-les-class', '#in-sk-class', '#in-sk-sort', '#in-sk-recent']) $(id).addEventListener('change', renderInsights);
+    for (const b of $$('#in-time-range [data-v]')) b.addEventListener('click', () => { inTimeRange = b.dataset.v; renderInsights(); });
+  }
+
   // ---------- canvases kept as resources ----------
   // "Save as a resource" on a canvas's page copies the whole canvas (its board, pictures, files and page previews) into
   // Classroom Data/resource-canvases/<id>. Dragging one into a classroom's Canvases starts a new canvas from a copy.
@@ -4267,10 +4803,10 @@
     }, { root: ul, rootMargin: '0px 300px' });
     ul.replaceChildren();
     for (const { c, z } of all) {
-      const b = el('button', { type: 'button', class: 'canvas-card', title: `Open ${z.name}` });
+      const b = canvasLink(c.code, z.id, () => openCanvas(c.code, z.id));
+      b.title = `Open ${z.name}`;
       const th = el('span', { class: 'cc-thumb', 'data-code': c.code, 'data-id': z.id });
       b.append(th, el('span', { class: 'cc-name' }, nameOf(c)), el('span', { class: 'cc-meta' }, `${z.name} · ${whenText(z.updated || Date.now())}`));
-      b.addEventListener('click', () => openCanvas(c.code, z.id));
       const li = el('li');
       li.append(b);
       ul.append(li);
@@ -4454,6 +4990,7 @@
 
   // ---------- small things ----------
   function setUrl(p) {
+    if (window.RTNLog) RTNLog.add('page', `teach.html${Object.keys(p).length ? '?' + Object.entries(p).map(([k, v]) => (v === '' ? k : `${k}=${v}`)).join('&') : ''}`);
     const u = new URL(location.href);
     u.search = '';
     for (const [k, v] of Object.entries(p)) u.searchParams.set(k, v);
@@ -4481,6 +5018,11 @@
   $('#me-folder-btn').addEventListener('click', () => { meOpen(false); pickFolder(true); });
   document.addEventListener('pointerdown', e => { if (!$('#me-pop').hidden && !e.target.closest('#me-pop, #rail-me')) meOpen(false); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#me-pop').hidden) meOpen(false); });
+  $('#rail-lessons').addEventListener('click', showLessons);
+  $('#rail-insights').addEventListener('click', showInsights);
+  $('#lesson-new').addEventListener('click', () => newLesson().catch(() => toast('Could not make a lesson canvas.', 5000)));
+  wireLessonViewer();
+  wireInsights();
   $('#rail-class').addEventListener('click', () => { if (!current) showClassrooms(); else if (shownCanvas && !$('#canvas-view').hidden) showClassroom(current.code); });
   // The rail: Home, or a part of Home (Resources, Tags, RTNC ideas) scrolled into view.
   for (const b of $$('#rail [data-go]')) b.addEventListener('click', () => {
@@ -4542,6 +5084,25 @@
     renderTagsPage();
   });
   $('#ideas-export').addEventListener('click', exportIdeas);
+  // Settings › Background log (debug-log.js).
+  if (window.RTNLog) {
+    $('#set-log-on').checked = !RTNLog.off();
+    $('#set-log-on').addEventListener('change', e => { RTNLog.add('log', e.target.checked ? 'Log switched on' : 'Log switched off'); RTNLog.setOff(!e.target.checked); });
+    $('#set-log-save').addEventListener('click', async () => {
+      const d = new Date(), pad = v => String(v).padStart(2, '0');
+      const link = el('a', { href: URL.createObjectURL(new Blob([await RTNLog.text()], { type: 'text/plain;charset=utf-8' })),
+        download: `RTNC log ${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}${pad(d.getMinutes())}.txt` });
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+    });
+    $('#set-log-clear').addEventListener('click', async () => {
+      if (!confirm('Clear the whole log?')) return;
+      await RTNLog.clear();
+      toast('The log is cleared.');
+    });
+  } else for (const id of ['#set-log-on', '#set-log-save', '#set-log-clear']) $(id).disabled = true;
   $('#set-praise').addEventListener('change', e => setPraise(e.target.checked));
   $('#set-phrase-add').addEventListener('submit', e => {
     e.preventDefault();
@@ -4581,7 +5142,9 @@
   $('#sk-dlg-close').addEventListener('click', () => $('#sk-dlg').close());
   $('#sk-dlg').addEventListener('close', () => {
     $('#sk-dlg-body').replaceChildren();
-    if (!dirtySk || !current) return;
+    if (!dirtySk) return;
+    if (!$('#home').hidden) { dirtySk = false; renderUntagged(); return; }
+    if (!current) return;
     dirtySk = false;
     if (!$('#class-view').hidden) renderSkills();
     if (!$('#canvas-view').hidden && shownCanvas) renderCanvasSkills(shownCanvas.id);
