@@ -10,7 +10,7 @@
 
   // Browsers keep each file of the site for a while, so right after an update a page can arrive older than this
   // script. If the page doesn't match, load it again, fresh (once).
-  const BUILD = '36';
+  const BUILD = '37';
   const pageBuild = document.querySelector('meta[name="rtn-build"]');
   if (!pageBuild || pageBuild.content !== BUILD) {
     const u = new URL(location.href);
@@ -340,13 +340,16 @@
       cam.y += (oldH - H) / 2 / cam.z;
     }
     dirty = true;
+    // The student view's frame takes the new shape of the student's screen after their view has come: fit it again.
+    if (role.preview && role.pvView && (oldW !== W || oldH !== H)) applyView(role.pvView);
     onCamChange();
     if ($('#toolbar')) placeToolbar();
   }
   // Students on a computer get the bars in a frame round the board, so nothing sits on top of the writing.
   // Phones and tablets keep the whole screen for the board, with the bars floating over it.
   function setFramed() {
-    const on = !role.host && !!(window.matchMedia && matchMedia('(hover: hover) and (pointer: fine)').matches) && innerWidth >= 700 && innerHeight >= 420;
+    const fine = role.preview && role.dev ? role.dev.fine : !!(window.matchMedia && matchMedia('(hover: hover) and (pointer: fine)').matches);
+    const on = !role.host && fine && innerWidth >= 700 && innerHeight >= 420;
     document.body.classList.toggle('framed', on);
   }
   const framed = () => document.body.classList.contains('framed');
@@ -897,7 +900,7 @@
   const MOUSE = { st: me, pen: false, get k() { return 1 / cam.z; } };
   const PEN = { st: rmT, pen: true, get k() { return rmScale(); } };
   const PALM_PX = 44, PEN_GAP = 2500, TAP_MS = 650, TAP_MOVE = 24, TAP_LAND = 400;
-  let penT = -1e9, penDown = false, tap = null;
+  let penT = -1e9, penDown = false, tap = null, tapUndo = true;
   const penNear = () => penDown || now() - penT < PEN_GAP;
   const touchPtrs = () => [...ptrs].filter(([, q]) => q.type === 'touch');
 
@@ -967,12 +970,12 @@
     const n = touchPtrs().length, t = now();
     if (n === 1 || !tap) tap = { t0: t, max: 0, bad: false };
     tap.max = Math.max(tap.max, n);
-    if (palm || (penDown || now() - penT < 800) || t - tap.t0 > TAP_LAND) tap.bad = true;
+    if (palm || (penDown || now() - penT < 1500) || t - tap.t0 > TAP_LAND) tap.bad = true;
   }
   function endTap() {
     const tp = tap;
     tap = null;
-    if (!tp || tp.bad || now() - tp.t0 > TAP_MS || act) return;
+    if (!tp || tp.bad || now() - tp.t0 > TAP_MS || act || !tapUndo) return;
     if (tp.max === 2) { undo(); toast('Undo', 900); }
     else if (tp.max === 3) { redo(); toast('Redo', 900); }
   }
@@ -1737,6 +1740,8 @@
       srcs, cur: clamp(Math.round(num(o.cur)), 0, srcs.length - 1), view: cleanView(o.view), toc: cleanToc(o.toc, srcs.length),
       pdf: cleanPdf(o.pdf, srcs.length), bc: typeof o.bc === 'string' && /^#[0-9a-f]{6}$/i.test(o.bc) ? o.bc : undefined,
       ly: o.ly ? cleanLy(o.ly) : undefined,
+      // The file each page came from (the teacher page's ref), so deleting a file can take its pages off the board.
+      refs: Array.isArray(o.refs) && o.refs.length === srcs.length && o.refs.some(r => typeof r === 'string') ? o.refs.map(r => (typeof r === 'string' ? r.slice(0, 400) : null)) : undefined,
     };
   }
   // A picture made from one PDF remembers it: which file (ref, for the teacher page to find it again),
@@ -1932,6 +1937,9 @@
     const before = [a.before[0], imgSnap(t.id)];
     const n = t.srcs.length;
     if (n + im.srcs.length > MAX_PICTURE_PAGES) { toast(`A picture holds up to ${MAX_PICTURE_PAGES} pages, so these can't stack.`, 4500); imgNet.geom(im); saveImages(); return; }
+    const fileRefs = p => p.refs || p.srcs.map(() => (p.pdf && p.pdf.ref) || null);
+    const rs = [...fileRefs(t), ...fileRefs(im)];
+    t.refs = rs.some(Boolean) ? rs : undefined;
     t.srcs = [...t.srcs, ...im.srcs];
     // Chapters come along, moved to where their pages now are.
     if (t.toc || im.toc) t.toc = cleanToc([...(t.toc || []), ...(im.toc || []).map(c => ({ ...c, p: c.p + n }))], t.srcs.length);
@@ -2228,7 +2236,7 @@
     }));
     strokes.set(s.id, s);
     const a = { ...base, kind: 'draw', s, base: w, t0: now(), out: [], ows: pr ? [] : null, lx: x, ly: y, hx: x, hy: y, line: null, lineT: 0 };
-    if (inp.pen) armHold(a);
+    if (inp.pen || !role.host) armHold(a);        // the reMarkable pen, and every student (finger, pencil or mouse)
     net.begin(s);
     dirty = true;
     return a;
@@ -2236,7 +2244,7 @@
   function strokeMove(a, x, y, p) {
     const k = a.inp.k;
     if (a.line) { lineTo(a, x, y); return; }          // a held line: the pen moves its far end
-    if (a.inp.pen && Math.hypot(x - a.hx, y - a.hy) > 3 * k) { a.hx = x; a.hy = y; armHold(a); }
+    if ((a.inp.pen || !role.host) && Math.hypot(x - a.hx, y - a.hy) > 3 * k) { a.hx = x; a.hy = y; armHold(a); }
     if (Math.hypot(x - a.lx, y - a.ly) < (a.inp.pen ? 0.5 : 1) * k) return;
     a.lx = x; a.ly = y;
     const q = nat(a.s, x, y), w = a.ows ? [natW(a.s, rmWidth(a.base, p))] : null;
@@ -2608,10 +2616,11 @@
     t.ta.remove();
     if (t.id) {
       const s = shapes.get(t.id);
-      if (s && text !== s.t) {
+      // The words or the size changed (a size picked while typing belongs to the text, not only the box).
+      if (s && (text !== s.t || t.fs !== s.fs)) {
         const before = shCopy(s);
         if (!text.trim()) { shApply([{ id: s.id, sh: null }]); pushUndo({ type: 'shapes', before: [{ id: s.id, sh: before }], after: [{ id: s.id, sh: null }] }); }
-        else { s.t = text; shNet.put(s); save(); pushUndo({ type: 'shapes', before: [{ id: s.id, sh: before }], after: [{ id: s.id, sh: shCopy(s) }] }); }
+        else { s.t = text; s.fs = t.fs; shNet.put(s); save(); pushUndo({ type: 'shapes', before: [{ id: s.id, sh: before }], after: [{ id: s.id, sh: shCopy(s) }] }); }
       }
     } else if (text.trim()) {
       const s = cleanShape({ kind: 'text', id: 'S' + randCode(8), pg: page.cur, ly: curLayer(), x: t.x, y: t.y, t: text, fs: t.fs, color: t.color, w: 1, ...(t.bw ? { bw: t.bw } : {}) });
@@ -2763,8 +2772,10 @@
   // Students see the part being picked (in grey), and then a soft flash in the colour of what it was marked.
   let skNetT = 0;
   const skWire = a => ({ t: 'skbox', pg: page.cur, a: a.a.map(r2), b: a.b.map(r2), ...(a.poly ? { poly: a.poly.slice(0, 2000).map(r2) } : {}) });
+  // The classroom's ⚙ (or the Skill check window) can keep skill checks off the student's screen altogether.
+  const skHidden = () => !!(skillHook && skillHook.hidden && skillHook.hidden());
   function skNetBox(a, now_) {
-    if (!role.host) return;
+    if (!role.host || skHidden()) return;
     const t = Date.now();
     if (!now_ && t - skNetT < 70) return;
     skNetT = t;
@@ -2772,7 +2783,7 @@
   }
   function skillSnip(a) {
     const [x0, y0, w, h] = snipBox(a);
-    if (w * cam.z < 6 || h * cam.z < 6) { if (role.host) hostBroadcast({ t: 'skclear' }); dirty = true; return; }      // just a tap: nothing picked
+    if (w * cam.z < 6 || h * cam.z < 6) { if (role.host && !skHidden()) hostBroadcast({ t: 'skclear' }); dirty = true; return; }      // just a tap: nothing picked
     skNetBox(a, true);
     skillPend = { a, box: [x0, y0, w, h], c: snipCanvas(a, x0, y0, w, h), pg: page.cur };
     const m = $('#skill-menu'), has = skillHook.hasCheck();
@@ -2796,7 +2807,7 @@
   function skillDrop(quiet) {
     if (!skillPend) return;
     skillPend = null;
-    if (!quiet && role.host) hostBroadcast({ t: 'skclear' });
+    if (!quiet && role.host && !skHidden()) hostBroadcast({ t: 'skclear' });
     $('#skill-menu').hidden = true;
     dirty = true;
   }
@@ -2807,7 +2818,7 @@
     if (k !== 'new' && !skillHook.hasCheck()) return;
     if (role.host) {
       const say = k === 'ok' && skillHook.praise ? String(skillHook.praise() || '').slice(0, 40) : '';
-      hostBroadcast({ t: 'skflash', k, ...(say ? { say } : {}) });
+      if (!skHidden()) hostBroadcast({ t: 'skflash', k, ...(say ? { say } : {}) });
       // The teacher's own board flashes the same way, with the same praise (handy when sharing the screen).
       if (SK_FLASH[k]) { skShow = { pg: p.pg, a: p.a.a, b: p.a.b, poly: p.a.poly || null, k, t0: now(), say }; dirty = true; }
     }
@@ -3432,13 +3443,13 @@
     let host = '';
     try { host = url ? new URL(url).host : ''; } catch { host = ''; }
     $('#lp-again').hidden = !!sh;
-    $('#lp-again').textContent = url && !opened ? 'Share again' : opened ? 'Choose the tab' : 'Share again';
+    $('#lp-open').hidden = !!sh || !url;
     if (document.activeElement !== $('#lp-url')) $('#lp-url').value = url || '';
     $('#lp-note').textContent = sh
       ? 'Drag the box to choose what your students see; drag its edges or corners to change its size. They get a fresh picture every 2 seconds when it changes.'
-      : opened ? `${host || 'The link'} is open in a new tab. Press Choose the tab and pick it in the list: it goes back in this window, with the same part showing.`
-        : url ? `Share again opens ${host} in a new tab, then you pick that tab. It goes back in this window, with the same part showing.`
-          : 'Share again: pick the tab in the list, and it goes back in this window with the same part showing. Put the tab\u2019s link below, and Share again opens it for you.';
+      : opened ? `${host || 'The page'} is open in a new tab. Press Share a tab and pick it in the list: it goes back in this window, with the same part showing.`
+        : url ? `Open the page opens ${host} in a new tab. Then press Share a tab and pick it: it goes back in this window, with the same part showing.`
+          : 'Share a tab: pick the tab in the list, and it goes back in this window with the same part showing. Put the tab’s link below for an Open the page button.';
     layoutLivePanel();
   }
   // The panel's size: the tab in its true shape, as big as fits.
@@ -3499,16 +3510,17 @@
   function buildLivePanel() {
     for (const b of $$('#tools-pop [data-shape]')) b.addEventListener('click', () => { closePops(); startShape(b.dataset.shape); });
     $('#live-btn').addEventListener('click', liveStart);
+    // Two buttons, because a browser lets a page do only one of these per click: open the page, then share its tab.
+    $('#lp-open').addEventListener('click', () => {
+      const im = liveCur && images.get(liveCur);
+      if (!im || !im.live || !im.live.url) return;
+      window.open(im.live.url, '_blank');
+      liveOpened.add(im.id);
+      refreshLivePanel();
+    });
     $('#lp-again').addEventListener('click', () => {
       const im = liveCur && images.get(liveCur);
       if (!im || !im.live || liveShares.has(im.id)) return;
-      // With a link: open it first (a browser lets a page do only one of these per click), then pick that tab.
-      if (im.live.url && !liveOpened.has(im.id)) {
-        window.open(im.live.url, '_blank');
-        liveOpened.add(im.id);
-        refreshLivePanel();
-        return;
-      }
       liveStart(im.id);
     });
     $('#lp-url').addEventListener('change', () => {
@@ -3577,6 +3589,8 @@
     $('#pic-copy').addEventListener('click', copyBtn);
     $('#pic-dup').addEventListener('click', duplicateSel);
     $('#paste-btn').addEventListener('click', () => { closePops(); pasteClip(); });
+    $('#stu-pic-btn').addEventListener('click', () => { closePops(); $('#stu-pic-file').click(); });
+    $('#stu-pic-file').addEventListener('change', e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) studentPics(f, null); });
     $('#pic-bar').addEventListener('pointerdown', e => e.stopPropagation());
     $('#pic-prev').addEventListener('click', () => imgTurn(-1));
     $('#pic-next').addEventListener('click', () => imgTurn(1));
@@ -3689,7 +3703,8 @@
     : orient() === 'l' ? { v: true, x: 0, y: 0.5, home: true } : null);
   function placeToolbar() {
     const tb = $('#toolbar');
-    let pos = framed() ? null : tbPos[orient()] || tbHome();      // in the frame on a computer, the tools sit in the bottom bar
+    // In the frame on a computer, the tools sit in the bottom bar. The student view puts them where the student has them.
+    let pos = framed() ? null : (role.preview && role.dev ? role.dev.tb : tbPos[orient()]) || tbHome();
     tb.classList.toggle('vertical', !!(pos && pos.v));
     tb.style.left = tb.style.top = tb.style.bottom = tb.style.transform = '';
     if (pos && pos.home && role.host && rm.scr && tb.offsetHeight + 16 <= rm.scr.h) {
@@ -4193,13 +4208,32 @@
     if (btn) { b.textContent = btn[0]; b.onclick = btn[1]; }
   }
   const hideOverlay = () => { $('#overlay').hidden = true; };
+  // The browser wouldn't make a live connection. PeerJS checks only once, as the page loads, so a fresh load usually
+  // fixes it: do that by itself, once. It happens when the computer is short on memory or the browser has a great
+  // many connections open, not because of the browser itself, whatever PeerJS calls it.
+  function rtcBroken() {
+    LOG('error', 'The browser would not start a live connection (PeerJS: browser-incompatible)');
+    const KEY = 'rtn-rtc-reload', t = Date.now();
+    let last = 0;
+    try { last = +sessionStorage.getItem(KEY) || 0; } catch { /* fine */ }
+    if (t - last > 120000 && window.RTCPeerConnection) {
+      try { sessionStorage.setItem(KEY, String(t)); } catch { /* fine */ }
+      overlay('Starting the connection again…', "The live connection didn't start, so the page is reloading.");
+      setTimeout(() => location.reload(), 1200);
+      return;
+    }
+    fatal(window.RTCPeerConnection ? 'The live connection would not start' : 'This browser cannot run the classroom',
+      window.RTCPeerConnection
+        ? "The browser refused to open a live connection. This usually means the computer is short on memory or has many tabs open. Close tabs you aren't using, then press Reload."
+        : 'Please use a recent Chrome, Safari, Edge or Firefox.');
+  }
   function fatal(title, text) { overlay(title, text, ['Reload', () => location.reload()], false); }
   // This classroom is open in another tab (a room is hosted by one tab): this one stays out of the way (it never saves), with a way back to the classroom.
   let dupTab = false;
   function otherTabOpen() {
     dupTab = true;
     const back = hostOpts && hostOpts.back;
-    overlay('This classroom is open in another tab', back ? 'Another tab has this classroom (one of its canvases) open. Use that tab, or go back to the classroom from here.' : 'Use the other tab, or close it and reload this one.',
+    overlay('This classroom is open in another tab', back ? 'Another tab has this classroom (one of its whiteboards) open. Use that tab, or go back to the classroom from here.' : 'Use the other tab, or close it and reload this one.',
       back ? ['Back to the classroom', () => back()] : ['Reload', () => location.reload()], false);
     const b2 = $('#ov-btn2');
     b2.hidden = false;
@@ -4234,7 +4268,7 @@
     addEventListener('dragover', e => {
       if (!e.dataTransfer || ![...e.dataTransfer.types].includes('Files')) return;
       e.preventDefault();
-      e.dataTransfer.dropEffect = role.host ? 'copy' : 'none';
+      e.dataTransfer.dropEffect = role.host || stuPicsOn ? 'copy' : 'none';
       if (!role.host) return;
       document.body.classList.add('dropping');
       clearTimeout(dropT); dropT = setTimeout(() => document.body.classList.remove('dropping'), 200);
@@ -4244,6 +4278,7 @@
       e.preventDefault();
       document.body.classList.remove('dropping');
       if (role.host) insertFiles(e.dataTransfer.files, toWorld(evX(e), evY(e)));
+      else if (!role.preview) studentPics([...e.dataTransfer.files], toWorld(evX(e), evY(e)));
     });
     // Copy, cut and paste: writing (and for the teacher, pictures) inside the classroom; picture files from elsewhere.
     const inField = e => e.target.closest && e.target.closest('input, textarea');
@@ -4262,6 +4297,7 @@
       if (text !== CLIP_TAG && files && files.length) {
         e.preventDefault();
         if (role.host) insertFiles(files, null);
+        else if (!role.preview) studentPics([...files], null);
         return;
       }
       if (clip) { e.preventDefault(); pasteClip(); }
@@ -4668,6 +4704,7 @@
   // A quick tap with two fingers undoes, with three fingers redoes: every finger lands within 0.4s, none slides far,
   // all lift within 0.65s, and the pen has been away for a moment.
   function rmTap(list, t) {
+    if (!tapUndo) { rm.tap = null; return; }
     if (list.length) {
       const tp = rm.tap || (rm.tap = { t0: t, max: 0, start: new Map(), bad: false });
       if (list.length > tp.max) { if (t - tp.t0 > 400) tp.bad = true; tp.max = list.length; }
@@ -4676,14 +4713,15 @@
         if (!s) tp.start.set(p[0], [x, y]);
         else if (Math.hypot(x - s[0], y - s[1]) > 0.03) tp.bad = true;
       }
-      if (rm.act || rm.ui || t - rm.penT < 700 || (rm.tg && rm.tg.live)) tp.bad = true;
+      // A palm resting while writing: the pen is near, or was in the last 1.5 seconds.
+      if (rm.act || rm.ui || t - rm.penT < RM_TOUCH.penGap || (rm.tg && rm.tg.live)) tp.bad = true;
       return;
     }
     const tp = rm.tap;
     rm.tap = null;
     if (!tp || tp.bad || t - tp.t0 > 650) return;
-    if (tp.max === 2) { undo(); toast('Undo', 900); }
-    else if (tp.max === 3) { redo(); toast('Redo', 900); }
+    if (tp.max === 2) { undo(); toast('Undo (two fingers on the reMarkable)', 1400); LOG('tool', 'Undo: two-finger tap on the reMarkable'); }
+    else if (tp.max === 3) { redo(); toast('Redo (three fingers on the reMarkable)', 1400); LOG('tool', 'Redo: three-finger tap on the reMarkable'); }
   }
   function rmTouch(m) {
     if (!rm.view || !rm.scr) return;
@@ -4748,8 +4786,8 @@
     a.holdT = setTimeout(() => holdLine(a), HOLD_MS);
   }
   function holdLine(a) {
-    if (rm.act !== a || a.line) return;
-    const p = a.s.pts, n = p.length / 2, k = rmScale();
+    if (a.line || (a.inp && a.inp.pen ? rm.act : act) !== a) return;
+    const p = a.s.pts, n = p.length / 2, k = a.inp.k;
     if (n < 3) return;
     const ax = p[0], ay = p[1], bx = a.hx, by = a.hy;
     const L = Math.hypot(bx - ax, by - ay);
@@ -4779,10 +4817,8 @@
   }
   function sendLine(a) {
     a.lineT = Date.now();
-    const s = a.s;
-    const o = plain(s);
-    hostBroadcast(o.ws ? { t: 'repts', id: s.id, p: o.pts, ws: o.ws } : { t: 'repts', id: s.id, p: o.pts });
-    save();
+    sendRepts(a.s);                    // from a student, to the teacher; from the teacher, to everyone
+    if (role.host) save();
   }
 
   function rmCursor(pt) {
@@ -4907,6 +4943,7 @@
     p.color = m ? m.color : BOX_COLORS[0];
     p.view = m && m.view ? { ...m.view } : null;
     hostSendTo(p, { t: 'pvname', name: m ? m.name : '' });
+    if (m) hostSendTo(p, { t: 'pvdev', sw: m.sw, sh: m.sh, dev: m.dev || null });
     if (first) return;
     hostSendTo(p, { t: 'settings', settings: p.settings });
     if (p.view && !p.settings.follow) sendView(p); else placeAtMyView(p);
@@ -4921,11 +4958,15 @@
     u.searchParams.set('of', st.sid);
     // The window takes the shape of the student's screen (smaller, if it wouldn't fit), so it shows just what they see.
     const sw = st.sw || 1100, sh = st.sh || 720;
+    u.searchParams.set('sw', String(sw));
+    u.searchParams.set('sh', String(sh));
+    if (st.dev) { u.searchParams.set('fine', st.dev.fine ? '1' : '0'); u.searchParams.set('coarse', st.dev.coarse ? '1' : '0'); }
     const k = Math.min(1, (screen.availWidth - 40) / sw, (screen.availHeight - 100) / sh);
     const w = window.open(u.href, 'rtn-student-view-' + st.sid, `popup,width=${Math.round(Math.max(320, sw * k))},height=${Math.round(Math.max(240, sh * k))}`);
     if (!w) toast('Your browser blocked the window. Allow pop-ups for this site and try again.', 6000);
   }
 
+  const stuPicsAllowed = () => !!(hostOpts && hostOpts.stuPics && hostOpts.stuPics());
   function newSettings() {
     const d = stuStart || {};
     return { tool: { type: STUDENT_TOOLS.includes(d.tool) ? d.tool : 'laser', color: COLOR_SET.has(d.color) ? d.color : COLORS[0][0], size: [0, 1, 2].includes(d.size) ? d.size : 1 },
@@ -4995,6 +5036,7 @@
     }
     if (P && PAPER[P.paper] && !(saved && saved.page)) page.paper = [P.paper];   // a new canvas: the paper from Settings
     rm.enabled = P ? !!P.rmAuto : true;   // the reMarkable pen is looked for when a canvas opens, if Settings say so
+    tapUndo = !(P && P.rmTap === false);  // Settings › a quick tap with two fingers undoes
     startApp();
     buildPaperMenu();
     buildLayers();
@@ -5028,7 +5070,7 @@
     setStatus('wait', 'Opening the classroom…');
     addEventListener('pagehide', () => { hostBroadcast({ t: 'bye' }); doSave(); });
     setInterval(() => { thumbsDue = true; save(); }, 30000);     // page previews for the dashboard, now and then
-    if (solo) { hostStopped = true; setStatus('ok', 'Lesson canvas: only you'); return; }
+    if (solo) { hostStopped = true; setStatus('ok', 'Lesson whiteboard: only you'); return; }
 
     // Only one tab may host a room, so check for another one first.
     let otherTab = false;
@@ -5070,7 +5112,7 @@
         try { peer.destroy(); } catch { /* fine */ }
       } else if (err.type === 'browser-incompatible') {
         hostStopped = true;
-        fatal('This browser cannot run the classroom', 'Please use a recent Chrome, Safari, Edge or Firefox.');
+        rtcBroken();
       } else if (err.type !== 'peer-unavailable') {
         setStatus('bad', 'Offline, retrying…');
       }
@@ -5244,6 +5286,7 @@
       st.online = true; st.lastSeen = Date.now();
       st.sw = clamp(num(m.sw, 400), 100, 5000); st.sh = clamp(num(m.sh, 700), 100, 5000);
       st.ui = cleanUi(m.ui, st.sw, st.sh) || st.ui;
+      st.dev = cleanDev(m.dev) || st.dev;
       LOG('student', `${st.name} connected (${st.admitted ? 'let in' : 'waiting'}), screen ${st.sw}×${st.sh}`);
       st.tz = typeof m.tz === 'string' ? m.tz.replace(/[^\w/+-]/g, '').slice(0, 40) : '';
       if (st.admitted) welcome(st);
@@ -5356,6 +5399,9 @@
         const shape = [st.sw, st.sh].join();
         st.sw = clamp(num(m.sw, st.sw), 100, 5000); st.sh = clamp(num(m.sh, st.sh), 100, 5000);
         st.ui = cleanUi(m.ui, st.sw, st.sh) || st.ui;
+        const dev = cleanDev(m.dev), devNew = !!dev && JSON.stringify(dev) !== JSON.stringify(st.dev);
+        if (devNew) st.dev = dev;
+        if (devNew || shape !== [st.sw, st.sh].join()) for (const p of pvWins.values()) if (p.mirror === st.sid) hostSendTo(p, { t: 'pvdev', sw: st.sw, sh: st.sh, dev: st.dev || null });
         // A follower whose screen changed shape (turned sideways, say) gets fitted again.
         if (st.settings.follow && shape !== [st.sw, st.sh].join()) syncFollowers();
         if (Date.now() - st.dragT < 700) return;      // the teacher is moving this box right now
@@ -5374,6 +5420,16 @@
         const p = numArr(m.p);
         const k = st.sid + ':' + String(m.k).slice(0, 12);
         for (let i = 0; i + 1 < p.length; i += 2) pushLaser(k, p[i], p[i + 1], st.color);
+        break;
+      }
+      case 'stupic': {
+        if (!stuPicsAllowed()) { hostSendTo(st, { t: 'stupicno', off: true }); break; }
+        const pics = (Array.isArray(m.pics) ? m.pics : []).filter(p => p && typeof p.src === 'string' && SRC_RE.test(p.src)).slice(0, 6)
+          .map(p => ({ name: String(p.name || 'Picture').slice(0, 80), src: p.src }));
+        if (!pics.length) break;
+        // Where they dropped it, if that's the page the teacher is on; otherwise where the teacher is looking.
+        const at = Array.isArray(m.at) && Math.round(num(m.pg)) === page.cur ? [num(m.at[0]), num(m.at[1])] : null;
+        askPics({ st, pics, at });
         break;
       }
       case 'tool':
@@ -5441,7 +5497,7 @@
   function buildReview() {
     for (const b of $$('#rv-view button')) b.addEventListener('click', () => { reviewAfter = b.dataset.after === '1'; showReview(); });
     $('#rv-ok').addEventListener('click', () => reviewDone(true));
-    $('#rv-no').addEventListener('click', () => { if (confirm(`Discard ${review ? review.st.name + "'s" : 'this'} work? It can't be brought back.`)) reviewDone(false); });
+    $('#rv-no').addEventListener('click', async () => { if (await window.RTNAsk.ask(`Discard ${review ? review.st.name + "'s" : 'this'} work? It can't be brought back.`, { ok: 'Discard', danger: true })) reviewDone(false); });
     $('#rv-go').addEventListener('click', () => { if (review) setPage(review.list[0].pg); });
     $('#review').addEventListener('pointerdown', e => e.stopPropagation());
   }
@@ -5522,7 +5578,7 @@
   async function welcome(st) {
     const conn = st.conn;
     st.q = []; st.have = new Set(); st.loading = true;
-    hostSendTo(st, { t: 'welcome', settings: st.settings, color: st.color, ptrs: showPtrs, cv: String(hostOpts.canvas || hostOpts.title || room), page: { cur: page.cur, count: page.count, paper: page.paper, lys: page.lys } });
+    hostSendTo(st, { t: 'welcome', settings: st.settings, color: st.color, ptrs: showPtrs, pics: stuPicsAllowed(), cv: String(hostOpts.canvas || hostOpts.title || room), page: { cur: page.cur, count: page.count, paper: page.paper, lys: page.lys } });
     // Pictures first, so writing on them lands right: this page's first, then the rest.
     const pics = [...images.values()];
     await sendImgs(st, [...pics.filter(im => im.pg === page.cur), ...pics.filter(im => im.pg !== page.cur)]);
@@ -5574,8 +5630,8 @@
     setTimeout(() => { try { c && c.close(); } catch { /* fine */ } }, 300);
     refreshPanel();
   }
-  function removeStudent(st) {
-    if (!confirm(`Remove ${st.name} from the classroom? Their writing stays on the board.`)) return;
+  async function removeStudent(st) {
+    if (!await window.RTNAsk.ask(`Remove ${st.name} from the classroom? Their writing stays on the board.`, { ok: 'Remove', danger: true })) return;
     hostSendTo(st, { t: 'kicked' });
     const c = st.conn;
     if (shareSid === st.sid) setShare(st, false);
@@ -5653,6 +5709,8 @@
     return { x: tv.x + m, y: tv.y + m, w: tv.w - 2 * m, h: tv.h - 2 * m };
   }
   // The student's buttons and bars that sit over their board: [[x, y, w, h], ...] in their screen pixels.
+  const cleanDev = d => (d && typeof d === 'object' ? { fine: !!d.fine, coarse: !!d.coarse,
+    tb: d.tb && typeof d.tb === 'object' ? { v: !!d.tb.v, x: clamp(num(d.tb.x), 0, 1), y: clamp(num(d.tb.y), 0, 1) } : null } : null);
   const cleanUi = (u, w, h) => (Array.isArray(u) ? u.slice(0, 24).map(r => (Array.isArray(r) ? [
     clamp(num(r[0]), 0, w), clamp(num(r[1]), 0, h), clamp(num(r[2]), 0, w), clamp(num(r[3]), 0, h)] : null)).filter(r => r && r[2] > 0 && r[3] > 0) : null);
   // The part of the teacher's screen not covered by the bars and the Students panel, in screen pixels.
@@ -5810,12 +5868,12 @@
     if (Date.now() - a.lastSend > 40) { a.lastSend = Date.now(); sendView(st); }
   }
 
-  function clearBoard() {
+  async function clearBoard() {
     // Only the writing: pictures and PDFs stay where they are.
     placed();
     const list = [...strokes.values()].filter(shown), shs = role.host ? [...shapes.values()].filter(s => s.pg === page.cur) : [];
     if (!list.length && !shs.length) { toast('There is no writing on this page.'); return; }
-    if (!confirm(`Clear all the writing and math tools on page ${page.cur + 1} for everyone? Pictures and PDFs stay. You can undo this.`)) return;
+    if (!await window.RTNAsk.ask(`Clear all the writing and math tools on page ${page.cur + 1} for everyone? Pictures and PDFs stay. You can undo this.`, { ok: 'Clear', danger: true })) return;
     const parts = [];
     if (list.length) parts.push(removeStrokes(list));
     if (shs.length) {
@@ -5894,6 +5952,7 @@
         if (isPdf(f)) {
           const pages = await pdfForBoard(f, pickOf(f), refOf(f) || saved.get(f), !!opts.choose);
           if (!pages || !pages.length) continue;
+          for (const q of pages) q.ref = refOf(f) || saved.get(f) || null;
           if (!stack) { groups.push(pages); continue; }
           if (!photos) groups.push(photos = []);
           // In a stack, each PDF's chapters go under its own name when there is more than one PDF.
@@ -5902,7 +5961,7 @@
           if (pdfs > 1) toc.unshift({ t: (f.name || 'PDF').replace(/\.pdf$/i, ''), p: at0, d: 0 });
           photos.toc = (photos.toc || []).concat(toc);
           photos.push(...pages);
-        } else { const p = await filePicture(f); if (!photos) groups.push(photos = []); photos.push(p); }
+        } else { const p = await filePicture(f); p.ref = refOf(f) || saved.get(f) || null; if (!photos) groups.push(photos = []); photos.push(p); }
       } catch { toast(`Couldn't open ${f.name || 'that file'}. Try a PNG, JPEG or PDF.`, 5000); }
     }
     if (!groups.length) return;
@@ -5929,6 +5988,8 @@
         const ref = refOf(g.pdf.file) || saved.get(g.pdf.file);
         Promise.resolve(ref).then(r => { if (r && im.pdf) { im.pdf.ref = r; saveImages(); } });
       }
+      const rr = g.map(q => q.ref || null);
+      if (rr.some(Boolean)) Promise.all(rr).then(rs => { if (images.get(im.id) === im && im.srcs.length === rs.length) { im.refs = rs.map(r => (typeof r === 'string' ? r : null)); saveImages(); } }, () => {});
       images.set(im.id, im);
       imgNet.put(im);
       imgsChanged();
@@ -6380,7 +6441,7 @@
   // Back to the list of classrooms: save first. Students wait until the teacher opens a canvas again.
   async function goBack() {
     thumbsDue = true;
-    overlay('Saving…', 'Putting this canvas away.');
+    overlay('Saving…', 'Putting this whiteboard away.');
     for (const id of [...liveShares.keys()]) liveEnd(id, true);   // shared tabs stop; their last pictures stay
     hostBroadcast({ t: 'bye' });           // students keep this board on their screen until the next one opens
     try { await doSave(); } catch { /* doSave reports it */ }
@@ -6669,7 +6730,7 @@
         student.retryT = setTimeout(sconnect, 3000);
       } else if (err.type === 'browser-incompatible') {
         student.gone = true;
-        fatal('This browser cannot run the classroom', 'Please use a recent Chrome, Safari, Edge or Firefox.');
+        rtcBroken();
       } else {
         lost();
       }
@@ -6699,7 +6760,7 @@
       student.lastMsg = Date.now();
       // Every piece that arrives shows the line is alive, even halfway through a big picture.
       if (c.dataChannel) c.dataChannel.addEventListener('message', () => { if (student.conn === c) student.lastMsg = Date.now(); });
-      c.send({ t: 'hello', sid: role.sid, name: student.name, sw: W, sh: H, ui: myUi(), tz: myTz(), ...(role.preview ? { preview: true, of: role.of } : {}) });
+      c.send({ t: 'hello', sid: role.sid, name: student.name, sw: W, sh: H, ui: myUi(), tz: myTz(), dev: myDev(), ...(role.preview ? { preview: true, of: role.of } : {}) });
     });
     c.on('data', m => { if (student.conn === c) onStudentData(m); });
     c.on('close', () => { if (student.conn === c) lost(); });
@@ -6763,6 +6824,7 @@
         student.away = false;
         student.ptrs = !!m.ptrs;
         applySettings(m.settings);
+        setStuPics(!!m.pics);
         hideOverlay();
         student.tries = 0;
         setStatus('ok', `With ${TEACHER}`);
@@ -6833,7 +6895,13 @@
       }
       case 'skflash': if (skShow && SK_FLASH[m.k]) { skShow.k = m.k; skShow.t0 = now(); skShow.say = typeof m.say === 'string' ? m.say.slice(0, 40) : ''; } break;
       case 'skclear': skShow = null; break;
-      case 'pvname': if (role.preview && $('#pv-tag')) $('#pv-tag').textContent = m.name ? `Student view: what ${cleanName(m.name) || 'your student'} sees` : 'Student view'; break;
+      case 'picsok': setStuPics(!!m.on); break;
+      case 'stupicok': toast(`${TEACHER} added your picture to the board.`, 4000); break;
+      case 'stupicno': toast(m.off ? `${TEACHER} hasn't turned on adding pictures.` : `${TEACHER} didn't add your picture this time.`, 4000); break;
+      case 'pvname':
+        if (role.preview && window.parent !== window) window.parent.postMessage({ t: 'pvname', text: m.name ? `Student view: what ${cleanName(m.name) || 'your student'} sees` : 'Student view' }, location.origin);
+        break;
+      case 'pvdev': if (role.preview) pvDev(m); break;
       case 'imgset': {
         const im = images.get(m.id);
         if (im) {
@@ -6858,7 +6926,7 @@
         if (page.cur !== was) toast(`${TEACHER} turned to page ${page.cur + 1}.`, 2000);
         break;
       }
-      case 'setview': applyView(m); break;
+      case 'setview': if (role.preview) role.pvView = m; applyView(m); break;
       case 'laser': {
         const p = numArr(m.p);
         for (let i = 0; i + 1 < p.length; i += 2) pushLaser('T:' + m.k, p[i], p[i + 1], '#ff2d55');
@@ -6907,7 +6975,7 @@
     reportTimer = setTimeout(() => {
       reportTimer = null;
       reportT = Date.now();
-      if (student.connected) send({ t: 'view', x: cam.x, y: cam.y, w: W / cam.z, h: H / cam.z, sw: W, sh: H, ui: myUi() });
+      if (student.connected) send({ t: 'view', x: cam.x, y: cam.y, w: W / cam.z, h: H / cam.z, sw: W, sh: H, ui: myUi(), dev: myDev() });
     }, Math.max(0, 100 - (Date.now() - reportT)));
   }
 
@@ -6924,6 +6992,20 @@
     return out;
   }
   function myTz() { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch { return ''; } }
+  // What shapes a student's screen besides its size, for the teacher's exact student view: a mouse or a finger, and
+  // where they put the toolbar.
+  function myDev() {
+    const mq = q => !!(window.matchMedia && matchMedia(q).matches);
+    return { fine: mq('(hover: hover) and (pointer: fine)'), coarse: mq('(pointer: coarse)'), tb: tbPos[orient()] || null };
+  }
+  // In the student view window: the student's screen changed (turned, resized, toolbar moved).
+  function pvDev(m) {
+    role.dev = cleanDev(m.dev) || role.dev;
+    document.body.classList.toggle('pv-coarse', !!role.dev.coarse);
+    if (window.parent !== window) window.parent.postMessage({ t: 'pvshape', sw: num(m.sw), sh: num(m.sh) }, location.origin);
+    setFramed();
+    resize();
+  }
 
   async function wakeLock() {
     try { if ('wakeLock' in navigator && document.visibilityState === 'visible') await navigator.wakeLock.request('screen'); } catch { /* optional */ }
@@ -7034,7 +7116,7 @@
         <button id="pp-all" type="button" class="chip">Whole PDF</button>
         <span class="pp-gap"></span>
         <button id="pp-cancel" type="button" class="chip">Cancel</button>
-        <button id="pp-ok" type="button" class="btn pp-ok">Add to canvas</button>
+        <button id="pp-ok" type="button" class="btn pp-ok">Add to whiteboard</button>
       </div>
     </dialog>
 
@@ -7124,6 +7206,7 @@
       <button id="insert-btn" type="button" class="host-only">Insert a picture or PDF…</button>
       <button id="rm-btn" type="button" class="host-only" role="menuitemcheckbox" aria-checked="false">reMarkable pen <span id="rm-status" class="menu-note"></span></button>
       <button id="rm-rotate" type="button" class="host-only sub" hidden>Rotate the reMarkable page</button>
+      <button id="stu-pic-btn" type="button" hidden>Add a picture…</button>
       <button id="pdf-btn" type="button">Save all pages as a PDF</button>
       <button id="save-btn" type="button">Save this page as a picture</button>
       <button id="clear-mine-btn" type="button">Clear my writing</button>
@@ -7148,7 +7231,8 @@
       <div class="lp-row">
         <button id="lp-whole" type="button" class="chip">Whole tab</button>
         <button id="lp-stop" type="button" class="chip lp-stop">Stop sharing</button>
-        <button id="lp-again" type="button" class="chip lp-again" hidden>Share again</button>
+        <button id="lp-open" type="button" class="chip" hidden>Open the page</button>
+        <button id="lp-again" type="button" class="chip lp-again" hidden>Share a tab</button>
       </div>
       <label class="lp-link">Link <input id="lp-url" type="url" placeholder="The tab's link, so Share again can open it" autocomplete="off" spellcheck="false"></label>
     </aside>
@@ -7216,10 +7300,84 @@
       </div>
     </div>
     <input id="insert-file" type="file" accept="image/*,.heic,.heif,application/pdf,.pdf" multiple hidden>
+    <input id="stu-pic-file" type="file" accept="image/*,.heic,.heif" multiple hidden>
     <div id="rm-cursor" class="rm-cursor" hidden></div>
     <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   `;
   const studentLink = code => new URL(`classroom.html?room=${code}`, location.href).href;
+
+  // ---------- pictures from a student, when the classroom allows it: each waits for the teacher to accept it ----------
+  let stuPicsOn = false;
+  function setStuPics(on) {
+    stuPicsOn = !!on && !role.host && !role.preview;
+    const b = $('#stu-pic-btn');
+    if (b) b.hidden = !stuPicsOn;
+  }
+  async function studentPics(files, at) {
+    const imgs = files.filter(f => f && (/^image\//.test(f.type) || isHeic(f)));
+    if (!imgs.length) return;
+    if (!stuPicsOn) { toast(`${TEACHER} hasn't turned on adding pictures.`, 4000); return; }
+    if (!student.connected) { toast(`You're not connected to ${TEACHER} right now. Try again in a moment.`, 4000); return; }
+    toast(imgs.length > 1 ? 'Getting your pictures ready…' : 'Getting your picture ready…', 3000);
+    const pics = [];
+    for (const f of (await convertHeic(imgs.slice(0, 6))).filter(f => f && /^image\//.test(f.type))) {
+      try { const p = await filePicture(f); pics.push({ name: String(f.name || 'Picture').slice(0, 80), src: p.src }); } catch { /* skipped */ }
+    }
+    if (!pics.length) { toast("That picture couldn't be opened. Try a PNG or a JPEG.", 4000); return; }
+    send({ t: 'stupic', id: randCode(8), pics, pg: page.cur, ...(at ? { at: [r2(at[0]), r2(at[1])] } : {}) });
+    toast(`Sent to ${TEACHER}. It goes on the board once ${TEACHER} accepts it.`, 5000);
+  }
+
+  // ---------- on the teacher's board: a student's pictures, waiting to be accepted ----------
+  const picAsks = [];
+  function askPics(r) {
+    picAsks.push(r);
+    LOG('student', `${r.st.name} sent ${r.pics.length} picture${r.pics.length > 1 ? 's' : ''} to add`);
+    showPicAsk();
+  }
+  function showPicAsk() {
+    let box = $('#sp-ask');
+    const r = picAsks[0];
+    if (!r) { if (box) box.hidden = true; return; }
+    if (!box) {
+      box = el('div', { id: 'sp-ask', class: 'sp-ask', role: 'alertdialog', 'aria-labelledby': 'sp-ask-h' });
+      box.addEventListener('pointerdown', e => e.stopPropagation());
+      box.addEventListener('keydown', e => e.stopPropagation());
+      document.body.append(box);
+    }
+    box.hidden = false;
+    const n = r.pics.length;
+    const strip = el('div', { class: 'sp-ask-pics' });
+    for (const p of r.pics) { const i = el('img', { alt: p.name }); i.src = p.src; strip.append(i); }
+    const yes = el('button', { type: 'button', class: 'btn' }, 'Add to the board');
+    const no = el('button', { type: 'button', class: 'btn btn-outline' }, 'Not now');
+    yes.addEventListener('click', () => picAnswer(true));
+    no.addEventListener('click', () => picAnswer(false));
+    const row = el('div', { class: 'sp-ask-row' });
+    row.append(no, yes);
+    const kids = [el('h2', { id: 'sp-ask-h' }, `${r.st.name} wants to add ${n > 1 ? `${n} pictures` : 'a picture'}`), strip,
+      el('p', { class: 'sp-ask-note' }, `${n > 1 ? 'They go' : 'It goes'} on the board and into this classroom's files.`)];
+    if (picAsks.length > 1) kids.push(el('p', { class: 'sp-ask-note' }, `${picAsks.length - 1} more waiting after this.`));
+    kids.push(row);
+    box.replaceChildren(...kids);
+    yes.focus();
+  }
+  async function picAnswer(ok) {
+    const r = picAsks.shift();
+    showPicAsk();
+    if (!r) return;
+    hostSendTo(r.st, { t: ok ? 'stupicok' : 'stupicno' });
+    LOG('student', `${ok ? 'Added' : 'Turned down'} ${r.st.name}'s picture`);
+    if (!ok) return;
+    try {
+      const files = await Promise.all(r.pics.map(async p => {
+        const b = await (await fetch(p.src)).blob();
+        const ext = (b.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
+        return new File([b], `${r.st.name} - ${p.name.replace(/[.][a-z0-9]+$/i, '')}.${ext}`.replace(/[/:*?"<>|]+/g, ' '), { type: b.type });
+      }));
+      await insertFiles(files, r.at);
+    } catch { toast("Couldn't add that picture.", 4000); }
+  }
 
   // A student who opened the page without a classroom link.
   function showNoRoom() {
@@ -7231,13 +7389,43 @@
     });
   }
 
+  // The teacher's student view: the window holds the student's page in a frame exactly the size of their screen
+  // (shrunk to fit), laid out as on their device (a tablet's toolbar, their toolbar's spot), so it shows just what they see.
+  function showPreviewFrame() {
+    document.title = 'Student view | Roaming the Numerals';
+    let sw = clamp(num(params.get('sw'), 1100), 200, 5000), sh = clamp(num(params.get('sh'), 720), 200, 5000);
+    const u = new URL(location.href);
+    u.searchParams.set('inner', '1');
+    document.body.classList.add('pv-outer');
+    const tag = el('div', { id: 'pv-tag', class: 'pv-tag', title: 'This window shows what your student sees. It can\'t write on the board.' }, 'Student view');
+    const f = el('iframe', { class: 'pv-frame', title: 'What your student sees' });
+    f.src = u.href;
+    document.body.append(f, tag);
+    const fit = () => {
+      const k = Math.min(innerWidth / sw, innerHeight / sh);
+      Object.assign(f.style, { width: sw + 'px', height: sh + 'px', transform: `translate(-50%, -50%) scale(${k})` });
+      // With room beside the student's screen, the label sits there, off their buttons.
+      const side = (innerWidth - sw * k) / 2;
+      tag.classList.toggle('pv-side', side >= 150);
+      tag.style.maxWidth = side >= 150 ? Math.floor(side - 20) + 'px' : '';
+    };
+    addEventListener('resize', fit);
+    fit();
+    addEventListener('message', e => {
+      if (e.origin !== location.origin || e.source !== f.contentWindow || !e.data || typeof e.data !== 'object') return;
+      const m = e.data;
+      if (m.t === 'pvshape') { sw = clamp(num(m.sw, sw), 200, 5000); sh = clamp(num(m.sh, sh), 200, 5000); fit(); }
+      else if (m.t === 'pvname' && typeof m.text === 'string') tag.textContent = m.text.slice(0, 120);
+    });
+  }
   function showJoin() {
     if (params.get('preview') === '1') {
+      if (params.get('inner') !== '1' && window.top === window) { showPreviewFrame(); return; }
       role.preview = true;
       role.of = String(params.get('of') || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 20);
+      role.dev = { fine: params.get('fine') !== '0', coarse: params.get('coarse') === '1', tb: null };
+      document.body.classList.toggle('pv-coarse', role.dev.coarse);
       document.title = 'Student view | Roaming the Numerals';
-      const tag = el('div', { id: 'pv-tag', class: 'pv-tag', title: 'This window shows what your student sees. It can\'t write on the board.' }, 'Student view');
-      document.body.append(tag);
       startStudent('Student view');
       return;
     }
@@ -7280,6 +7468,56 @@
       cancelCapture: endCapture,
       // The Skill check tool on the toolbar: hooks { open(), free(), hasCheck(), pick(kind, { blob, w, h, pg }) }.
       skillTool(h) { skillHook = h || null; if (!h && tgt().tool === 'skill') setTool('pen'); skillDrop(); updateToolbar(); },
+      // The classroom's ⚙ turned pictures from students on or off.
+      stuPicsChanged() { hostBroadcast({ t: 'picsok', on: stuPicsAllowed() }); },
+      // A file is being deleted: the pictures on this board made from it ({ id, pg, here: on the page showing }).
+      fileUses(refs) {
+        const set = new Set(refs), out = [];
+        for (const im of images.values()) {
+          if ((im.pdf && set.has(im.pdf.ref)) || (im.refs || []).some(r => set.has(r))) out.push({ id: im.id, pg: im.pg, here: im.pg === page.cur });
+        }
+        return out;
+      },
+      // ...and off the board they go: a picture all from that file goes; a stack loses just that file's pages.
+      dropFile(refs) {
+        const set = new Set(refs), gone = [];
+        for (const im of [...images.values()]) {
+          const rs = im.refs || im.srcs.map(() => (im.pdf && im.pdf.ref) || null);
+          if (!rs.some(r => set.has(r))) continue;
+          const keep = rs.map((r, i) => i).filter(i => !set.has(rs[i]));
+          if (!keep.length) { images.delete(im.id); dropEls(im.id); gone.push(im.id); continue; }
+          im.srcs = keep.map(i => im.srcs[i]);
+          im.refs = keep.map(i => rs[i]);
+          im.cur = clamp(im.cur, 0, im.srcs.length - 1);
+          delete im.toc; delete im.pdf;
+          dropEls(im.id);
+          imgNet.put(im);
+        }
+        if (gone.length) imgNet.del(gone);
+        if (imgSel && !images.has(imgSel)) imgSel = null;
+        saveImages();
+        imgsChanged();
+        dirty = true;
+      },
+      // The classroom's ⚙ changed how its student starts: new students start so, and `patch` (what changed) reaches
+      // the students already let in.
+      studentStart(stu, patch) {
+        stuStart = stu && typeof stu === 'object' ? stu : null;
+        if (!patch) return;
+        const list = [...students.values()].filter(s => s.admitted);
+        for (const st of list) {
+          const t = st.settings.tool;
+          if ('tool' in patch && STUDENT_TOOLS.includes(patch.tool)) t.type = patch.tool;
+          if ('color' in patch && COLOR_SET.has(patch.color)) t.color = patch.color;
+          if ('size' in patch && [0, 1, 2].includes(patch.size)) t.size = patch.size;
+          for (const k of ['lockTools', 'lockView', 'paused']) if (k in patch) st.settings[k] = !!patch[k];
+          hostSendTo(st, { t: 'settings', settings: st.settings });
+        }
+        if ('follow' in patch && list.length) setFollow(list, !!patch.follow);
+        refreshPanel();
+        save();
+        dirty = true;
+      },
       // The Skill check window says a problem is (or isn't) going: the step choices are greyed out without one.
       skillChanged() { if (skillPend) { const has = skillHook && skillHook.hasCheck(); for (const b of $$('#skill-menu button[data-k]')) if (!['new', 'discard'].includes(b.dataset.k)) b.disabled = !has; } },
     };

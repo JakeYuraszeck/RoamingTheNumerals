@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <!-- Must match BUILD in classroom.js. Raise both (and the ?v= below) whenever the classroom changes. -->
-  <meta name="rtn-build" content="36">
+  <meta name="rtn-build" content="37">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex, nofollow">
   <title>Teaching | Roaming the Numerals</title>
@@ -12,8 +12,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gelasio&display=swap">
-  <link rel="stylesheet" href="classroom.css?v=36">
-  <link rel="stylesheet" href="teach.css?v=36">
+  <link rel="stylesheet" href="classroom.css?v=37">
+  <link rel="stylesheet" href="teach.css?v=37">
   <script>
     // Light or dark, before anything is drawn (Settings › Appearance). Students' pages are never dark.
     (function () {
@@ -67,7 +67,7 @@
         <img class="rail-logo" src="Logo%20and%20Color%20Pallet/Logo-shape.png" alt="Roaming the Numerals" width="400" height="437">
         <button id="rail-home" type="button" class="rail-btn" data-go="home" aria-label="Home" title="Home"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg></button>
         <button type="button" id="rail-class" class="rail-btn" aria-label="Classrooms" title="Classrooms"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.5"/><path d="M15.5 14.2A5 5 0 0 1 21 19"/></svg></button>
-        <button type="button" id="rail-lessons" class="rail-btn" aria-label="Lessons" title="Lessons: canvases for planning a lesson"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20l4-4 4 4M7 8.5h6M7 11.5h9"/></svg></button>
+        <button type="button" id="rail-lessons" class="rail-btn" aria-label="Lessons" title="Lessons: whiteboards for planning a lesson"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20l4-4 4 4M7 8.5h6M7 11.5h9"/></svg></button>
         <button type="button" id="rail-res" class="rail-btn" data-go="Resources" aria-label="Resources" title="Resources"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></button>
         <button type="button" id="rail-tags" class="rail-btn" data-go="Tags" aria-label="Tags" title="Tags"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.3"/></svg></button>
         <button type="button" id="rail-insights" class="rail-btn" aria-label="Insights" title="Insights: lessons, skills and time"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/></svg></button>
@@ -110,7 +110,7 @@
           <div class="home-cols">
             <div class="home-col">
               <section id="recent" class="card home-card recent" aria-labelledby="recent-h" hidden>
-                <div class="card-top"><h2 id="recent-h">Recent canvases</h2>
+                <div class="card-top"><h2 id="recent-h">Recent whiteboards</h2>
                   <button id="hello-go" type="button" class="btn hello-go" hidden></button>
                 </div>
                 <ul id="recent-list" class="canvases recent-list"></ul>
@@ -146,7 +146,8 @@
               <!-- Drawn by teach.js: skill checks in any classroom with no tag yet -->
               <section id="untagged" class="card home-card" aria-labelledby="untagged-h" hidden>
                 <div class="card-top"><h2 id="untagged-h">Skills to tag</h2><span id="untagged-n" class="count-badge"></span></div>
-                <p class="muted card-note">Skill checks from every classroom with no tags yet. Click one to tag it.</p>
+                <p id="untagged-note" class="muted card-note">Skill checks from every classroom with no tags yet. Click one to tag it.</p>
+                <p id="untagged-done" class="untagged-done" hidden>All skills tagged.</p>
                 <ul id="untagged-list" class="sk-list untagged-list"></ul>
               </section>
             </div>
@@ -167,11 +168,11 @@
               <button type="button" data-theme-pick="light">Light</button>
               <button type="button" data-theme-pick="dark">Dark</button>
             </div>
-            <p class="muted card-note">Dark changes this page and your side of the canvas, which becomes brown paper. Your students' screens stay as they are, and your ink looks the same to them.</p>
+            <p class="muted card-note">Dark changes this page and your side of the whiteboard, which becomes brown paper. Your students' screens stay as they are, and your ink looks the same to them.</p>
           </section>
           <section class="card set-card">
-            <h3>On a canvas</h3>
-            <p class="muted card-note">Every canvas opens like this. You can still change any of it on the canvas.</p>
+            <h3>On a whiteboard</h3>
+            <p class="muted card-note">Every whiteboard opens like this. You can still change any of it on the whiteboard.</p>
             <div class="set-grid">
               <span class="set-l">Toolbar</span>
               <div class="set-seg" id="set-tb" role="group" aria-label="Where the toolbar goes">
@@ -183,7 +184,7 @@
               <div class="set-ink"><div id="set-pen" class="swatches small" role="group" aria-label="Pen colour"></div><div class="set-seg" id="set-pen-size" role="group" aria-label="Pen thickness"></div></div>
               <span class="set-l">Highlighter</span>
               <div class="set-ink"><div id="set-hl" class="swatches small" role="group" aria-label="Highlighter colour"></div><div class="set-seg" id="set-hl-size" role="group" aria-label="Highlighter thickness"></div></div>
-              <label class="set-l" for="set-paper">Paper for a new canvas</label>
+              <label class="set-l" for="set-paper">Paper for a new whiteboard</label>
               <div><select id="set-paper" class="set-select"></select></div>
               <label class="set-l" for="set-lesson-min">Lesson length</label>
               <div class="set-num"><input id="set-lesson-min" type="number" min="5" max="240" step="5" class="set-select"> minutes <span class="muted">· Go on the lesson bar starts a lesson this long</span></div>
@@ -194,8 +195,8 @@
             </div>
           </section>
           <section class="card set-card">
-            <h3>A new student starts with</h3>
-            <p class="muted card-note">The same choices as a student's card in the Students panel on a canvas. Students you've already let in keep what you last gave them.</p>
+            <h3>A new classroom's student starts with</h3>
+            <p class="muted card-note">Each classroom has its own, in its <b>⚙ Settings</b>. A new classroom starts with these.</p>
             <div class="set-grid set-stu">
               <span class="set-l">Tool</span>
               <div class="set-seg" id="set-stu-tool" role="group" aria-label="Their tool"></div>
@@ -219,7 +220,7 @@
           <section class="card set-card">
             <h3>Praise on correct steps</h3>
             <label class="toggle"><input type="checkbox" id="set-praise" class="praise-on"> When you mark a step Correct, the student also sees a word of praise</label>
-            <p class="muted card-note">One is picked at random each time. You can also switch this on and off in the Skill check window on a canvas.</p>
+            <p class="muted card-note">One is picked at random each time. Each classroom has its own phrases, in its <b>⚙ Settings</b>; a new classroom starts with these.</p>
             <ul id="set-phrases" class="tag-chips set-phrases"></ul>
             <p id="set-phrases-none" class="muted" hidden>No phrases. Add one, or put back the defaults.</p>
             <form id="set-phrase-add" class="add-action">
@@ -230,8 +231,10 @@
           </section>
           <section class="card set-card">
             <h3>reMarkable pen</h3>
-            <label class="toggle"><input type="checkbox" id="set-rm-auto"> Look for the reMarkable pen whenever a canvas opens</label>
-            <p class="muted card-note">Off, the pen is switched on from the <strong>…</strong> menu on the canvas when you want it.</p>
+            <label class="toggle"><input type="checkbox" id="set-rm-auto"> Look for the reMarkable pen whenever a whiteboard opens</label>
+            <label class="toggle"><input type="checkbox" id="set-rm-tap"> A quick tap with two fingers undoes (three fingers redo)</label>
+            <p class="muted card-note">On the reMarkable's screen or a touch screen. Turn it off if your hand sets it off while you write.</p>
+            <p class="muted card-note">Off, the pen is switched on from the <strong>…</strong> menu on the whiteboard when you want it.</p>
             <p class="muted card-note">Write on the board with the reMarkable. A small helper (the bridge) on this computer reads the pen over the USB cable and passes it to the classroom page. On Windows:</p>
             <ol class="set-steps">
               <li>Make the bridge files: <button id="set-rm-save" type="button" class="chip">Make the bridge files</button>
@@ -239,7 +242,7 @@
                 <p id="set-rm-done" class="set-done" hidden></p></li>
               <li>If Python isn't on this computer, install it from <a href="https://www.python.org/downloads/" target="_blank" rel="noopener">python.org</a> and tick <em>Add python.exe to PATH</em>.</li>
               <li>Plug in the reMarkable with its USB cable and run <strong>Set up reMarkable (run once)</strong>. It makes a login key and copies it onto the reMarkable, asking once for the reMarkable's password (Settings › General › About › Copyrights and licenses). Run it again if a reMarkable update stops the pen connecting.</li>
-              <li>Before each lesson, run <strong>Start reMarkable bridge</strong> and keep its window open. On the canvas, open the <strong>…</strong> menu and switch on <strong>reMarkable pen</strong>.</li>
+              <li>Before each lesson, run <strong>Start reMarkable bridge</strong> and keep its window open. On the whiteboard, open the <strong>…</strong> menu and switch on <strong>reMarkable pen</strong>.</li>
             </ol>
           </section>
           <section class="card set-card">
@@ -271,7 +274,7 @@
           </div>
           <div class="stations">
             <section id="st-files" class="card station" aria-labelledby="stf-h">
-              <div class="card-top"><h2 id="stf-h">Canvas files</h2><span id="stf-n" class="count-badge"></span></div>
+              <div class="card-top"><h2 id="stf-h">Whiteboard files</h2><span id="stf-n" class="count-badge"></span></div>
               <div class="st-tools">
                 <input id="stf-q" class="search st-q" type="search" placeholder="Search by name or tag" autocomplete="off" aria-label="Search">
                 <div class="st-pick">
@@ -294,7 +297,7 @@
                 </div>
               </div>
               <div id="res-canvases-box" class="res-cv-box" hidden>
-                <h3 class="res-cv-h">Canvases</h3>
+                <h3 class="res-cv-h">Whiteboards</h3>
                 <ul id="res-canvases" class="res-canvases"></ul>
               </div>
               <div id="res-folders" class="res-folders st-scroll"></div>
@@ -384,11 +387,11 @@
         <article id="lessons-view" class="page-view" hidden>
           <div class="page-top">
             <h2 class="page-h">Lessons</h2>
-            <button id="lesson-new" type="button" class="btn">New lesson canvas</button>
+            <button id="lesson-new" type="button" class="btn">New lesson whiteboard</button>
           </div>
-          <p class="muted page-note">Plan a lesson on a canvas of its own. While you work, the <strong>Classrooms</strong> panel shows any classroom's canvases, files and skills. Each lesson canvas is also in Resources › Canvases, so you can drag it into a classroom's Canvases to teach from it.</p>
+          <p class="muted page-note">Plan a lesson on a whiteboard of its own. While you work, the <strong>Classrooms</strong> panel shows any classroom's whiteboards, files and skills. Each lesson whiteboard is also in Resources › Whiteboards, so you can drag it into a classroom's Whiteboards to teach from it.</p>
           <ul id="lesson-list" class="canvases lesson-list"></ul>
-          <p id="lesson-none" class="muted" hidden>No lesson canvases yet. Press <strong>New lesson canvas</strong> to start one.</p>
+          <p id="lesson-none" class="muted" hidden>No lesson whiteboards yet. Press <strong>New lesson whiteboard</strong> to start one.</p>
         </article>
 
         <article id="insights-view" class="page-view insights" hidden>
@@ -398,7 +401,7 @@
             <div id="in-tiles" class="in-tiles"></div>
             <h4>Lessons a week</h4>
             <div id="in-weeks"></div>
-            <p id="in-les-none" class="muted" hidden>No lessons counted yet. On a canvas, press <strong>Go</strong> on the lesson bar when a lesson starts.</p>
+            <p id="in-les-none" class="muted" hidden>No lessons counted yet. On a whiteboard, press <strong>Go</strong> on the lesson bar when a lesson starts.</p>
             <div id="in-per-class"></div>
             <p class="muted card-note">A lesson is a day a classroom had its lesson bar started. Hours are each lesson's length, or until the bar was cleared. Counting began with this update.</p>
           </section>
@@ -431,8 +434,12 @@
 
         <article id="class-view" hidden>
           <div class="cv-head">
-            <input id="cv-name" class="cv-name" maxlength="60" aria-label="Classroom name" placeholder="Name this classroom">
+            <div class="cv-titles">
+              <input id="cv-name" class="cv-name" maxlength="60" aria-label="Classroom name" placeholder="Name this classroom">
+              <input id="cv-sub" class="cv-sub" maxlength="80" aria-label="The math class they're in" placeholder="The math class they're in, like Algebra 1">
+            </div>
             <span id="cv-code" class="cv-code"></span>
+            <button id="cv-gear" type="button" class="chip cv-gear" title="Settings for this classroom" aria-haspopup="dialog"><span aria-hidden="true">⚙</span> Settings</button>
           </div>
           <div class="cv-link">
             <label for="cv-link">Student link</label>
@@ -441,13 +448,13 @@
           </div>
           <div class="cv-go">
             <button id="cv-continue" type="button" class="btn"></button>
-            <button id="cv-new" type="button" class="btn btn-outline">New canvas</button>
+            <button id="cv-new" type="button" class="btn btn-outline">New whiteboard</button>
           </div>
 
           <section class="card cv-canvases-card">
-            <h3>Canvases</h3>
+            <h3>Whiteboards</h3>
             <ul id="cv-canvases" class="canvases"></ul>
-            <p id="cv-no-canvas" class="muted" hidden>No canvases yet. Press New canvas to start one.</p>
+            <p id="cv-no-canvas" class="muted" hidden>No whiteboards yet. Press New whiteboard to start one.</p>
           </section>
 
           <div class="cv-cols">
@@ -486,10 +493,10 @@
           <!-- Your resources, to bring into this classroom: a file into Files, a canvas into Canvases -->
           <section class="card cv-res">
             <h3>Resources</h3>
-            <p class="muted card-note">Drag a file up into <b>Files</b> to copy it into this classroom, or a canvas into <b>Canvases</b> to start a new canvas from it.</p>
-            <h4 class="cv-res-h">Canvases</h4>
+            <p class="muted card-note">Drag a file up into <b>Files</b> to copy it into this classroom, or a whiteboard into <b>Whiteboards</b> to start a new whiteboard from it.</p>
+            <h4 class="cv-res-h">Whiteboards</h4>
             <ul id="cv-res-canvases" class="res-canvases"></ul>
-            <p id="cv-res-no-canvas" class="muted" hidden>No canvases saved as resources yet. On a canvas's page, press <b>Save as a resource</b>.</p>
+            <p id="cv-res-no-canvas" class="muted" hidden>No whiteboards saved as resources yet. On a whiteboard's page, press <b>Save as a resource</b>.</p>
             <h4 class="cv-res-h">Files</h4>
             <input id="cv-res-q" class="search res-q" type="search" placeholder="Search your resources by name or tag…" autocomplete="off" aria-label="Search your resources">
             <div id="cv-res-files" class="res-folders"></div>
@@ -505,15 +512,15 @@
         <article id="canvas-view" hidden>
           <button id="cz-back" type="button" class="link-btn">← Back to the classroom</button>
           <div class="cz-head">
-            <input id="cz-name" class="cv-name" maxlength="60" aria-label="Canvas name">
-            <button id="cz-open" type="button" class="btn">Open this canvas</button>
+            <input id="cz-name" class="cv-name" maxlength="60" aria-label="Whiteboard name">
+            <button id="cz-open" type="button" class="btn">Open this whiteboard</button>
             <button id="cz-save-res" type="button" class="btn btn-outline">Save as a resource</button>
           </div>
           <p id="cz-meta" class="muted"></p>
           <section class="card">
             <h3>Pages</h3>
             <ul id="cz-pages" class="pages"></ul>
-            <p id="cz-no-pages" class="muted" hidden>Page previews appear once the canvas has been opened and saved.</p>
+            <p id="cz-no-pages" class="muted" hidden>Page previews appear once the whiteboard has been opened and saved.</p>
           </section>
           <!-- Drawn by teach.js: the same Skills panel as on a classroom's page -->
           <section id="sk-canvas" class="card sk-panel"></section>
@@ -522,12 +529,12 @@
               <h3>Files</h3>
               <button id="cz-files-add" type="button" class="chip">Add files…</button>
             </div>
-            <input id="cz-files-q" class="search res-q" type="search" placeholder="Search files by name or tag…" autocomplete="off" aria-label="Search this canvas's files">
+            <input id="cz-files-q" class="search res-q" type="search" placeholder="Search files by name or tag…" autocomplete="off" aria-label="Search this whiteboard's files">
             <div id="cz-files" class="res-folders"></div>
             <p id="cz-no-files" class="muted" hidden>No pictures or PDFs added yet.</p>
           </section>
           <div class="cv-foot">
-            <button id="cz-delete" type="button" class="link-btn danger">Delete this canvas</button>
+            <button id="cz-delete" type="button" class="link-btn danger">Delete this whiteboard</button>
           </div>
         </article>
       </main>
@@ -540,6 +547,54 @@
   <div id="home-drop" class="home-drop" hidden><span><span id="home-drop-text">Drop pictures or PDFs to add them to your resources.</span><br><small>Drop on a folder to put them straight in it.</small></span></div>
 
   <!-- A skill check, in full (from a classroom's page) -->
+  <!-- A classroom's own settings: how its student starts, its skill checks, pictures from students -->
+  <dialog id="cg-dlg" class="sk-dlg cg-dlg" aria-labelledby="cg-title">
+    <div class="pv-head"><h2 id="cg-title">Settings for this classroom</h2><button id="cg-close" type="button" class="x" aria-label="Close">×</button></div>
+    <div class="cg-body">
+      <section class="cg-sec">
+        <h3>Your student starts with</h3>
+        <p class="muted card-note">When they join a whiteboard in this classroom. A change reaches a student who is already in the room straight away.</p>
+        <div class="set-grid set-stu">
+          <span class="set-l">Tool</span>
+          <div class="set-seg" id="cg-stu-tool" role="group" aria-label="Their tool"></div>
+          <span class="set-l">Colour</span>
+          <div id="cg-stu-color" class="swatches small" role="group" aria-label="Their pen colour"></div>
+          <span class="set-l">Thickness</span>
+          <div class="set-seg" id="cg-stu-size" role="group" aria-label="Their pen thickness"></div>
+          <span class="set-l">Together</span>
+          <div class="set-checks">
+            <label class="toggle"><input type="checkbox" id="cg-stu-follow"> Follow me (lock their view to mine)</label>
+          </div>
+          <span class="set-l">Limits</span>
+          <div class="set-checks">
+            <label class="toggle"><input type="checkbox" id="cg-stu-locktools"> Lock their tools</label>
+            <label class="toggle"><input type="checkbox" id="cg-stu-lockview"> Lock their view (only you move it)</label>
+            <label class="toggle"><input type="checkbox" id="cg-stu-paused"> Pencils down (pause their pen)</label>
+          </div>
+        </div>
+      </section>
+      <section class="cg-sec">
+        <h3>Skill checks</h3>
+        <label class="toggle"><input type="checkbox" id="cg-show-checks"> Show my skill checks to the student</label>
+        <p class="muted card-note">Off, they see nothing: no grey box, no flash, no praise. You can also switch this in the Skill check window on a whiteboard.</p>
+        <label class="toggle"><input type="checkbox" id="cg-praise"> Praise correct steps with a word, picked at random</label>
+        <ul id="cg-phrases" class="tag-chips set-phrases"></ul>
+        <form id="cg-phrase-add" class="add-action">
+          <input id="cg-phrase-text" maxlength="40" placeholder="Add a phrase, like Nice!" aria-label="New praise phrase">
+          <button type="submit" class="chip">Add</button>
+        </form>
+      </section>
+      <section class="cg-sec">
+        <h3>Pictures from the student</h3>
+        <label class="toggle"><input type="checkbox" id="cg-stu-pics"> The student can add pictures to the whiteboard</label>
+        <p class="muted card-note">They paste one, drag one in, or pick one from the ⋯ menu. Each waits for you to accept it.</p>
+      </section>
+      <div class="cg-foot">
+        <button id="cg-main" type="button" class="link-btn">Start again from my main Settings</button>
+        <button id="cg-done" type="button" class="btn">Done</button>
+      </div>
+    </div>
+  </dialog>
   <dialog id="sk-dlg" class="sk-dlg" aria-label="Skill check">
     <div class="pv-head"><h2>Skill check</h2><button id="sk-dlg-close" type="button" class="x" aria-label="Close">×</button></div>
     <div id="sk-dlg-body"></div>
@@ -547,12 +602,12 @@
   <!-- A captured picture, large -->
   <dialog id="lv-dlg" class="lv-dlg" aria-labelledby="lv-title">
     <div class="pv-head"><h2 id="lv-title"></h2><button id="lv-close" type="button" class="x" aria-label="Close">×</button></div>
-    <div class="lv-stage"><img id="lv-img" alt="The canvas page"><p id="lv-none" class="muted" hidden>This canvas has no page pictures yet. Open it once to make them.</p></div>
+    <div class="lv-stage"><img id="lv-img" alt="The whiteboard page"><p id="lv-none" class="muted" hidden>This whiteboard has no page pictures yet. Open it once to make them.</p></div>
     <div class="lv-foot">
       <button id="lv-prev" type="button" class="chip" aria-label="Previous page">‹</button>
       <span id="lv-page" class="lv-page"></span>
       <button id="lv-next" type="button" class="chip" aria-label="Next page">›</button>
-      <button id="lv-enter" type="button" class="btn">Enter this canvas</button>
+      <button id="lv-enter" type="button" class="btn">Enter this whiteboard</button>
     </div>
   </dialog>
   <dialog id="big-pic" class="big-pic" aria-label="Picture"><img id="big-pic-img" alt=""></dialog>
@@ -608,16 +663,17 @@
   <div id="cv-loading" class="cv-loading" role="status" hidden>
     <div class="cv-load-card">
       <svg class="cv-load-pen" viewBox="0 0 120 40" aria-hidden="true"><path d="M6 30 C 22 4, 34 4, 42 22 S 62 38, 74 18 S 100 6, 114 20"/></svg>
-      <p class="cv-load-title">Opening your canvas…</p>
+      <p class="cv-load-title">Opening your whiteboard…</p>
       <p id="cv-load-name" class="cv-load-name"></p>
     </div>
   </div>
 
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-  <script src="debug-log.js?v=36"></script>
-  <script src="classroom.js?v=36"></script>
-  <script src="tags.js?v=36"></script>
-  <script src="math-days.js?v=36"></script>
-  <script src="teach.js?v=36"></script>
+  <script src="ask.js?v=37"></script>
+  <script src="debug-log.js?v=37"></script>
+  <script src="classroom.js?v=37"></script>
+  <script src="tags.js?v=37"></script>
+  <script src="math-days.js?v=37"></script>
+  <script src="teach.js?v=37"></script>
 </body>
 </html>

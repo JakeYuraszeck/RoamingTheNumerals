@@ -24,6 +24,12 @@
   if (!B) return;               // classroom.js reloads the page itself when it is out of date
 
   const $ = (s, root = document) => root.querySelector(s);
+  // Questions on the page itself (ask.js), never the browser's own boxes, which freeze the page while they wait.
+  const ask = (t, o = {}) => {
+    const m = /^(Delete|Remove|Clear|Throw away|Merge|Discard)/.exec(t);
+    return window.RTNAsk.ask(t, Object.assign(m ? { ok: m[1], danger: m[1] !== 'Merge' } : { ok: 'Yes' }, o));
+  };
+  const askText = (t, v = '') => window.RTNAsk.text(t, v);
   const $$ = (s, root = document) => [...root.querySelectorAll(s)];
   const el = (tag, attrs = {}, text) => {
     const e = document.createElement(tag);
@@ -149,7 +155,7 @@
     const names = [];
     for await (const name of dir.keys()) { names.push(name); if (names.length > 400) break; }
     if (names.includes('.git') || names.includes('classroom.html') || names.includes('CNAME')) {
-      if (!confirm(`"${dir.name}" looks like your website's folder. Anything saved there could end up published on the website. Use it anyway?`)) return;
+      if (!await ask(`"${dir.name}" looks like your website's folder. Anything saved there could end up published on the website. Use it anyway?`)) return;
     }
     root = dir;
     await kvSet('root', dir).catch(() => {});
@@ -234,6 +240,10 @@
       code: c.code, name: String(c.name || '').slice(0, 60), created: c.created || Date.now(), updated: c.updated || Date.now(),
       notes: String(c.notes || ''), actions: Array.isArray(c.actions) ? c.actions : [], students: Array.isArray(c.students) ? c.students : [],
       lastCanvas: c.lastCanvas || null, archived: !!c.archived,
+      // The math class the student is in, shown in italics under the name.
+      sub: String(c.sub || '').replace(/\s+/g, ' ').trim().slice(0, 80),
+      // The classroom's own settings (its ⚙). Missing on a classroom from before: filled from main Settings when first needed.
+      prefs: c.prefs && typeof c.prefs === 'object' ? tidyPrefs(c.prefs) : null,
       // Each lesson taught (the lesson bar started on a canvas): { start, end, canvas }.
       lessons: Array.isArray(c.lessons) ? c.lessons.filter(l => l && l.start > 0) : [],
       traits: Object.fromEntries(['str', 'grow', 'weak'].map(k => [k, c.traits && Array.isArray(c.traits[k]) ? c.traits[k].map(cleanTag).filter(Boolean) : []])),
@@ -254,6 +264,19 @@
       size: [0, 1, 2].includes(o.size) ? o.size : 1,
       follow: !!o.follow, lockTools: 'lockTools' in o ? !!o.lockTools : true, lockView: !!o.lockView, paused: !!o.paused };
   }
+  // A classroom's own settings (its ⚙): how its student starts, praise, whether the student sees skill checks, and
+  // whether the student may add pictures. Main Settings are only what a new classroom starts with.
+  function tidyPrefs(o) {
+    o = o && typeof o === 'object' ? o : {};
+    return { stu: tidyStu(o.stu), praise: !!o.praise,
+      phrases: Array.isArray(o.phrases) ? o.phrases.map(v => String(v || '').replace(/\s+/g, ' ').trim().slice(0, 40)).filter(Boolean) : PRAISE.slice(),
+      showChecks: 'showChecks' in o ? !!o.showChecks : true, stuPics: 'stuPics' in o ? !!o.stuPics : true };
+  }
+  const mainPrefs = () => tidyPrefs({ stu: MAIN.settings.stu, praise: MAIN.settings.praise, phrases: MAIN.settings.phrases });
+  function classPrefs(c) {
+    if (!c.prefs) { c.prefs = mainPrefs(); saveClass(c, false).catch(() => {}); }
+    return c.prefs;
+  }
   // What the mouse and the reMarkable pen hold when a canvas opens.
   const START_TOOLS = [['pen', 'Pen'], ['hl', 'Highlighter'], ['eraser', 'Eraser'], ['laser', 'Laser pointer'], ['select', 'Select'], ['win', 'Move windows'], ['hand', 'Move the board']];
   const tidySettings = j => {
@@ -268,7 +291,7 @@
       pen: one(o.pen, cols, '#1d1b2e'), penSize: size(o.penSize, 1),
       hl: one(o.hl, cols, '#f5c400'), hlSize: size(o.hlSize, 1),
       paper: one(o.paper, papers, B.defaultPaper),
-      rmAuto: !!o.rmAuto,
+      rmAuto: !!o.rmAuto, rmTap: 'rmTap' in o ? !!o.rmTap : true,
       lessonMin: Number.isFinite(+o.lessonMin) && +o.lessonMin >= 5 ? Math.min(240, Math.round(+o.lessonMin)) : 50,
       mouseTool: one(o.mouseTool, START_TOOLS.map(t => t[0]), 'pen'), rmTool: one(o.rmTool, START_TOOLS.map(t => t[0]), 'pen'),
       name: cleanName(o.name),
@@ -331,7 +354,7 @@
   async function newClassroom() {
     let code;
     do code = B.randCode(6); while (classrooms.has(code));
-    const c = normClass({ code, name: '', created: Date.now() });
+    const c = normClass({ code, name: '', created: Date.now(), prefs: mainPrefs() });
     classrooms.set(code, c);
     await saveClass(c);
     renderList();
@@ -359,17 +382,18 @@
     ul.replaceChildren();
     const list = [...classrooms.values()]
       .filter(c => showArch || !c.archived)
-      .filter(c => !q || [c.name, c.code, c.notes, ...c.actions.map(a => a.text)].join('\n').toLowerCase().includes(q))
+      .filter(c => !q || [c.name, c.code, c.sub, c.notes, ...c.actions.map(a => a.text)].join('\n').toLowerCase().includes(q))
       .sort((a, b) => b.updated - a.updated);
     for (const c of list) {
       const li = el('li');
       const b = el('button', { type: 'button', class: 'class-item' + (current && current.code === c.code ? ' on' : '') + (c.archived ? ' archived' : '') });
       const open = c.actions.filter(a => !a.done).length;
       b.style.setProperty('--dot', DOTS[[...c.code].reduce((h, ch) => h * 31 + ch.charCodeAt(0) >>> 0, 7) % DOTS.length]);
-      b.append(el('span', { class: 'ci-name' }, nameOf(c)),
-        el('span', { class: 'ci-meta' }, `${whenText(c.updated)}${open ? ` · ${open} to-do${open > 1 ? 's' : ''}` : ''}${c.archived ? ' · archived' : ''}`));
+      b.append(el('span', { class: 'ci-name' }, nameOf(c)));
+      if (c.sub) b.append(el('span', { class: 'ci-sub' }, c.sub));
+      b.append(el('span', { class: 'ci-meta' }, `${whenText(c.updated)}${open ? ` · ${open} to-do${open > 1 ? 's' : ''}` : ''}${c.archived ? ' · archived' : ''}`));
       b.addEventListener('click', () => showClassroom(c.code));
-      const more = moreMenu([[c.lastCanvas ? 'Continue the last canvas' : 'Start a canvas', () => continueClass(c.code)], ['Copy the student link', () => copyLink(c.code)]], `More for ${nameOf(c)}`);
+      const more = moreMenu([[c.lastCanvas ? 'Continue the last whiteboard' : 'Start a whiteboard', () => continueClass(c.code)], ['Copy the student link', () => copyLink(c.code)]], `More for ${nameOf(c)}`);
       more.classList.add('ci-more');
       li.className = 'class-row' + (current && current.code === c.code ? ' on' : '');
       li.append(b, more);
@@ -392,6 +416,7 @@
     $('#class-view').hidden = false;
     $('#detail').scrollTop = 0;
     $('#cv-name').value = c.name;
+    $('#cv-sub').value = c.sub || '';
     $('#cv-code').textContent = `Room ${c.code}`;
     $('#cv-link').value = B.studentLink(c.code);
     $('#cv-notes').value = c.notes;
@@ -693,8 +718,8 @@
     if (current !== c) return;
     const P = skillPanel($('#sk-canvas'), 'canvas');
     P.again = () => renderCanvasSkills(id);
-    renderSkillPanel(P, c, S, canvasChecks(S, id), { key: id, name: $('#cz-name').value || 'this canvas', ordered: true,
-      empty: 'No skill checks on this canvas yet. Open the canvas and pick the <strong>Skill check</strong> tool.' });
+    renderSkillPanel(P, c, S, canvasChecks(S, id), { key: id, name: $('#cz-name').value || 'this whiteboard', ordered: true,
+      empty: 'No skill checks on this whiteboard yet. Open the whiteboard and pick the <strong>Skill check</strong> tool.' });
   }
   const clampN = (v, a, b) => Math.min(b, Math.max(a, Math.round(+v) || a));
 
@@ -733,7 +758,9 @@
     const written = new Set();          // picture files already in the folder
     let uploading = Promise.resolve();  // one upload at a time, so stacks.json and file names don't clash
     B.host({
-      prefs: { ...MAIN.settings },
+      prefs: { ...MAIN.settings, stu: classPrefs(c).stu },
+      // The classroom's ⚙: may the student add pictures (each waits for the teacher to accept it)?
+      stuPics: () => classPrefs(c).stuPics,
       room: c.code,
       title: `${nameOf(c)} · ${info.name}`,
       canvas: `${c.code}/${id}`,
@@ -847,8 +874,16 @@
     buildNotesPanel(c);
     buildLibPanel(R, 'res-panel', 'Resources', 'Your resources', 'No resources yet. Add them from Resources, on the left.');
     buildLibPanel(L, 'files-panel', 'Files', "This classroom's files", 'No files yet. Drop pictures or PDFs on the board, or add them on the classroom\'s page.',
-      '<label class="toggle small-toggle rp-only"><input type="checkbox"> Only this canvas</label>');
-    buildSkillPanel(c);
+      '<label class="toggle small-toggle rp-only"><input type="checkbox"> Only this whiteboard</label>');
+    const sk = buildSkillPanel(c);
+    // The Skill check window has a button of its own, beside Notes, Resources and Files.
+    const skBtn = el('button', { id: 'skill-panel-btn', type: 'button', class: 'chip', 'aria-expanded': 'false', 'aria-controls': 'skill-panel', title: 'Skill checks for this classroom' }, 'Skill check');
+    skBtn.addEventListener('click', () => sk.setOpen(sk.panel.hidden));
+    new MutationObserver(() => skBtn.setAttribute('aria-expanded', String(!sk.panel.hidden))).observe(sk.panel, { attributes: true, attributeFilter: ['hidden'] });
+    $('#panel-btn').before(skBtn);
+    const gear = el('button', { id: 'class-gear-btn', type: 'button', class: 'chip gear-chip', title: 'Settings for this classroom', 'aria-label': 'Settings for this classroom' }, '⚙');
+    gear.addEventListener('click', () => openClassSettings(c));
+    $('#panel-btn').before(gear);
     wireBoardDrop();
     layoutPanels();
   }
@@ -923,6 +958,12 @@
         const peek = el('button', { type: 'button', class: 'rp-peek', title: `Preview ${it.name}`, 'aria-label': `Preview ${it.name}` }, 'Preview');
         peek.addEventListener('click', () => openPreview(L, it));
         li.append(b, peek);
+        // The classroom's files can be deleted from here (resources are taken out on the Resources page).
+        if (L !== R) {
+          const del = el('button', { type: 'button', class: 'rp-del', title: `Delete ${it.name}`, 'aria-label': `Delete ${it.name}` }, 'Delete');
+          del.addEventListener('click', () => deleteBoardFile(L, it));
+          li.append(del);
+        }
         ul.append(li);
       }
       return ul;
@@ -959,6 +1000,25 @@
     if (only) only.addEventListener('change', draw);
     draw();
     return { panel, setOpen };
+  }
+  // Delete one of the classroom's files while its board is open: from the classroom's folder for good, and off this
+  // board too. Says first if it is on the board, and if it is on the page showing.
+  async function deleteBoardFile(L, it) {
+    const parts = partsOf(it), refs = [];
+    for (const p of parts) {
+      refs.push('cf:' + (p.canvas || '') + '|' + p.file);
+      if ((p.canvas || '') === boardCanvas) refs.push('up:' + p.file);
+    }
+    const uses = B.fileUses ? B.fileUses(refs) : [], n = parts.length;
+    let msg = `Delete "${it.name}"${n > 1 ? ` (a stack of ${n} files)` : ''} from this classroom's folder for good?`;
+    if (uses.some(u => u.here)) msg += '\n\nIt is on the page you are looking at. Deleting it takes it off this whiteboard too.';
+    else if (uses.length) msg += `\n\nIt is on this whiteboard, on page ${[...new Set(uses.map(u => u.pg + 1))].sort((a, b) => a - b).join(', ')}. Deleting it takes it off there too.`;
+    if (resOfItem(L, it)) msg += ' Your copy in resources stays.';
+    if (!await ask(msg, { ok: 'Delete', danger: true })) return;
+    if (uses.length && B.dropFile) B.dropFile(refs);
+    await dropItem(L, it);
+    await L.save(); L.redraw();
+    toast(`Deleted "${it.name}".`, 2500);
   }
   // A file dragged from a panel onto the board. Caught first (capture), so the board's own file dropping leaves it alone.
   function wireBoardDrop() {
@@ -1000,7 +1060,8 @@
     const draw = () => {
       chips.replaceChildren(...get().map(t => {
         const ch = el('span', { class: 'tag-chip' + (o.chip ? ' ' + o.chip : '') }, t);
-        const x = el('button', { type: 'button', 'aria-label': `Remove ${t}`, title: 'Remove' }, '×');
+        // Out of the Tab order, so Tab goes from box to box (Backspace in an empty box removes the last tag).
+        const x = el('button', { type: 'button', 'aria-label': `Remove ${t}`, title: 'Remove', tabindex: '-1' }, '×');
         x.addEventListener('click', () => { set(get().filter(v => tagKey(v) !== tagKey(t))); draw(); });
         ch.append(x);
         return ch;
@@ -1056,9 +1117,9 @@
         const len = inp.value.length;
         inp.setSelectionRange(len, len);
       } else if (e.key === 'Tab' && !e.shiftKey && inp.value.trim() && opts.length) {
-        e.preventDefault();
-        add(opts[hi >= 0 ? hi : 0].tag);
-        showSug();
+        // Tab takes the best match (or the one picked with the arrows), then goes on to the next box.
+        inp.value = opts[hi >= 0 ? hi : 0].tag;
+        add();
       } else if (e.key === 'Enter') {
         e.preventDefault();
         add();
@@ -1082,8 +1143,8 @@
 
   // ---------- settings ----------
   let lastPraise = '';
-  function pickPraise() {
-    const S = MAIN.settings;
+  function pickPraise(c) {
+    const S = classPrefs(c);
     if (!S.praise || !S.phrases.length) return '';
     const pool = S.phrases.length > 1 ? S.phrases.filter(p => p !== lastPraise) : S.phrases;
     lastPraise = pool[Math.floor(Math.random() * pool.length)];
@@ -1095,6 +1156,98 @@
     renderSettings();
   }
   function setSetting(k, v) { MAIN.settings[k] = v; saveSoon(MAIN); renderSettings(); }
+
+  // ---------- a classroom's own settings (its ⚙, on its page and on its whiteboard) ----------
+  let gearClass = null;
+  function openClassSettings(c) {
+    if (!c) return;
+    gearClass = c;
+    classPrefs(c);
+    $('#cg-title').textContent = `Settings for ${nameOf(c)}`;
+    renderClassSettings();
+    const d = $('#cg-dlg');
+    if (!d.open) d.showModal();
+  }
+  // A change to how the student starts also reaches a student already in the room, if this classroom's board is open.
+  function setClassStu(patch) {
+    const c = gearClass, P = classPrefs(c);
+    P.stu = tidyStu({ ...P.stu, ...patch });
+    saveSoon(c);
+    if (boardClass === c && B.studentStart) B.studentStart(P.stu, patch);
+    renderClassSettings();
+  }
+  function renderClassSettings() {
+    const c = gearClass;
+    if (!c) return;
+    const P = classPrefs(c), U = P.stu;
+    const mark = (box, v) => { for (const b of $$('[data-v]', $(box))) b.setAttribute('aria-pressed', String(b.dataset.v === String(v))); };
+    mark('#cg-stu-tool', U.tool); mark('#cg-stu-color', U.color); mark('#cg-stu-size', U.size);
+    $('#cg-stu-follow').checked = U.follow; $('#cg-stu-locktools').checked = U.lockTools;
+    $('#cg-stu-lockview').checked = U.lockView; $('#cg-stu-paused').checked = U.paused;
+    $('#cg-show-checks').checked = P.showChecks;
+    $('#cg-praise').checked = P.praise;
+    $('#cg-stu-pics').checked = P.stuPics;
+    $('#cg-phrases').replaceChildren(...P.phrases.map((ph, i) => {
+      const li = el('li', { class: 'tag-chip set-phrase' }, ph);
+      const x = el('button', { type: 'button', 'aria-label': `Remove ${ph}`, title: 'Remove' }, '×');
+      x.addEventListener('click', () => { P.phrases.splice(i, 1); saveSoon(c); renderClassSettings(); });
+      li.append(x);
+      return li;
+    }));
+    // The same switches in the Skill check window on this classroom's board.
+    if (boardClass === c) {
+      for (const b of $$('.sk-show-on')) b.checked = P.showChecks;
+      for (const b of $$('.sk-praise-on')) b.checked = P.praise;
+    }
+  }
+  function wireClassSettings() {
+    const d = $('#cg-dlg');
+    for (const [t, n] of B.studentTools) {
+      const b = el('button', { type: 'button', 'data-v': t }, n);
+      b.addEventListener('click', () => setClassStu({ tool: t }));
+      $('#cg-stu-tool').append(b);
+    }
+    for (const [col, n] of B.colors) {
+      const b = el('button', { type: 'button', class: 'swatch', 'aria-label': n, title: n, 'data-v': col });
+      b.style.setProperty('--c', col);
+      b.addEventListener('click', () => setClassStu(['pen', 'hl'].includes(classPrefs(gearClass).stu.tool) ? { color: col } : { color: col, tool: 'pen' }));
+      $('#cg-stu-color').append(b);
+    }
+    B.sizeNames.forEach((n, i) => {
+      const b = el('button', { type: 'button', 'data-v': String(i) }, n);
+      b.addEventListener('click', () => setClassStu({ size: i }));
+      $('#cg-stu-size').append(b);
+    });
+    for (const [id, k] of [['#cg-stu-follow', 'follow'], ['#cg-stu-locktools', 'lockTools'], ['#cg-stu-lockview', 'lockView'], ['#cg-stu-paused', 'paused']])
+      $(id).addEventListener('change', e => setClassStu({ [k]: e.target.checked }));
+    const flag = (id, k) => $(id).addEventListener('change', e => { classPrefs(gearClass)[k] = e.target.checked; saveSoon(gearClass); renderClassSettings(); });
+    flag('#cg-show-checks', 'showChecks');
+    flag('#cg-praise', 'praise');
+    flag('#cg-stu-pics', 'stuPics');
+    $('#cg-stu-pics').addEventListener('change', () => { if (boardClass === gearClass && B.stuPicsChanged) B.stuPicsChanged(); });
+    $('#cg-phrase-add').addEventListener('submit', e => {
+      e.preventDefault();
+      const t = $('#cg-phrase-text').value.replace(/\s+/g, ' ').trim().slice(0, 40);
+      if (!t) return;
+      $('#cg-phrase-text').value = '';
+      const P = classPrefs(gearClass);
+      if (!P.phrases.includes(t)) P.phrases.push(t);
+      saveSoon(gearClass);
+      renderClassSettings();
+    });
+    $('#cg-main').addEventListener('click', async () => {
+      if (!await ask('Put this classroom back to your main Settings: how the student starts, and the praise?', { ok: 'Put back' })) return;
+      const c = gearClass, keep = classPrefs(c);
+      c.prefs = { ...mainPrefs(), showChecks: keep.showChecks, stuPics: keep.stuPics };
+      saveSoon(c);
+      if (boardClass === c && B.studentStart) B.studentStart(c.prefs.stu, { ...c.prefs.stu });
+      renderClassSettings();
+    });
+    const close = () => d.close();
+    $('#cg-close').addEventListener('click', close);
+    $('#cg-done').addEventListener('click', close);
+    d.addEventListener('click', e => { if (e.target === d) close(); });
+  }
   // Settings › On a canvas, Students, reMarkable: the buttons are made once, then only marked.
   function buildCanvasSettings() {
     const seg = (box, k) => { for (const b of $$('button', box)) b.addEventListener('click', () => setSetting(k, b.dataset.v)); };
@@ -1139,6 +1292,7 @@
       $(id).addEventListener('change', e => setSetting(k, e.target.value));
     }
     $('#set-rm-auto').addEventListener('change', e => setSetting('rmAuto', e.target.checked));
+    $('#set-rm-tap').addEventListener('change', e => setSetting('rmTap', e.target.checked));
   }
   function renderSettings() {
     const S = MAIN.settings;
@@ -1155,6 +1309,7 @@
     $('#set-lesson-min').value = S.lessonMin;
     $('#set-mouse-tool').value = S.mouseTool; $('#set-rm-tool').value = S.rmTool;
     $('#set-rm-auto').checked = !!S.rmAuto;
+    $('#set-rm-tap').checked = S.rmTap !== false;
     const ul = $('#set-phrases');
     if (!ul) return;
     ul.replaceChildren(...S.phrases.map((ph, i) => {
@@ -1459,7 +1614,7 @@
       kind.value = s.kind;
       kind.addEventListener('change', () => { s.kind = kind.value; li.className = 'sk-step ' + KINDS[s.kind][1]; changed(); if (o.redraw) o.redraw(); });
       const x = el('button', { type: 'button', class: 'x small-x', 'aria-label': `Remove step ${i + 1}`, title: 'Remove this step' }, '×');
-      x.addEventListener('click', () => { if (!confirm('Remove this step?')) return; chk.steps = chk.steps.filter(v => v !== s); changed(); if (o.redraw) o.redraw(); });
+      x.addEventListener('click', async () => { if (!await ask('Remove this step?')) return; chk.steps = chk.steps.filter(v => v !== s); changed(); if (o.redraw) o.redraw(); });
       const side = el('div', { class: 'sk-step-side' });
       const top = el('div', { class: 'sk-step-top' });
       top.append(sortHandle(`Move step ${i + 1}`), el('span', { class: 'sk-step-n' }, String(i + 1)), kind, x);
@@ -1477,7 +1632,7 @@
     else box.append(el('p', { class: 'muted sk-none' }, o.live ? 'No steps yet. With the Skill check tool, draw round each step and pick what it was.' : 'No steps were captured.'));
     const del = el('button', { type: 'button', class: 'link-btn danger sk-del' }, 'Delete this skill check');
     del.addEventListener('click', async () => {
-      if (!confirm('Delete this skill check and its pictures for good?')) return;
+      if (!await ask('Delete this skill check and its pictures for good?')) return;
       const S = await skillsOf(c);
       S.checks = S.checks.filter(k => k !== chk);
       await saveSkills(c);
@@ -1497,11 +1652,15 @@
     panel.innerHTML = `<div class="panel-head"><h2>Skill check</h2><button type="button" class="x" aria-label="Hide the skill check">×</button></div>
       <p class="muted sp-class"></p>
       <div class="seg sk-shape" role="group" aria-label="Draw round it with"><button type="button" data-free="0">Rectangle</button><button type="button" data-free="1">Free form</button></div>
-      <label class="toggle sk-praise"><input type="checkbox" class="praise-on"> Praise correct steps <span class="muted">(phrases in Settings on Home)</span></label>
+      <label class="toggle sk-praise"><input type="checkbox" class="sk-show-on"> Show my skill checks to the student</label>
+      <label class="toggle sk-praise"><input type="checkbox" class="sk-praise-on"> Praise correct steps <span class="muted">(phrases in this classroom's ⚙ Settings)</span></label>
       <div class="sk-body"></div>`;
     $('.sp-class', panel).textContent = nameOf(c);
-    $('.praise-on', panel).checked = !!MAIN.settings.praise;
-    $('.praise-on', panel).addEventListener('change', e => setPraise(e.target.checked));
+    const P = classPrefs(c);
+    $('.sk-praise-on', panel).checked = P.praise;
+    $('.sk-show-on', panel).checked = P.showChecks;
+    $('.sk-praise-on', panel).addEventListener('change', e => { classPrefs(c).praise = e.target.checked; saveSoon(c); });
+    $('.sk-show-on', panel).addEventListener('change', e => { classPrefs(c).showChecks = e.target.checked; saveSoon(c); });
     $('#app').append(panel);
     const setOpen = open => {
       if (open === !panel.hidden) return;
@@ -1540,12 +1699,12 @@
         body.append(el('p', { class: 'muted' }, 'With the Skill check tool, draw round the problem on the board and pick New problem. Then draw round each step and pick Correct step, Corrected mistake or Mistake.'));
         const here = canvasChecks(S, boardCanvas);
         if (here.length) {
-          body.append(el('h3', {}, 'On this canvas'), el('p', { class: 'muted sk-hint' }, 'Pick one to add more steps to it. Drag ⠿ to change the order.'),
+          body.append(el('h3', {}, 'On this whiteboard'), el('p', { class: 'muted sk-hint' }, 'Pick one to add more steps to it. Drag ⠿ to change the order.'),
             checkList(c, S, here, k => { cur = k; draw(); }, draw, 'sk-panel-list'));
         }
         const others = S.checks.filter(k => k.canvas !== boardCanvas).sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.created - a.created).slice(0, 8);
         if (others.length) {
-          body.append(el('h3', {}, 'Earlier, on other canvases'));
+          body.append(el('h3', {}, 'Earlier, on other whiteboards'));
           const ul = el('ul', { class: 'sk-list' });
           for (const k of others) ul.append(checkCard(c, k, () => { cur = k; draw(); }));
           body.append(ul);
@@ -1558,7 +1717,8 @@
       }
       B.skillChanged();
     }
-    B.skillTool({ open: () => setOpen(true), free: () => free, hasCheck: () => !!cur, pick, praise: pickPraise });
+    B.skillTool({ open: () => setOpen(true), free: () => free, hasCheck: () => !!cur, pick, praise: () => pickPraise(c),
+      hidden: () => !classPrefs(c).showChecks });
     draw();
     return { panel, setOpen };
   }
@@ -1700,28 +1860,55 @@
     q('.sk-empty').hidden = checks.length > 0;
     q('.sk-body').hidden = !checks.length;
     if (!checks.length) return;
-    // Problems without a tag: one at a time, tag it, then on to the next.
-    const untagged = checks.filter(k => !k.tags.length), rv = q('.sk-review');
+    // Problems with no tag anywhere, one at a time: the problem's picture, its tags at the top right, then each step
+    // (scrolling) with tags of its own. Tab goes from box to box; nothing is kept until Submit, which moves on.
+    const untagged = checks.filter(k => !k.tags.length && k.steps.every(s => !s.tags.length)), rv = q('.sk-review');
     rv.hidden = !untagged.length;
     rv.replaceChildren();
     if (untagged.length) {
       P.reviewAt = Math.min(P.reviewAt, untagged.length - 1);
       const k = untagged[P.reviewAt];
-      const next = el('button', { type: 'button', class: 'btn sk-next' }, untagged.length > 1 ? 'Next ›' : 'Done');
+      const draft = { p: k.tags.slice(), s: new Map(k.steps.map(s => [s, s.tags.slice()])) };
+      const submit = el('button', { type: 'button', class: 'btn sk-next' }, 'Submit');
+      const ready = () => { submit.disabled = !(draft.p.length || [...draft.s.values()].some(v => v.length)); };
+      ready();
       const skip = el('button', { type: 'button', class: 'link-btn' }, 'Skip for now');
-      next.disabled = true;
-      const pic = el('button', { type: 'button', class: 'sk-problem', title: 'See it larger' });
+      const pic = el('button', { type: 'button', class: 'sk-problem', title: 'See it larger', tabindex: '-1' });
       pic.append(picImg(c, k.pic, 'The problem'));
       pic.addEventListener('click', () => bigPic(c, k.pic, 'The problem'));
-      const tags = tagInput(() => k.tags, v => { k.tags = v; next.disabled = !v.length; saveSkills(c); }, { c, label: 'Tag this problem', placeholder: 'What skill is this? Add a tag…' });
-      next.addEventListener('click', again);
+      const ptags = el('div', { class: 'sk-rv-ptags' });
+      ptags.append(el('span', { class: 'sk-rv-lab' }, 'The problem'),
+        tagInput(() => draft.p, v => { draft.p = v; ready(); }, { c, label: 'Tag this problem', placeholder: 'What skill is this? Add a tag…' }));
+      const steps = el('ol', { class: 'sk-rv-steps' });
+      k.steps.forEach((s, i) => {
+        const kind = KINDS[s.kind] || ['Step', ''];
+        const li = el('li', { class: 'sk-rv-step ' + kind[1] });
+        const sp = el('button', { type: 'button', class: 'sk-rv-spic', title: 'See it larger', tabindex: '-1' });
+        sp.append(picImg(c, s.pic, `Step ${i + 1}`));
+        sp.addEventListener('click', () => bigPic(c, s.pic, `Step ${i + 1}`));
+        const side = el('div', { class: 'sk-rv-sside' });
+        side.append(el('span', { class: 'sk-rv-lab' }, `Step ${i + 1} · ${kind[0]}`),
+          tagInput(() => draft.s.get(s), v => { draft.s.set(s, v); ready(); }, { c, label: `Tag step ${i + 1}`, placeholder: 'Tag this step…' }));
+        li.append(sp, side);
+        steps.append(li);
+      });
+      if (!k.steps.length) steps.append(el('li', { class: 'muted sk-rv-none' }, 'No steps were marked on this problem.'));
+      submit.addEventListener('click', async () => {
+        k.tags = draft.p.slice();
+        for (const [s, v] of draft.s) s.tags = v.slice();
+        await saveSkills(c);
+        again();
+        if (typeof renderUntagged === 'function') renderUntagged();
+      });
       skip.addEventListener('click', () => { P.reviewAt = (P.reviewAt + 1) % untagged.length; again(); });
       const open = el('button', { type: 'button', class: 'link-btn' }, 'Open the whole problem');
       open.addEventListener('click', () => openCheck(c, k));
       const row = el('div', { class: 'sk-rv-row' });
-      row.append(next, skip, open);
+      row.append(submit, skip, open);
+      const grid = el('div', { class: 'sk-rv-grid' });
+      grid.append(pic, ptags);
       rv.append(el('h4', {}, `${untagged.length} problem${untagged.length > 1 ? 's' : ''} without a tag${untagged.length > 1 ? ` · ${P.reviewAt + 1} of ${untagged.length}` : ''}`),
-        el('p', { class: 'muted' }, `${dayText(k.date)} · ${k.steps.length} step${k.steps.length === 1 ? '' : 's'}`), pic, tags, row);
+        el('p', { class: 'muted' }, `${dayText(k.date)} · ${k.steps.length} step${k.steps.length === 1 ? '' : 's'}`), grid, steps, row);
     }
     // The graph, and its filters: by problem tag, and along the bottom (lesson days, or problem numbers).
     const ptags = new Map();
@@ -1835,7 +2022,7 @@
     P.again = renderSkills;
     const checks = S.checks.slice().sort((a, b) => (a.date || '').localeCompare(b.date || '') || a.created - b.created);
     renderSkillPanel(P, c, S, checks, { key: c.code, name: c.name || 'this classroom',
-      empty: 'No skill checks yet. On a canvas, pick the <strong>Skill check</strong> tool to mark a problem and each step the student takes.' });
+      empty: 'No skill checks yet. On a whiteboard, pick the <strong>Skill check</strong> tool to mark a problem and each step the student takes.' });
   }
   // Percent of correct steps, corrected mistakes and mistakes: stacked bands across the lesson days (placed by date, so
   // a gap of weeks looks like weeks), or across the problems of one canvas in the order they were done; the key on
@@ -1942,12 +2129,15 @@
       return li;
     }));
     $('#untagged-n').textContent = String(out.length);
-    $('#untagged').hidden = !out.length;
+    $('#untagged-n').hidden = !out.length;
+    $('#untagged-note').hidden = !out.length;
+    $('#untagged-done').hidden = out.length > 0;
+    $('#untagged').hidden = false;
   }
   function openCheck(c, k) {
     const d = $('#sk-dlg');
     const redraw = () => {
-      const go = el('button', { type: 'button', class: 'chip' }, 'Open its canvas');
+      const go = el('button', { type: 'button', class: 'chip' }, 'Open its whiteboard');
       go.hidden = !k.canvas;
       go.addEventListener('click', () => { d.close(); openCanvas(c.code, k.canvas); });
       const S = skillSets.get(c.code), at = S && k.canvas ? canvasChecks(S, k.canvas).indexOf(k) : -1;
@@ -2340,8 +2530,8 @@
     if (L === R && it.made) return 'Made here';
     if (L === R) return isStack(it) ? `Stack of ${partsOf(it).length}` : it.from && classrooms.get(it.from.code) ? nameOf(classrooms.get(it.from.code)) : it.from ? '' : 'From your computer';
     const cvs = [...new Set(partsOf(it).map(p => p.canvas || ''))];
-    const one = cv => (cv ? L.names.get(cv) || 'A canvas' : 'Classroom');
-    return (isStack(it) ? `Stack of ${partsOf(it).length} · ` : '') + (cvs.length > 1 ? `${cvs.length} canvases` : one(cvs[0]));
+    const one = cv => (cv ? L.names.get(cv) || 'A whiteboard' : 'Classroom');
+    return (isStack(it) ? `Stack of ${partsOf(it).length} · ` : '') + (cvs.length > 1 ? `${cvs.length} whiteboards` : one(cvs[0]));
   };
 
   // The whole file, large: a picture as it is, a PDF in the browser's own viewer.
@@ -2369,7 +2559,7 @@
     tb.textContent = parts.some(p => isPdfName(p.file || '')) ? 'Choose pages for the board…' : 'Add to the board';
     const where = L.folderPath(it.folder);
     const kind = pdf ? `PDF${n === 1 && it.pages ? ` · ${it.pages} page${it.pages > 1 ? 's' : ''}` : ''}` : 'Picture';
-    const place = L === R ? '' : part.canvas ? `from ${L.names.get(part.canvas) || 'a canvas'}` : 'added to the classroom';
+    const place = L === R ? '' : part.canvas ? `from ${L.names.get(part.canvas) || 'a whiteboard'}` : 'added to the classroom';
     $('#pv-meta').textContent = [n > 1 ? `Stack of ${n} · ${part.name}` : kind, sizeText(f.size), place, where && `in ${where}`].filter(Boolean).join(' · ');
     const nav = $('#pv-nav');
     nav.hidden = n < 2;
@@ -2631,7 +2821,7 @@
     renderClips();
   }
   async function deleteClip(r, i) {
-    if (!confirm(`Delete question ${i + 1}? Its picture and tags go too.`)) return;
+    if (!await ask(`Delete question ${i + 1}? Its picture and tags go too.`)) return;
     if (pvItem === r) { pvItem = pvBase.it; pvLib = pvBase.L; }
     await dropItem(R, r);
     renumber(clipsOf(pvBase.L, pvBase.it));
@@ -2640,7 +2830,7 @@
     qSide(); renderTagBar();
   }
   async function renameItem(L, it) {
-    const n = (prompt(isStack(it) ? 'Name this stack' : 'Name this file (the file itself keeps its name)', it.name) || '').trim().slice(0, 80);
+    const n = (await askText(isStack(it) ? 'Name this stack' : 'Name this file (the file itself keeps its name)', it.name) || '').trim().slice(0, 80);
     if (!n || n === it.name) return false;
     it.name = n; it.named = true;
     await L.save(); L.redraw();
@@ -2889,23 +3079,23 @@
       ['Rename', () => editText(name, e.tag, async t => {
         t = cleanTag(t);
         const other = allTags().find(o => tagKey(o.tag) === tagKey(t) && tagKey(o.tag) !== k);
-        if (other && !confirm(`"${other.tag}" is already a tag. Merge "${e.tag}" into it?`)) { renderTagsPage(); return; }
+        if (other && !await ask(`"${other.tag}" is already a tag. Merge "${e.tag}" into it?`)) { renderTagsPage(); return; }
         await retagAll(e.tag, other ? other.tag : t);
         toast(other ? `Merged "${e.tag}" into "${other.tag}".` : `Renamed "${e.tag}" to "${t}".`, 3500);
         renderTagsPage();
       }, 40)],
       ['Merge into another tag…', async () => {
-        const want = cleanTag(prompt(`Merge "${e.tag}" into which tag?`) || '');
+        const want = cleanTag(await askText(`Merge "${e.tag}" into which tag?`) || '');
         if (!want || tagKey(want) === k) return;
         const target = (allTags().find(o => tagKey(o.tag) === tagKey(want)) || { tag: want }).tag;
-        if (!confirm(`Merge "${e.tag}" into "${target}"? Everything tagged "${e.tag}" (${n}) gets "${target}" instead.`)) return;
+        if (!await ask(`Merge "${e.tag}" into "${target}"? Everything tagged "${e.tag}" (${n}) gets "${target}" instead.`)) return;
         await retagAll(e.tag, target);
         toast(`Merged "${e.tag}" into "${target}".`, 3500);
         renderTagsPage();
       }],
       elWith('label', { class: 'more-item more-pick' }, move),
       ['Delete', async () => {
-        if (!confirm(n ? `Delete the tag "${e.tag}"? It comes off the ${n} thing${n === 1 ? '' : 's'} that ${n === 1 ? 'has' : 'have'} it.` : `Delete the tag "${e.tag}"?`)) return;
+        if (!await ask(n ? `Delete the tag "${e.tag}"? It comes off the ${n} thing${n === 1 ? '' : 's'} that ${n === 1 ? 'has' : 'have'} it.` : `Delete the tag "${e.tag}"?`)) return;
         await retagAll(e.tag, null);
         renderTagsPage();
       }, true],
@@ -2926,24 +3116,24 @@
   function wireTagsPage() {
     { let tq; $('#tg-q').addEventListener('input', () => { clearTimeout(tq); tq = setTimeout(renderTagsPage, 150); }); }
     $('#tg-clear').addEventListener('click', () => { tgOn.clear(); renderTagsPage(); });
-    $('#tg-new-folder').addEventListener('click', () => {
-      const n = cleanTag(prompt('Name the new folder') || '');
+    $('#tg-new-folder').addEventListener('click', async () => {
+      const n = cleanTag(await askText('Name the new folder') || '');
       if (!n) return;
       if (tagFolders().some(f => f.toLowerCase() === n.toLowerCase())) { toast(`There's already a folder called "${n}".`, 3000); return; }
       MAIN.tags.folders.push(n); tgFolder = n; $('#tg-q').value = '';
       saveSoon(MAIN); renderTagsPage();
     });
-    $('#tg-folder-rename').addEventListener('click', () => {
-      const old = tgFolder, n = cleanTag(prompt('Rename this folder', old) || '');
+    $('#tg-folder-rename').addEventListener('click', async () => {
+      const old = tgFolder, n = cleanTag(await askText('Rename this folder', old) || '');
       if (!n || n === old) return;
       if (tagFolders().some(f => f.toLowerCase() === n.toLowerCase() && f !== old)) { toast(`There's already a folder called "${n}".`, 3000); return; }
       MAIN.tags.folders = MAIN.tags.folders.map(f => (f === old ? n : f));
       for (const [k, v] of Object.entries(MAIN.tags.where)) if (v === old) MAIN.tags.where[k] = n;
       tgFolder = n; saveSoon(MAIN); suggestN = -1; renderTagsPage();
     });
-    $('#tg-folder-delete').addEventListener('click', () => {
+    $('#tg-folder-delete').addEventListener('click', async () => {
       const f = tgFolder;
-      if (!confirm(`Delete the folder "${f}"? Its tags go back to their usual folders; no tag is deleted.`)) return;
+      if (!await ask(`Delete the folder "${f}"? Its tags go back to their usual folders; no tag is deleted.`)) return;
       MAIN.tags.folders = MAIN.tags.folders.filter(x => x !== f);
       for (const [k, v] of Object.entries(MAIN.tags.where)) if (v === f) delete MAIN.tags.where[k];
       tgFolder = 'Your tags'; saveSoon(MAIN); suggestN = -1; renderTagsPage();
@@ -3156,13 +3346,13 @@
       head.append(tog, el('span', { class: 'folder-icon', 'aria-hidden': 'true' }), el('h3', {}, f.name), el('span', { class: 'muted res-count' }, `${n} file${n === 1 ? '' : 's'}`));
       // A folder's ⋯: a folder inside it, its name, and deleting it.
       const rename = async () => {
-        const name = (prompt('Folder name', f.name) || '').trim().slice(0, 60);
+        const name = (await askText('Folder name', f.name) || '').trim().slice(0, 60);
         if (name) { f.name = name; await L.save(); L.redraw(); }
       };
       const remove = async () => {
         const files = L.filesIn(id), subs = L.subfolders(id), up = L.parentOf(f);
         const what = [files.length && `${files.length} file${files.length > 1 ? 's' : ''}`, subs.length && `${subs.length} folder${subs.length > 1 ? 's' : ''}`].filter(Boolean).join(' and ');
-        if (what && !confirm(`Delete the folder "${f.name}"? Its ${what} move to ${up ? `"${L.folderById(up).name}"` : '"Not in a folder"'}. No files are deleted.`)) return;
+        if (what && !await ask(`Delete the folder "${f.name}"? Its ${what} move to ${up ? `"${L.folderById(up).name}"` : '"Not in a folder"'}. No files are deleted.`)) return;
         for (const i of files) i.folder = up;
         for (const s of subs) s.parent = up;
         L.folders = L.folders.filter(x => x !== f);
@@ -3276,8 +3466,8 @@
     const remove = async () => {
       const n = partsOf(it).length;
       if (L === R) {
-        if (!confirm(`Remove "${it.name}"${n > 1 ? ` (a stack of ${n} files)` : ''} from your resources?${partsOf(it).some(p => p.from) ? ' Files from a classroom stay in that classroom, if it is still there.' : ''}`)) return;
-      } else if (!confirm(`Delete "${it.name}"${n > 1 ? ` (a stack of ${n} files)` : ''} from this classroom's folder for good? Anything already on a board stays there.${resOfItem(L, it) ? ' Your copy in resources stays too.' : ''}`)) return;
+        if (!await ask(`Remove "${it.name}"${n > 1 ? ` (a stack of ${n} files)` : ''} from your resources?${partsOf(it).some(p => p.from) ? ' Files from a classroom stay in that classroom, if it is still there.' : ''}`)) return;
+      } else if (!await ask(`Delete "${it.name}"${n > 1 ? ` (a stack of ${n} files)` : ''} from this classroom's folder for good? Anything already on a board stays there.${resOfItem(L, it) ? ' Your copy in resources stays too.' : ''}`)) return;
       await dropItem(L, it);
       await L.save(); L.redraw();
     };
@@ -3306,7 +3496,7 @@
     return li;
   }
   async function newFolder(L, parent = null) {
-    const n = (prompt(parent ? `Name the new folder inside "${L.folderById(parent).name}"` : 'Name the new folder', '') || '').trim().slice(0, 60);
+    const n = (await askText(parent ? `Name the new folder inside "${L.folderById(parent).name}"` : 'Name the new folder', '') || '').trim().slice(0, 60);
     if (!n) return;
     L.folders.push({ id: B.randCode(8), name: n, parent, created: Date.now() });
     if (parent) { closed.delete(parent); saveClosed(); }
@@ -3361,7 +3551,7 @@
   function dropTarget() {
     if (!$('#res-view').hidden) return { L: R, text: 'Drop pictures or PDFs to add them to your resources.' };
     if (current && !$('#class-view').hidden) return { L: classLibs.get(current.code), text: `Drop pictures or PDFs to add them to ${nameOf(current)}.` };
-    if (current && shownCanvas && !$('#canvas-view').hidden) return { L: classLibs.get(current.code), canvas: shownCanvas.id, text: `Drop pictures or PDFs to add them to this canvas.` };
+    if (current && shownCanvas && !$('#canvas-view').hidden) return { L: classLibs.get(current.code), canvas: shownCanvas.id, text: `Drop pictures or PDFs to add them to this whiteboard.` };
     return null;
   }
   function wireFileDrop() {
@@ -3493,8 +3683,8 @@
     const items = [['Open', () => openPreview(L, it)], ['Edit in resource maker', () => editInMaker(L, it)], ['Rename', () => renameItem(L, it).then(ok => ok && renderStationsSoon())]];
     if (L !== R && !resOfItem(L, it)) items.push(['Add to Your resources', () => toResources(L, it)]);
     if (isHeld(L, it)) items.push(['Put back in Your resources', () => unhold(it)]);
-    if (o.work) items.push([isHeld(L, it) ? 'Take out of the work station (deletes it)' : 'Take out of the work station', () => {
-      if (isHeld(L, it) && !confirm(`"${it.name}" is no longer in Your resources, so taking it out of the work station deletes it. Go ahead?`)) return;
+    if (o.work) items.push([isHeld(L, it) ? 'Take out of the work station (deletes it)' : 'Take out of the work station', async () => {
+      if (isHeld(L, it) && !await ask(`"${it.name}" is no longer in Your resources, so taking it out of the work station deletes it. Go ahead?`)) return;
       unwork(L, it);
     }]);
     else if (!inWork(L, it)) items.push(['Add to the work station', () => toWork(L, it)]);
@@ -3778,8 +3968,8 @@
       items.push(['Copy this page', () => { d.pages.splice(pi + 1, 0, JSON.parse(JSON.stringify(pg))); mkSave(); renderMaker(); }]);
       if (mkClipboard) items.push(['Paste here', () => mkPaste(pg)]);
       items.push(['Add a blank page after', () => { d.pages.splice(pi + 1, 0, { els: [] }); mkSave(); renderMaker(); }]);
-      if (d.pages.length > 1) items.push(['Remove page', () => {
-        if ((pg.els.length || pg.bg) && !confirm(`Remove page ${pi + 1} and everything on it?`)) return;
+      if (d.pages.length > 1) items.push(['Remove page', async () => {
+        if ((pg.els.length || pg.bg) && !await ask(`Remove page ${pi + 1} and everything on it?`)) return;
         d.pages.splice(pi, 1); mkSave(); renderMaker();
       }, true]);
       const head = elWith('div', { class: 'mk-page-head' }, grab, moreMenu(items, `More for page ${pi + 1}`));
@@ -3827,7 +4017,7 @@
   // Edit in resource maker: every page of the file becomes a page here, with the file as its background; questions and
   // text go on top. Saving makes a new PDF in Your resources; the file itself doesn't change.
   async function editInMaker(L, it) {
-    if (MAIN.build && !confirm(`Open "${it.name}" in the resource maker? "${MAIN.build.name}" is there now and will be thrown away.`)) return;
+    if (MAIN.build && !await ask(`Open "${it.name}" in the resource maker? "${MAIN.build.name}" is there now and will be thrown away.`)) return;
     toast('Opening it in the resource maker…', 30000);
     mkBgs.clear(); mkBgFiles.clear();
     try {
@@ -4105,19 +4295,19 @@
     finally { btn.disabled = false; }
   }
   function wireMaker() {
-    $('#mk-new').addEventListener('click', () => {
-      const name = (prompt('Name the new resource') || '').trim().slice(0, 80);
+    $('#mk-new').addEventListener('click', async () => {
+      const name = (await askText('Name the new resource') || '').trim().slice(0, 80);
       if (!name) return;
       MAIN.build = { name, pages: [{ els: [] }] }; mkSel = null;
       mkSave(); renderMaker();
       $('#maker').scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
-    $('#mk-rename').addEventListener('click', () => {
-      const d = MAIN.build, name = d && (prompt('Name this resource', d.name) || '').trim().slice(0, 80);
+    $('#mk-rename').addEventListener('click', async () => {
+      const d = MAIN.build, name = d && (await askText('Name this resource', d.name) || '').trim().slice(0, 80);
       if (name) { d.name = name; mkSave(); renderMaker(); }
     });
-    $('#mk-discard').addEventListener('click', () => {
-      if (!MAIN.build || !confirm(`Throw away "${MAIN.build.name}"? Its questions stay in Tagged questions${MAIN.build.from ? ', and the file you were editing stays as it was' : ''}.`)) return;
+    $('#mk-discard').addEventListener('click', async () => {
+      if (!MAIN.build || !await ask(`Throw away "${MAIN.build.name}"? Its questions stay in Tagged questions${MAIN.build.from ? ', and the file you were editing stays as it was' : ''}.`)) return;
       MAIN.build = null; mkSel = null; mkSave(); renderMaker();
     });
     $('#mk-add-page').addEventListener('click', () => {
@@ -4213,9 +4403,9 @@
       a.append(th, el('span', { class: 'cc-name' }, z.name),
         el('span', { class: 'cc-meta' }, `${z.pages || 1} page${(z.pages || 1) > 1 ? 's' : ''} · ${z.updated ? 'edited ' + whenText(z.updated) : 'saved ' + dateText(z.added || Date.now())}`));
       const more = moreMenu([
-        ['Rename', async () => { const n = (prompt('Name', z.name) || '').trim().slice(0, 60); if (n) { z.name = n; await R.save(); renderLessons(); } }],
+        ['Rename', async () => { const n = (await askText('Name', z.name) || '').trim().slice(0, 60); if (n) { z.name = n; await R.save(); renderLessons(); } }],
         ['Remove', async () => {
-          if (!confirm(`Remove the lesson canvas "${z.name}"? It goes from Lessons and Resources. Canvases already started from it in a classroom stay.`)) return;
+          if (!await ask(`Remove the lesson whiteboard "${z.name}"? It goes from Lessons and Resources. Whiteboards already started from it in a classroom stay.`)) return;
           R.canvases = R.canvases.filter(x => x !== z);
           await R.save();
           (await dirPath('resource-canvases')).removeEntry(z.id, { recursive: true }).catch(() => {});
@@ -4241,7 +4431,7 @@
   let boardLesson = null;                  // the lesson canvas open on the board
   async function openLesson(rid) {
     const z = R.canvases.find(x => x.id === rid);
-    if (!z) { toast('That lesson canvas is gone.'); showLessons(); return; }
+    if (!z) { toast('That lesson whiteboard is gone.'); showLessons(); return; }
     loading(true);
     try {
       const d = await resCanvasDir(rid, false);
@@ -4251,7 +4441,7 @@
       const board = await readJson(d, 'board.json', null);
       const state = board ? await loadPictures(d, board) : {};
       startLesson(z, d, info, state);
-    } catch (err) { console.error('Opening a lesson canvas:', err); toast('Could not open that lesson canvas.', 5000); $('#dash').hidden = false; showLessons(); } finally { loading(false); }
+    } catch (err) { console.error('Opening a lesson whiteboard:', err); toast('Could not open that lesson whiteboard.', 5000); $('#dash').hidden = false; showLessons(); } finally { loading(false); }
   }
   function startLesson(z, d, info, state) {
     boardLesson = z;
@@ -4320,7 +4510,7 @@
       const back = el('button', { type: 'button', class: 'link-btn lv-back' }, '← All classrooms');
       back.addEventListener('click', () => { cls = null; draw(); });
       const tabs = el('div', { class: 'set-seg lv-tabs', role: 'group', 'aria-label': 'Show' });
-      for (const [k, n] of [['canvases', 'Canvases'], ['files', 'Files'], ['skills', 'Skills']]) {
+      for (const [k, n] of [['canvases', 'Whiteboards'], ['files', 'Files'], ['skills', 'Skills']]) {
         const b = el('button', { type: 'button', 'aria-pressed': String(tab === k) }, n);
         b.addEventListener('click', () => { tab = k; draw(); });
         tabs.append(b);
@@ -4330,7 +4520,7 @@
       if (tab === 'canvases') {
         const list = await listCanvases(c.code);
         if (cls !== c || tab !== 'canvases') return;
-        if (!list.length) { box.append(el('p', { class: 'muted' }, 'No canvases yet.')); return; }
+        if (!list.length) { box.append(el('p', { class: 'muted' }, 'No whiteboards yet.')); return; }
         const ul = el('ul', { class: 'lv-canvases' });
         for (const zc of list) {
           const b = el('button', { type: 'button', class: 'canvas-card lv-cv', title: `Look at ${zc.name}` });
@@ -4640,7 +4830,7 @@
       elWith('ul', { class: 'in-skills' }, ...weak.map(r => skillRow(r, true))),
       el('p', { class: 'muted card-note' }, 'Skills with at least 5 steps where fewer than 6 in 10 were right the first time.')] : []));
     $('#in-skill-list').replaceChildren(rows.length ? elWith('ul', { class: 'in-skills' }, ...rows.map(r => skillRow(r, true)))
-      : el('p', { class: 'muted' }, checks.length ? 'No skills in the last 4 weeks.' : 'No skill checks yet. On a canvas, the Skill check tool marks a problem and each step.'));
+      : el('p', { class: 'muted' }, checks.length ? 'No skills in the last 4 weeks.' : 'No skill checks yet. On a whiteboard, the Skill check tool marks a problem and each step.'));
     // Time on the site
     const all = timeLoad(), from = inTimeRange === 'all' ? '' : isoDay(now - (+inTimeRange - 1) * 86400000);
     const sum = Object.fromEntries(SECTIONS.map(s => [s, 0]));
@@ -4648,7 +4838,9 @@
     const total = Object.values(sum).reduce((a, b) => a + b, 0);
     for (const b of $$('#in-time-range [data-v]')) b.setAttribute('aria-pressed', String(b.dataset.v === inTimeRange));
     $('#in-time-total').textContent = total ? `${hrs(total)} in all` : '';
-    $('#in-time-chart').replaceChildren(total ? barsAcross(SECTIONS.filter(s => sum[s]).sort((a, b) => sum[b] - sum[a]).map(s => ({ label: s, value: sum[s], text: hrs(sum[s]), tip: `${s}: ${hrs(sum[s])} (${pctOf(sum[s], total)}%)` })))
+    // Time on whiteboards is kept under its old name, "Canvases".
+    const secName = s => (s === 'Canvases' ? 'Whiteboards' : s);
+    $('#in-time-chart').replaceChildren(total ? barsAcross(SECTIONS.filter(s => sum[s]).sort((a, b) => sum[b] - sum[a]).map(s => ({ label: secName(s), value: sum[s], text: hrs(sum[s]), tip: `${secName(s)}: ${hrs(sum[s])} (${pctOf(sum[s], total)}%)` })))
       : el('p', { class: 'muted' }, 'Nothing counted yet. Time is counted from now on, while this page is in front.'));
     // Hours a week, over the last 12 weeks.
     const wk = weeks.map(w => {
@@ -4676,17 +4868,17 @@
   }
   async function canvasToRes(code, id) {
     const src = await canvasDir(code, id), info = await readJson(src, 'info.json', { name: id }), name = info.name || id;
-    if (R.canvases.some(z => z.from && z.from.code === code && z.from.id === id) && !confirm(`"${name}" is already in Your resources. Save another copy of it as it is now?`)) return;
+    if (R.canvases.some(z => z.from && z.from.code === code && z.from.id === id) && !await ask(`"${name}" is already in Your resources. Save another copy of it as it is now?`)) return;
     const rid = B.randCode(8);
     toast(`Saving "${name}" as a resource…`, 60000);
     try {
       await copyDir(src, await resCanvasDir(rid));
       R.canvases.push({ id: rid, name, pages: info.pages || 1, added: Date.now(), from: { code, id } });
       await R.save();
-      toast(`Saved "${name}" in Your resources. Drag it into any classroom's Canvases to start a canvas from it.`, 5000);
+      toast(`Saved "${name}" in Your resources. Drag it into any classroom's Whiteboards to start a whiteboard from it.`, 5000);
       drawResCanvases();
     } catch {
-      toast('Could not save that canvas as a resource.', 5000);
+      toast('Could not save that whiteboard as a resource.', 5000);
       (await dirPath('resource-canvases')).removeEntry(rid, { recursive: true }).catch(() => {});
     }
   }
@@ -4704,13 +4896,13 @@
       const L = await classLib(c);
       await syncClassLib(L, id);
       L.redraw();
-      toast(`Added "${name}" to ${nameOf(c)}'s canvases.`, 3500);
+      toast(`Added "${name}" to ${nameOf(c)}'s whiteboards.`, 3500);
       if (current === c && !$('#class-view').hidden) await renderCanvases();
-    } catch { toast('Could not copy that canvas.', 5000); }
+    } catch { toast('Could not copy that whiteboard.', 5000); }
   }
   function resCanvasCard(z, keep) {
     const li = el('li', { class: 'res-cv' });
-    const b = el('div', { class: 'canvas-card res-cv-card', draggable: 'true', title: `${z.name}: drag it into a classroom's Canvases to start a canvas from it` });
+    const b = el('div', { class: 'canvas-card res-cv-card', draggable: 'true', title: `${z.name}: drag it into a classroom's Whiteboards to start a whiteboard from it` });
     const th = el('span', { class: 'cc-thumb' });
     resCanvasDir(z.id, false).then(d => dirIn(d, 'pages', false)).then(d => d.getFileHandle('page-01.webp')).then(h => h.getFile())
       .then(f => th.append(el('img', { alt: '', src: keep(URL.createObjectURL(f)) }))).catch(() => {});
@@ -4719,10 +4911,10 @@
     b.addEventListener('dragend', () => b.classList.remove('dragging'));
     const here = current && !$('#class-view').hidden ? current : null;
     const more = moreMenu([
-      ...(here ? [[`Start a canvas from it in ${nameOf(here)}`, () => canvasFromRes(z.id, here.code)]] : []),
-      ['Rename', async () => { const n = (prompt('Name', z.name) || '').trim().slice(0, 60); if (n) { z.name = n; await R.save(); drawResCanvases(); } }],
+      ...(here ? [[`Start a whiteboard from it in ${nameOf(here)}`, () => canvasFromRes(z.id, here.code)]] : []),
+      ['Rename', async () => { const n = (await askText('Name', z.name) || '').trim().slice(0, 60); if (n) { z.name = n; await R.save(); drawResCanvases(); } }],
       ['Remove from resources', async () => {
-        if (!confirm(`Remove the canvas "${z.name}" from your resources? Canvases already started from it stay.`)) return;
+        if (!await ask(`Remove the whiteboard "${z.name}" from your resources? Whiteboards already started from it stay.`)) return;
         R.canvases = R.canvases.filter(x => x !== z);
         await R.save();
         (await dirPath('resource-canvases')).removeEntry(z.id, { recursive: true }).catch(() => {});
@@ -4889,7 +5081,7 @@
   }
   async function copyLink(code) {
     const link = B.studentLink(code);
-    try { await navigator.clipboard.writeText(link); toast(`Copied the link for ${nameOf(classrooms.get(code))}.`); } catch { prompt('Copy the student link:', link); }
+    try { await navigator.clipboard.writeText(link); toast(`Copied the link for ${nameOf(classrooms.get(code))}.`); } catch { await askText('Copy the student link:', link); }
   }
 
   // ---------- classrooms made before this dashboard (kept in this browser) ----------
@@ -4907,7 +5099,7 @@
   }
   async function deleteOld() {
     const codes = legacyCodes();
-    if (!confirm(`Delete ${codes.length === 1 ? 'the old classroom' : `the ${codes.length} old classrooms`} saved only in this browser (${codes.join(', ')})? Their boards and pictures are removed for good. Your classroom folder isn't touched.`)) return;
+    if (!await ask(`Delete ${codes.length === 1 ? 'the old classroom' : `the ${codes.length} old classrooms`} saved only in this browser (${codes.join(', ')})? Their boards and pictures are removed for good. Your classroom folder isn't touched.`)) return;
     let hosted = [];
     try { hosted = JSON.parse(localStorage.getItem('rtn-class-hosted') || '[]'); } catch { /* none */ }
     localStorage.setItem('rtn-class-hosted', JSON.stringify((Array.isArray(hosted) ? hosted : []).filter(c => !codes.includes(B.cleanCode(c)))));
@@ -5020,7 +5212,7 @@
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#me-pop').hidden) meOpen(false); });
   $('#rail-lessons').addEventListener('click', showLessons);
   $('#rail-insights').addEventListener('click', showInsights);
-  $('#lesson-new').addEventListener('click', () => newLesson().catch(() => toast('Could not make a lesson canvas.', 5000)));
+  $('#lesson-new').addEventListener('click', () => newLesson().catch(() => toast('Could not make a lesson whiteboard.', 5000)));
   wireLessonViewer();
   wireInsights();
   $('#rail-class').addEventListener('click', () => { if (!current) showClassrooms(); else if (shownCanvas && !$('#canvas-view').hidden) showClassroom(current.code); });
@@ -5060,8 +5252,8 @@
   sortable($('#cv-actions'));
   $('#search').addEventListener('input', renderList);
   $('#show-archived').addEventListener('change', renderList);
-  $('#store-change').addEventListener('click', () => {
-    if (confirm('Use a different folder? Your classrooms stay in the current folder: copy its "Classroom Data" folder into the new one if you want them there too.')) pickFolder();
+  $('#store-change').addEventListener('click', async () => {
+    if (await ask('Use a different folder? Your classrooms stay in the current folder: copy its "Classroom Data" folder into the new one if you want them there too.')) pickFolder();
   });
   $('#import-btn').addEventListener('click', importOld);
   $('#import-ignore').addEventListener('click', ignoreOld);
@@ -5098,7 +5290,7 @@
       setTimeout(() => URL.revokeObjectURL(link.href), 5000);
     });
     $('#set-log-clear').addEventListener('click', async () => {
-      if (!confirm('Clear the whole log?')) return;
+      if (!await ask('Clear the whole log?')) return;
       await RTNLog.clear();
       toast('The log is cleared.');
     });
@@ -5119,9 +5311,9 @@
     renderSettings();
   });
   $('#set-rm-save').addEventListener('click', makeBridge);
-  $('#ideas-clear').addEventListener('click', () => {
+  $('#ideas-clear').addEventListener('click', async () => {
     const n = MAIN.ideas.length;
-    if (!n || !confirm(`Are you sure? This deletes all ${n} RTNC idea${n > 1 ? 's' : ''} for good. (Export them as text first if you want a copy.)`)) return;
+    if (!n || !await ask(`Are you sure? This deletes all ${n} RTNC idea${n > 1 ? 's' : ''} for good. (Export them as text first if you want a copy.)`)) return;
     MAIN.ideas = [];
     saveSoon(MAIN);
     refreshIdeas();
@@ -5155,6 +5347,9 @@
   wirePreview();
   wireFileDrop();
   $('#cv-name').addEventListener('input', e => { current.name = e.target.value.trim(); saveSoon(); });
+  $('#cv-sub').addEventListener('input', e => { current.sub = e.target.value.replace(/\s+/g, ' ').trim().slice(0, 80); saveSoon(); });
+  $('#cv-gear').addEventListener('click', () => openClassSettings(current));
+  wireClassSettings();
   $('#cv-notes').addEventListener('input', e => { current.notes = e.target.value; saveSoon(); });
   $('#cv-copy').addEventListener('click', async () => {
     try { await navigator.clipboard.writeText($('#cv-link').value); } catch { $('#cv-link').select(); document.execCommand('copy'); }
@@ -5180,7 +5375,7 @@
   });
   $('#cv-delete').addEventListener('click', async () => {
     const c = current;
-    if (!confirm(`Delete "${nameOf(c)}" from your folder for good? Its notes, to-dos, canvases, pictures and PDFs are all removed, and its student link stops working. This cannot be undone.`)) return;
+    if (!await ask(`Delete "${nameOf(c)}" from your folder for good? Its notes, to-dos, whiteboards, pictures and PDFs are all removed, and its student link stops working. This cannot be undone.`)) return;
     await removeDir(await dirPath('classrooms'), c.code);
     classrooms.delete(c.code);
     classLibs.delete(c.code);
@@ -5201,11 +5396,11 @@
   });
   $('#cz-delete').addEventListener('click', async () => {
     const z = shownCanvas;
-    if (!confirm(`Delete the canvas "${z.info.name}" for good? Its pages, pictures and PDFs are removed. This cannot be undone.`)) return;
+    if (!await ask(`Delete the whiteboard "${z.info.name}" for good? Its pages, pictures and PDFs are removed. This cannot be undone.`)) return;
     await removeDir(await dirPath('classrooms', current.code, 'canvases'), z.id);
     if (current.lastCanvas === z.id) { current.lastCanvas = null; await saveClass(current, false); }
     await showClassroom(current.code);
-    toast('Canvas deleted.');
+    toast('Whiteboard deleted.');
   });
 
   // ---------- Quote of the day (header) and This day in mathematics (Home) ----------
