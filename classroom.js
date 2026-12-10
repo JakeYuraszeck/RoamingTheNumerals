@@ -10,7 +10,7 @@
 
   // Browsers keep each file of the site for a while, so right after an update a page can arrive older than this
   // script. If the page doesn't match, load it again, fresh (once).
-  const BUILD = '38';
+  const BUILD = '39';
   const pageBuild = document.querySelector('meta[name="rtn-build"]');
   if (!pageBuild || pageBuild.content !== BUILD) {
     const u = new URL(location.href);
@@ -2203,6 +2203,10 @@
     // A card: the pen, highlighter and eraser write on it (and rub out); the teacher picks it up with any other tool
     // but the laser and the tools that mark out an area; a student, with any other tool (even locked to the laser).
     if (role.host && cardMenu) cardMenuHide();
+    if (role.host && t === 'card' && cards.size) {
+      const cd = cardGrip(x, y);
+      if (cd) return { ...base, kind: 'cardsize', c: cd, back: cd.flip, p0: sidePoly(cd).slice(), b: polyBB(sidePoly(cd)), sentT: 0 };
+    }
     if (cards.size && !(CARD_INK.includes(t) && cardPen()) && (!role.host || !['laser', 'skill', 'snip', 'cover', 'shape'].includes(t))) {
       const cd = cardAt(x, y);
       if (cd) {
@@ -2254,6 +2258,7 @@
       case 'tbox': a.b = [x, y]; break;
       case 'snip': a.b = [x, y]; if (a.poly) a.poly.push(x, y); if (a.inp && a.inp.st.tool === 'skill') skNetBox(a); break;
       case 'mkshape': a.b = snapPt(x, y, !!o.free); a.free = !!o.free; break;
+      case 'cardsize': cardResize(a, x, y); return;
       case 'ttsize': {
         // From the bottom-right corner, around the top-left one, keeping the card's shape.
         if (!tt) return;
@@ -2311,6 +2316,7 @@
         break;
       case 'ttmove': if (tt) hostBroadcast({ t: 'tt', s: ttWire() }); break;
       case 'ttsize': if (tt) { hostBroadcast({ t: 'tt', s: ttWire() }); store.set('rtn-class-tt-w', r2(tt.at.w * cam.z)); } break;
+      case 'cardsize': if (cards.has(a.c.id)) { hostBroadcast({ t: 'cardpoly', id: a.c.id, poly: a.c.poly, bpoly: a.c.bpoly }); save(); } break;
       case 'tbox': tboxDone(a); break;
       case 'draw':
         flushOut(a);
@@ -2471,7 +2477,8 @@
     else if (act && act.kind === 'scale') c = hCursor(act.h);
     else if (act && act.kind === 'rot') c = 'grabbing';
     else if (act && (act.kind === 'move' || act.kind === 'img')) c = act.mode === 'resize' || act.mode === 'crop' ? (act.corner % 2 ? 'nesw-resize' : 'nwse-resize') : 'grabbing';
-    else if (act && act.kind === 'ttsize') c = 'nwse-resize';
+    else if (act && (act.kind === 'ttsize' || act.kind === 'cardsize')) c = 'nwse-resize';
+    else if (role.host && me.tool === 'card' && cards.size && hover && cardGrip(...toWorld(hover.x, hover.y))) c = 'nwse-resize';
     else if (act && (act.kind === 'card' || act.kind === 'ttmove')) c = 'grabbing';
     else if (role.host && tt && hover && !['laser', 'skill', 'snip', 'cover', 'card', 'shape'].includes(me.tool) && ttGrip(...toWorld(hover.x, hover.y))) c = 'nwse-resize';
     else if (role.host && tt && hover && !['laser', 'skill', 'snip', 'cover', 'card', 'shape'].includes(me.tool) && ttIn(...toWorld(hover.x, hover.y))) c = 'grab';
@@ -2876,7 +2883,7 @@
     $('#card-add').addEventListener('click', () => {
       closePops();
       regionTool('card');
-      toast(`${how()} some writing to make a card; make as many as you like. Drag a card to move it. Tap a card, or the page, to drop or return cards.`, 6000);
+      toast(`${how()} some writing to make a card; make as many as you like. Drag a card to move it, or its corner dot for more room. Tap a card, or the page, to flip, drop or return.`, 6000);
     });
     for (const b of $$('#card-menu button')) b.addEventListener('click', () => {
       const m = cardMenu;
@@ -3120,10 +3127,34 @@
     const inkOf = list => { const out = []; for (const s of list) { try { out.push(mkStroke(s)); } catch { /* skip a broken stroke */ } } return out; };
     c.strokes = side(o.strokes); c.ink = inkOf(c.strokes);
     c.back = side(o.back); c.bink = inkOf(c.back);
+    c.bpoly = cleanPoly(o.bpoly) || c.poly.slice();      // the back's own outline (it can be another size)
     c.flip = !!o.flip; c.ft = 0;
     return c;
   }
-  const cardWire = c => ({ id: c.id, pg: c.pg, poly: c.poly, dx: c.dx, dy: c.dy, strokes: c.strokes, back: c.back, flip: c.flip });
+  const cardWire = c => ({ id: c.id, pg: c.pg, poly: c.poly, bpoly: c.bpoly, dx: c.dx, dy: c.dy, strokes: c.strokes, back: c.back, flip: c.flip });
+  // The outline of the side showing.
+  const sidePoly = c => (c.flip ? c.bpoly : c.poly);
+  // The teacher's size handle on the bottom-right corner of the side showing (with the Cards tool).
+  function cardGrip(x, y) {
+    for (const c of cards.values()) {
+      if (c.pg !== page.cur) continue;
+      const b = polyBB(sidePoly(c));
+      if (Math.hypot(x - b[2] - c.dx, y - b[3] - c.dy) <= 12 / cam.z) return c;
+    }
+    return null;
+  }
+  // Resizing a side gives more (or less) room to write: the outline stretches from its top-left corner; the writing
+  // stays as it is (what is outside the outline is hidden, not lost).
+  function cardResize(a, x, y) {
+    const c = a.c;
+    if (!cards.has(c.id)) return;
+    const b = a.b, bw = Math.max(1e-3, b[2] - b[0]), bh = Math.max(1e-3, b[3] - b[1]), m = 40 / cam.z;
+    const w = Math.max(m, x - c.dx - b[0]), h = Math.max(m, y - c.dy - b[1]);
+    const p = a.p0.map((v, i) => r2(i % 2 ? b[1] + (v - b[1]) * h / bh : b[0] + (v - b[0]) * w / bw));
+    if (a.back) c.bpoly = p; else c.poly = p;
+    dirty = true;
+    if (Date.now() - a.sentT > 50) { a.sentT = Date.now(); hostBroadcast({ t: 'cardpoly', id: c.id, poly: c.poly, bpoly: c.bpoly }); }
+  }
   // Turn a card over (it turns on the screen, 0.4 s).
   function cardFlip(c) {
     c.flip = !c.flip; c.ft = now();
@@ -3176,7 +3207,7 @@
   }
   function cardErase(c, x, y, prev, rad, a) {
     const lx = x - c.dx, ly = y - c.dy, px = prev[0] - c.dx, py = prev[1] - c.dy;
-    if (!pointInPoly(lx, ly, c.poly) && !pointInPoly(px, py, c.poly)) return;
+    if (!pointInPoly(lx, ly, sidePoly(c)) && !pointInPoly(px, py, sidePoly(c))) return;
     const back = c.flip;
     const hit = (back ? c.bink : c.ink).filter(s => canErase(s) && strokeNear(s, [px, py], [lx, ly], rad + s.w / 2));
     if (!hit.length) return;
@@ -3216,8 +3247,8 @@
     if (!list.length && a.poly && (b[2] - b[0]) * cam.z < 24 && (b[3] - b[1]) * cam.z < 24) { cardMenuShow(null, a.poly[0], a.poly[1]); return; }
     // No writing inside: a blank card that size, to write on.
     placed();
-    const back = cardRecall(list);
-    const c = cleanCard({ id: 'K' + randCode(8), pg: page.cur, poly, dx: 0, dy: 0, strokes: list.map(plainLoose), back });
+    const rec = cardRecall(list), back = rec.strokes;
+    const c = cleanCard({ id: 'K' + randCode(8), pg: page.cur, poly, dx: 0, dy: 0, strokes: list.map(plainLoose), back, bpoly: rec.poly });
     if (!c) return;
     if (list.length) removeStrokes(list);
     cards.set(c.id, c);
@@ -3235,7 +3266,7 @@
   }
   function cardAt(x, y) {
     let hit = null;
-    for (const c of cards.values()) if (c.pg === page.cur && pointInPoly(x - c.dx, y - c.dy, c.poly)) hit = c;
+    for (const c of cards.values()) if (c.pg === page.cur && pointInPoly(x - c.dx, y - c.dy, sidePoly(c))) hit = c;
     return hit;
   }
   function cardSend(c) {
@@ -3276,17 +3307,19 @@
     const [rx, ry] = memRef(shown);
     cardMem = cardMem.filter(m => !m.ids.some(id => seen.has(id)));
     cardMem.push({ pg: c.pg, ids, rx: r2(rx), ry: r2(ry),
-      other: hidden.map(o => ({ ...o, pts: numArr(o.pts).map((v, i) => r2(v + (i % 2 ? c.dy : c.dx))) })) });
+      other: hidden.map(o => ({ ...o, pts: numArr(o.pts).map((v, i) => r2(v + (i % 2 ? c.dy : c.dx))) })),
+      opoly: (c.flip ? c.poly : c.bpoly).map((v, i) => r2(v + (i % 2 ? c.dy : c.dx))) });
   }
   // The remembered side for writing about to go on a card, if every stroke of it is there (the most writing wins).
   function cardRecall(list) {
     const there = new Set(list.map(s => s.id));
     let best = null;
     for (const m of cardMem) if (m.pg === page.cur && m.ids.every(id => there.has(id)) && (!best || m.ids.length > best.ids.length)) best = m;
-    if (!best) return [];
+    if (!best) return { strokes: [], poly: null };
     const [x, y] = memRef(best.ids.map(id => strokes.get(id))), sx = x - best.rx, sy = y - best.ry;
     cardMem = cardMem.filter(m => m !== best);
-    return best.other.map(o => ({ ...o, pts: numArr(o.pts).map((v, i) => r2(v + (i % 2 ? sy : sx))) }));
+    const sh = p => p.map((v, i) => r2(v + (i % 2 ? sy : sx)));
+    return { strokes: best.other.map(o => ({ ...o, pts: sh(numArr(o.pts)) })), poly: best.opoly ? sh(best.opoly) : null };
   }
   // Forgotten once none of its writing is left anywhere (on the board or on a card).
   function cardMemTidy() {
@@ -3325,7 +3358,7 @@
     if (cardMenu.id && !cards.has(cardMenu.id)) { cardMenuHide(); return; }
     const r = m.getBoundingClientRect(), g = 12, cd = cardMenu.id && cards.get(cardMenu.id);
     // One card: beside its right edge, level with its top (and with it, when it is dragged). All: beside the tap.
-    const bb = cd ? polyBB(cd.poly) : null;
+    const bb = cd ? polyBB(sidePoly(cd)) : null;
     const ax = cd ? bb[2] + cd.dx : cardMenu.x, lx = cd ? bb[0] + cd.dx : cardMenu.x;
     let x = (ax - cam.x) * cam.z + g, y = cd ? (bb[1] + cd.dy - cam.y) * cam.z : (cardMenu.y - cam.y) * cam.z - r.height / 2;
     if (x + r.width > W - 8) x = (lx - cam.x) * cam.z - g - r.width;
@@ -3345,14 +3378,19 @@
       // Turning over: it narrows to nothing and opens again, the other side up.
       const p = k.ft ? Math.min(1, (now() - k.ft) / 400) : 1;
       if (p < 1) dirty = true;
-      const back = p < 0.5 ? !k.flip : k.flip;
+      const back = p < 0.5 ? !k.flip : k.flip, P = back ? k.bpoly : k.poly;
       c.save();
       c.translate(k.dx, k.dy);
       if (p < 1) {
-        const b = polyBB(k.poly), mx = (b[0] + b[2]) / 2;
+        // From the size of the side going away to the size of the side coming up, from the top-left corner.
+        const A = polyBB(k.flip ? k.poly : k.bpoly), Bb = polyBB(k.flip ? k.bpoly : k.poly), mine = p < 0.5 ? A : Bb;
+        const L = (u, v) => u + (v - u) * p;
+        const x0 = L(A[0], Bb[0]), y0 = L(A[1], Bb[1]), w = L(A[2] - A[0], Bb[2] - Bb[0]), h = L(A[3] - A[1], Bb[3] - Bb[1]);
+        const mx = x0 + w / 2;
         c.translate(mx, 0); c.scale(Math.max(0.02, Math.abs(Math.cos(p * Math.PI))), 1); c.translate(-mx, 0);
+        c.translate(x0, y0); c.scale(w / Math.max(1e-3, mine[2] - mine[0]), h / Math.max(1e-3, mine[3] - mine[1])); c.translate(-mine[0], -mine[1]);
       }
-      polyPath(c, k.poly);
+      polyPath(c, P);
       c.shadowColor = 'rgba(29,27,46,.3)'; c.shadowBlur = 14 * (z > 0.2 ? dpr : 0.3); c.shadowOffsetY = 4 * (z > 0.2 ? dpr : 0.3);
       c.fillStyle = onKraft ? KRAFT.page : '#fff';
       c.fill();
@@ -3363,6 +3401,13 @@
       c.clip();
       drawStrokes(c, null, back ? k.bink : k.ink, minW);
       c.restore();
+      if (p >= 1 && role.host && c === ctx && (me.tool === 'card' || rmT.tool === 'card')) {
+        // Drag this corner to give the side showing more (or less) room.
+        const b = polyBB(P);
+        c.beginPath(); c.arc(b[2] + k.dx, b[3] + k.dy, 6 / z * dpr, 0, Math.PI * 2);
+        c.fillStyle = '#fff'; c.fill();
+        c.lineWidth = 2 / z * dpr; c.strokeStyle = '#313b88'; c.stroke();
+      }
     }
     const t = now();
     const cover = (v, a) => {
@@ -5843,7 +5888,7 @@
     for (const o of (saved && saved.covers) || []) { const c = cleanCover(o); if (c) covers.set(c.id, c); }
     for (const o of (saved && saved.cards) || []) { const c = cleanCard(o); if (c) cards.set(c.id, c); }
     cardMem = (Array.isArray(saved && saved.cardMem) ? saved.cardMem : []).filter(m => m && Array.isArray(m.ids) && m.ids.length && Array.isArray(m.other))
-      .map(m => ({ pg: clamp(Math.round(num(m.pg)), 0, MAX_PAGES - 1), ids: m.ids.map(String), rx: num(m.rx), ry: num(m.ry), other: m.other.filter(o => o && typeof o === 'object' && !o.on) }));
+      .map(m => ({ pg: clamp(Math.round(num(m.pg)), 0, MAX_PAGES - 1), ids: m.ids.map(String), rx: num(m.rx), ry: num(m.ry), other: m.other.filter(o => o && typeof o === 'object' && !o.on), opoly: cleanPoly(m.opoly) }));
     // Every layer something sits on is there.
     for (const o of [...strokes.values(), ...images.values(), ...shapes.values()]) if (o.ly && o.ly >= lyCount(o.pg)) { fillLys(); page.lys[o.pg] = o.ly + 1; }
     buildLivePanel();
@@ -7768,6 +7813,11 @@
       case 'cardflip': {
         const c = cards.get(String(m.id || ''));
         if (c && c.flip !== !!m.flip) { c.flip = !!m.flip; c.ft = now(); }
+        break;
+      }
+      case 'cardpoly': {
+        const c = cards.get(String(m.id || '')), p = cleanPoly(m.poly), bp = cleanPoly(m.bpoly);
+        if (c && p && bp) { c.poly = p; c.bpoly = bp; }
         break;
       }
       case 'carddel': for (const id of m.ids || []) cards.delete(String(id)); break;
