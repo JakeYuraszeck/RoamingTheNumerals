@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <!-- Must match BUILD in classroom.js. Raise both (and the ?v= below) whenever the classroom changes. -->
-  <meta name="rtn-build" content="37">
+  <meta name="rtn-build" content="38">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex, nofollow">
   <title>Teaching | Roaming the Numerals</title>
@@ -12,8 +12,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gelasio&display=swap">
-  <link rel="stylesheet" href="classroom.css?v=37">
-  <link rel="stylesheet" href="teach.css?v=37">
+  <link rel="stylesheet" href="classroom.css?v=38">
+  <link rel="stylesheet" href="teach.css?v=38">
   <script>
     // Light or dark, before anything is drawn (Settings › Appearance). Students' pages are never dark.
     (function () {
@@ -232,8 +232,6 @@
           <section class="card set-card">
             <h3>reMarkable pen</h3>
             <label class="toggle"><input type="checkbox" id="set-rm-auto"> Look for the reMarkable pen whenever a whiteboard opens</label>
-            <label class="toggle"><input type="checkbox" id="set-rm-tap"> A quick tap with two fingers undoes (three fingers redo)</label>
-            <p class="muted card-note">On the reMarkable's screen or a touch screen. Turn it off if your hand sets it off while you write.</p>
             <p class="muted card-note">Off, the pen is switched on from the <strong>…</strong> menu on the whiteboard when you want it.</p>
             <p class="muted card-note">Write on the board with the reMarkable. A small helper (the bridge) on this computer reads the pen over the USB cable and passes it to the classroom page. On Windows:</p>
             <ol class="set-steps">
@@ -319,16 +317,24 @@
           </div>
 
           <section id="qbank" class="card qbank" aria-labelledby="qb-h">
-            <div class="card-top qb-top"><h2 id="qb-h">Tagged questions</h2><span id="qb-n" class="count-badge"></span>
+            <div class="card-top qb-top"><h2 id="qb-h">Question bank</h2><span id="qb-n" class="count-badge"></span>
               <div class="qb-find">
                 <input id="qb-q" class="search" type="search" placeholder="Filter by tag" autocomplete="off" aria-label="Filter questions by tag" role="combobox" aria-expanded="false" aria-controls="qb-sug">
                 <div id="qb-sug" class="qb-sug" role="listbox" hidden></div>
               </div>
             </div>
             <div id="qb-chips" class="qb-chips"></div>
+            <div id="qb-mode" class="seg qb-mode" role="group" aria-label="Show questions with" hidden><button type="button" data-mode="and">All the tags</button><button type="button" data-mode="or">Any of the tags</button></div>
             <div id="qb-row" class="qb-row"></div>
             <p id="qb-none" class="st-none" hidden></p>
-            <div id="qb-grip" class="qb-grip" role="separator" aria-orientation="horizontal" aria-label="Height of Tagged questions: drag, or use the arrow keys" aria-valuemin="280" aria-valuemax="2400" tabindex="0" title="Drag to make this taller or shorter"></div>
+            <div id="qb-grip" class="qb-grip" role="separator" aria-orientation="horizontal" aria-label="Height of the question bank: drag, or use the arrow keys" aria-valuemin="280" aria-valuemax="2400" tabindex="0" title="Drag to make this taller or shorter"></div>
+          </section>
+
+          <section id="qkeep" class="card qkeep" aria-labelledby="qk-h">
+            <div class="card-top"><h2 id="qk-h">Skill-check problems</h2><span id="qk-n" class="count-badge"></span></div>
+            <p class="muted card-note">Problems you marked with the Skill check tool, newest first. Add the ones worth practising again to your question bank, or discard them. Discarding only takes a problem off this list: it stays in the classroom's Skills.</p>
+            <div id="qk-body" class="qk-body"></div>
+            <p id="qk-none" class="muted" hidden>Nothing to look through. New skill-check problems show up here.</p>
           </section>
 
           <section id="maker" class="card maker" aria-labelledby="mk-h">
@@ -589,6 +595,11 @@
         <label class="toggle"><input type="checkbox" id="cg-stu-pics"> The student can add pictures to the whiteboard</label>
         <p class="muted card-note">They paste one, drag one in, or pick one from the ⋯ menu. Each waits for you to accept it.</p>
       </section>
+      <section class="cg-sec">
+        <h3>Times-table cards</h3>
+        <label class="cg-num">The heat map shows the last <input id="cg-fact-days" type="number" min="1" max="30" step="1" inputmode="numeric" aria-label="Sessions in the heat map"> sessions</label>
+        <p class="muted card-note">A session is a day you practised times-table cards in this classroom.</p>
+      </section>
       <div class="cg-foot">
         <button id="cg-main" type="button" class="link-btn">Start again from my main Settings</button>
         <button id="cg-done" type="button" class="btn">Done</button>
@@ -610,7 +621,7 @@
       <button id="lv-enter" type="button" class="btn">Enter this whiteboard</button>
     </div>
   </dialog>
-  <dialog id="big-pic" class="big-pic" aria-label="Picture"><img id="big-pic-img" alt=""></dialog>
+  <dialog id="big-pic" class="big-pic" aria-label="Picture"><img id="big-pic-img" alt=""><p id="big-pic-note" class="big-pic-note" hidden></p></dialog>
   <datalist id="tag-suggest"></datalist>
 
   <!-- A resource, large (on Home and on a board) -->
@@ -630,6 +641,7 @@
         <button id="pv-rename" type="button" class="more-item" role="menuitem">Rename</button>
         <a id="pv-open" class="more-item" role="menuitem" target="_blank" rel="noopener">Open in a new tab</a>
         <a id="pv-dl" class="more-item" role="menuitem" download>Download</a>
+        <button id="pv-delete" type="button" class="more-item danger" role="menuitem">Delete…</button>
       </div></div>
       <button id="pv-close" type="button" class="x" aria-label="Close the preview">×</button>
     </div>
@@ -669,11 +681,11 @@
   </div>
 
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-  <script src="ask.js?v=37"></script>
-  <script src="debug-log.js?v=37"></script>
-  <script src="classroom.js?v=37"></script>
-  <script src="tags.js?v=37"></script>
-  <script src="math-days.js?v=37"></script>
-  <script src="teach.js?v=37"></script>
+  <script src="ask.js?v=38"></script>
+  <script src="debug-log.js?v=38"></script>
+  <script src="classroom.js?v=38"></script>
+  <script src="tags.js?v=38"></script>
+  <script src="math-days.js?v=38"></script>
+  <script src="teach.js?v=38"></script>
 </body>
 </html>

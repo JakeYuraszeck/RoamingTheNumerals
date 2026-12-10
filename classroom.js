@@ -10,7 +10,7 @@
 
   // Browsers keep each file of the site for a while, so right after an update a page can arrive older than this
   // script. If the page doesn't match, load it again, fresh (once).
-  const BUILD = '37';
+  const BUILD = '38';
   const pageBuild = document.querySelector('meta[name="rtn-build"]');
   if (!pageBuild || pageBuild.content !== BUILD) {
     const u = new URL(location.href);
@@ -32,7 +32,7 @@
   const SIZES = { pen: [2, 4, 8], hl: [14, 24, 36] };   // line thickness on the board, the same at every zoom
   const SIZE_NAMES = ['Thin', 'Medium', 'Thick'];
   const BOX_COLORS = ['#c2185b', '#2a9d55', '#cd6e14', '#7b3fb5', '#0089b8', '#d62839'];
-  const TOOL_NAMES = { pen: 'pen', hl: 'highlighter', eraser: 'eraser', laser: 'laser pointer', select: 'select tool', win: 'window tool', hand: 'move tool', text: 'text tool', snip: 'snip tool', skill: 'skill check' };
+  const TOOL_NAMES = { pen: 'pen', hl: 'highlighter', eraser: 'eraser', laser: 'laser pointer', select: 'select tool', win: 'window tool', hand: 'move tool', text: 'text tool', snip: 'snip tool', skill: 'skill check', cover: 'hide tool', card: 'card tool' };
   const STUDENT_TOOLS = ['pen', 'hl', 'eraser', 'laser', 'select', 'hand'];
   const STUDENT_TOOL_NAMES = { pen: 'Pen', hl: 'Highlight', eraser: 'Eraser', laser: 'Laser', select: 'Select', hand: 'Move' };
   // Paper for each page. Spacing is in board units (a page is PAGE_W by PAGE_H).
@@ -395,6 +395,8 @@
     drawMinimap(t);
     if (lyOpen) drawLayerCards(t);
     if (skillPend) placeSkillMenu();
+    if (cardMenu) placeCardMenu();
+    if (role.host) { placeCoverBtns(); placeTTCtl(); }
     if (textEdit) placeText();
     onKraft = false;                     // pictures and PDFs made from the board stay on white paper
   }
@@ -728,6 +730,7 @@
       for (const s of shapes.values()) if (s.pg === page.cur && (one || lyOf(s) === L)) drawShape(c, s);
       drawStrokes(c, v, one ? ink.loose : ink.loose.filter(s => lyOf(s) === L), minW);
     }
+    if (only === null) drawCardsCovers(c, minW);
   }
   // Highlighter: a light tint of its colour, laid on with "darken", so where it crosses itself (or another stroke of
   // the same colour) it stays the same colour, the way one stroke over itself does. Over white it looks just as before.
@@ -893,14 +896,13 @@
   // Phones and tablets, with or without a stylus (S Pen, Apple Pencil):
   //  - the pen always writes, and while it is near the screen, fingers and palms on their own do nothing;
   //  - with no pen about, one finger writes;
-  //  - two fingers move and zoom the board, once they have clearly moved;
-  //  - a quick tap with two fingers undoes, with three fingers redoes.
+  //  - two fingers move and zoom the board, once they have clearly moved (finger taps do nothing).
   // A contact as big as a palm (where the browser reports its size) cancels any finger gesture it joins.
   // The two inputs that share the tools (see toolDown): the mouse, and the reMarkable pen.
   const MOUSE = { st: me, pen: false, get k() { return 1 / cam.z; } };
   const PEN = { st: rmT, pen: true, get k() { return rmScale(); } };
-  const PALM_PX = 44, PEN_GAP = 2500, TAP_MS = 650, TAP_MOVE = 24, TAP_LAND = 400;
-  let penT = -1e9, penDown = false, tap = null, tapUndo = true;
+  const PALM_PX = 44, PEN_GAP = 2500;
+  let penT = -1e9, penDown = false;
   const penNear = () => penDown || now() - penT < PEN_GAP;
   const touchPtrs = () => [...ptrs].filter(([, q]) => q.type === 'touch');
 
@@ -913,8 +915,7 @@
     const palm = touch && Math.max(e.width || 0, e.height || 0) > PALM_PX;
     ptrs.set(e.pointerId, { x: evX(e), y: evY(e), sx: evX(e), sy: evY(e), type: e.pointerType, palm });
     closePops(true);
-    if (touch) noteTap(palm);
-    else if (act && act.touch) dropTouch();     // the pen (or mouse) wins over whatever a finger or palm started
+    if (!touch && act && act.touch) dropTouch();     // the pen (or mouse) wins over whatever a finger or palm started
 
     if (touch) {
       if (act && !act.touch) return;            // the pen is writing: fingers and palms do nothing
@@ -965,26 +966,11 @@
     else endAction();
     act = null;
   }
-  // Two- and three-finger taps: every finger lands within a quarter second, none moves, all lift quickly, no pen or palm.
-  function noteTap(palm) {
-    const n = touchPtrs().length, t = now();
-    if (n === 1 || !tap) tap = { t0: t, max: 0, bad: false };
-    tap.max = Math.max(tap.max, n);
-    if (palm || (penDown || now() - penT < 1500) || t - tap.t0 > TAP_LAND) tap.bad = true;
-  }
-  function endTap() {
-    const tp = tap;
-    tap = null;
-    if (!tp || tp.bad || now() - tp.t0 > TAP_MS || act || !tapUndo) return;
-    if (tp.max === 2) { undo(); toast('Undo', 900); }
-    else if (tp.max === 3) { redo(); toast('Redo', 900); }
-  }
 
   function onMove(e) {
     const q = ptrs.get(e.pointerId);
     if (q) { q.x = evX(e); q.y = evY(e); }
     if (e.pointerType === 'pen') penT = now();
-    if (q && q.type === 'touch' && tap && Math.hypot(q.x - q.sx, q.y - q.sy) > TAP_MOVE) tap.bad = true;
     if (e.pointerType !== 'touch') {
       hover = { x: evX(e), y: evY(e) };
       if (me.tool === 'eraser' || me.tool === 'laser') dirty = true;
@@ -1016,7 +1002,6 @@
         act = left ? { kind: 'none', touch: true } : null;   // wait until every finger is up
       } else if (e.pointerId === act.pid) endAction();
     }
-    if (e.pointerType === 'touch' && !touchPtrs().length) endTap();
   }
 
   function onWheel(e) {
@@ -1067,7 +1052,6 @@
       const wary = penNear();
       if (Math.hypot(mx - act.mx, my - act.my) < (wary ? 30 : 12) && Math.abs(d / act.d0 - 1) < (wary ? 0.15 : 0.08)) return;
       act = Object.assign(startPinch(act.ids), { live: true });   // start from here, so the board doesn't jump
-      if (tap) tap.bad = true;
       return;
     }
     const z = clamp(act.z0 * d / act.d0, MIN_Z, MAX_Z);
@@ -1094,6 +1078,9 @@
     a.last = [x, y];
     const hit = [];
     placed();
+    // On a card: only the writing on that card (what is under the card can't be seen, so it is left alone).
+    const cd = cards.size ? cardAt(x, y) || cardAt(prev[0], prev[1]) : null;
+    if (cd) { cardErase(cd, x, y, prev, rad, a); return; }
     for (const s of strokes.values()) {
       if (!canErase(s) || !shown(s) || !onLayer(s)) continue;
       if (s.n) {
@@ -1241,6 +1228,9 @@
     selHandles().forEach(([hx, hy], i) => { const d = Math.max(Math.abs(x - hx), Math.abs(y - hy)); if (d <= pad && d < bd) { bd = d; best = i; } });
     return best;
   }
+  // The select tool marks out with a rectangle (the default) or a free-form loop.
+  let selFree = store.get('rtn-class-selby', 'rect') === 'free';
+  function markSelBy() { for (const b of $$('#sel-pop [data-selby]')) b.setAttribute('aria-pressed', String((b.dataset.selby === 'free') === selFree)); }
   function selectStart(x, y, pad) {
     const h = selRotHandle(), hc = selCorner(x, y, pad * 3), hp = hc >= 0 ? selHandles()[hc] : null;
     if (h && Math.hypot(x - h[0], y - h[1]) <= pad * 3 && (!hp || Math.hypot(x - h[0], y - h[1]) <= Math.hypot(x - hp[0], y - hp[1]))) {
@@ -1257,10 +1247,14 @@
     }
     if (inSel(x, y, pad)) { const shs = selShapes(); return { kind: 'move', list: selList(), shs, shSnap: shs.map(shCopy), sx: x, sy: y, ax: 0, ay: 0, pdx: 0, pdy: 0, last: Date.now() }; }
     clearSel();
-    return { kind: 'lasso', poly: [x, y] };
+    return { kind: 'lasso', poly: [x, y], rect: !selFree, a: [x, y] };
   }
   function selectMove(a, x, y, minStep) {
-    if (a.kind === 'lasso') {
+    if (a.kind === 'lasso' && a.rect) {
+      // A rectangle from where it started to here (a tap is no rectangle).
+      const [x0, y0] = a.a;
+      a.poly = Math.abs(x - x0) * cam.z < 4 && Math.abs(y - y0) * cam.z < 4 ? [x0, y0] : [x0, y0, x, y0, x, y, x0, y];
+    } else if (a.kind === 'lasso') {
       const n = a.poly.length;
       if (Math.hypot(x - a.poly[n - 2], y - a.poly[n - 1]) >= minStep) a.poly.push(x, y);
     } else if (a.kind === 'scale') {
@@ -1302,10 +1296,11 @@
       if (poly.length >= 6) {
         placed();
         for (const s of strokes.values()) if (canErase(s) && shown(s) && onLayer(s) && insideShare(s.pts, poly) >= 0.6) sel.ids.add(s.id);
-        if (role.host && !shareSid) for (const s of shapes.values()) if (s.pg === page.cur && onLayer(s) && insideShare(shapeKeyPts(s), poly) >= 0.6) sel.shapes.add(s.id);
+        // Not text boxes: they are windows, moved with the window tool.
+        if (role.host && !shareSid) for (const s of shapes.values()) if (s.kind !== 'text' && s.pg === page.cur && onLayer(s) && insideShare(shapeKeyPts(s), poly) >= 0.6) sel.shapes.add(s.id);
         if (sel.shapes.size === 1 && !sel.ids.size) shSel = [...sel.shapes][0];      // one shape: its handles too
       }
-      if (!sel.ids.size && !sel.shapes.size && poly.length >= 6) toast(role.host && !shareSid ? 'Nothing inside that loop.' : 'You can select and move your own writing.');
+      if (!sel.ids.size && !sel.shapes.size && poly.length >= 6) toast(role.host && !shareSid ? `Nothing inside that ${a.rect ? 'box' : 'loop'}.` : 'You can select and move your own writing.');
     } else if (a.kind === 'scale' || a.kind === 'rot') {
       const list = a.list.filter(s => strokes.has(s.id)), parts = [];
       if (a.kind === 'rot' ? a.ang : a.kx !== 1 || a.ky !== 1) {
@@ -1543,13 +1538,17 @@
     pushUndo(parts.length === 1 ? parts[0] : { type: 'multi', parts });
     // Select what was pasted, ready to drag into place.
     if (canChooseTools()) {
-      setTool(picId && role.host ? 'win' : 'select');
+      const isText = id => shapes.has(id) && shapes.get(id).kind === 'text';
+      const oneText = !picId && !list.length && shIds.length === 1 && isText(shIds[0]);
+      setTool((picId || oneText) && role.host ? 'win' : 'select');
       clearSel();
       if (picId) imgSel = picId;
+      else if (oneText) { shSel = shIds[0]; sel.shapes.add(shIds[0]); }
       else {
+        const shs = shIds.filter(id => !isText(id));
         list.forEach(s => sel.ids.add(s.id));
-        shIds.forEach(id => sel.shapes.add(id));
-        if (shIds.length === 1 && !list.length) shSel = shIds[0];
+        shs.forEach(id => sel.shapes.add(id));
+        if (shs.length === 1 && !list.length) shSel = shs[0];
       }
     }
     dirty = true;
@@ -1624,7 +1623,9 @@
     const im = imgSel && images.get(imgSel);
     const pic = im && im.pg === page.cur && !sel.ids.size ? im : null;
     const shb = drawShapeSel(c);
-    const sb0 = selBox(), b = sb0 || (pic ? [pic.x, pic.y, pic.x + pic.w, pic.y + pic.h] : null) || shb;
+    // A text box picked with the window tool is a window: a frame and its width dot, no turning or stretching handles.
+    const textWin = !sel.ids.size && sel.shapes.size === 1 && !!selText() && sel.shapes.has(shSel);
+    const sb0 = textWin ? null : selBox(), b = sb0 || (pic ? [pic.x, pic.y, pic.x + pic.w, pic.y + pic.h] : null) || shb;
     const btn = $('#sel-bar');
     const drag = [act, rm.act].find(a => a && (a.kind === 'move' || a.kind === 'img' || a.kind === 'scale' || a.kind === 'rot' || a.kind === 'shape'));
     const crop = !!pic && imgCrop === pic.id;
@@ -1685,6 +1686,7 @@
       const moving = !!drag;
       btn.hidden = moving || !!pic;        // a picture has its own bar
       $('#sel-copy').hidden = $('#sel-dup').hidden = false;
+      $('#sel-fliph').hidden = $('#sel-flipv').hidden = textWin;
       if (!btn.hidden) {
         const r = btn.getBoundingClientRect();
         btn.style.left = Math.round(clamp((b[2] + pad - cam.x) * cam.z + cvL - r.width, 8, innerWidth - r.width - 8)) + 'px';
@@ -1897,6 +1899,13 @@
     if (a.mode === 'move') {
       im.x = r2(r.x + dx); im.y = r2(r.y + dy);
       a.target = im.live ? null : stackTarget(x, y, im.id);
+    } else if (a.mode === 'resize' && im.live && im.live.blank) {
+      // A blank window, waiting for a tab: any shape (the tab will fill it).
+      const ax = c === 0 || c === 3 ? r.x + r.w : r.x, ay = c === 0 || c === 1 ? r.y + r.h : r.y;
+      const w = Math.max(80, Math.abs(x - ax)), h = Math.max(50, Math.abs(y - ay));
+      im.w = r2(w); im.h = r2(h);
+      im.x = r2(c === 0 || c === 3 ? ax - w : ax);
+      im.y = r2(c === 0 || c === 1 ? ay - h : ay);
     } else if (a.mode === 'resize') {
       // Resize around the opposite corner, keeping the picture's shape.
       const k = r.h / r.w;
@@ -2112,7 +2121,8 @@
     $('#pic-more-btn').setAttribute('aria-expanded', String(picMore));
     $('#pic-crop').hidden = !!pic.live;
     $('#pic-live').hidden = !pic.live;
-    if (pic.live) $('#pic-live').textContent = pic.live.on || liveShares.has(pic.id) ? 'Shared tab…' : 'Share again…';
+    if (pic.live) $('#pic-live').textContent = pic.live.blank ? 'Share a tab' : pic.live.on || liveShares.has(pic.id) ? 'Shared tab…' : 'Share again…';
+    $('#pic-live').classList.toggle('pic-go', !!(pic.live && pic.live.blank));
     // A PDF's pages are labelled with their page in the PDF, as Chrome's PDF viewer counts them.
     $('#pic-page').textContent = pic.pdf ? `p. ${pic.pdf.pages[pic.cur] + 1} · ${pic.cur + 1}/${pic.srcs.length}` : `${pic.cur + 1} / ${pic.srcs.length}`;
     $('#pic-page').title = pic.pdf ? `Page ${pic.pdf.pages[pic.cur] + 1} of ${pic.pdf.name || 'the PDF'}; page ${pic.cur + 1} of ${pic.srcs.length} in this picture` : '';
@@ -2161,12 +2171,54 @@
     if (role.host) {
       const hit = hitBox(sp);                       // a student's box: drag its name tab to move it, a corner to zoom
       if (hit) return boxStart(hit, sp, base);
-      if (t === 'select') { const tx = dblTap(inp, x, y); if (tx) { openText(0, 0, tx); return none(); } }
+      // A text box is a window: the window tool does everything with it (the select tool leaves it alone).
+      // Drag it to move it, drag the dot on its right to make it wider or narrower, or click in it to type, with the
+      // cursor where it was clicked (as in Word). Clicking away finishes.
+      if (t === 'win') {
+        const cur = selText();
+        if (cur && cur.pg === page.cur) {
+          const hd = shapeHandles(cur)[0];
+          if (Math.hypot(x - hd.x, y - hd.y) <= 12 * k) {
+            if (textEdit) closeText();
+            const s = shapes.get(cur.id);
+            if (s) { shSel = s.id; return { ...base, kind: 'shape', id: s.id, h: 'bw', sx: x, sy: y, s0: shCopy(s), last: 0 }; }
+          }
+        }
+        let tx = textAt(x, y, (inp.pen ? 4 : 2) * k);
+        if (tx) {
+          if (textEdit) { closeText(); tx = shapes.get(tx.id); }
+          if (tx) {
+            clearSel(); shSel = tx.id; sel.shapes.add(tx.id); dirty = true; updateTextBar();   // its size, in the bar
+            return { ...base, kind: 'shape', id: tx.id, h: 'move', sx: x, sy: y, s0: shCopy(tx), last: 0, tap: caretAt(tx, x, y) };
+          }
+        }
+        if (textEdit) { closeText(); clearSel(); updateTextBar(); return none(); }   // clicking away finishes it, as in Word
+        if (selText()) { clearSel(); updateTextBar(); }                            // a picked text lets go; a picture may be next
+      }
     }
-    if (t === 'pen' || t === 'hl') return strokeStart(inp, x, y, o, base);
+    if (role.host && tt && ttGrip(x, y) && !['laser', 'skill', 'snip', 'cover', 'card', 'shape'].includes(t))
+      return { ...base, kind: 'ttsize', sentT: 0 };
+    if (role.host && tt && ttIn(x, y) && !['laser', 'skill', 'snip', 'cover', 'card', 'shape'].includes(t))
+      return { ...base, kind: 'ttmove', gx: x - tt.at.x, gy: y - tt.at.y, sentT: 0 };
+    // A card: the pen, highlighter and eraser write on it (and rub out); the teacher picks it up with any other tool
+    // but the laser and the tools that mark out an area; a student, with any other tool (even locked to the laser).
+    if (role.host && cardMenu) cardMenuHide();
+    if (cards.size && !(CARD_INK.includes(t) && cardPen()) && (!role.host || !['laser', 'skill', 'snip', 'cover', 'shape'].includes(t))) {
+      const cd = cardAt(x, y);
+      if (cd) {
+        if (role.host) cardHeld = cd.id;
+        // A tap (no drag): the teacher's Cards tool opens the card's menu; a student's turns the card over.
+        return { ...base, kind: 'card', c: cd, gx: x - cd.dx, gy: y - cd.dy, sentT: 0, sx: x, sy: y, tap: !role.host || t === 'card' };
+      }
+    }
+    if (t === 'pen' || t === 'hl') {
+      const a = strokeStart(inp, x, y, o, base), cd = a.kind === 'draw' && cards.size ? cardAt(x, y) : null;
+      if (cd) { a.card = cd.id; cardLive.add(a.s.id); }        // it starts on a card: when it ends, it joins the card
+      return a;
+    }
     if (t === 'eraser') { const a = { ...base, kind: 'erase', removed: [], last: null }; eraseWorld(x, y, ERASER_PX * k, a); return a; }
     if (t === 'laser') { const a = { ...base, kind: 'laser', key: randCode(6), out: [] }; laserWorld(x, y, a); return a; }
-    if (t === 'select') return Object.assign(selHandleGrab(x, y, 4 * k) || shapeGrab(x, y, 12 * k) || selectStart(x, y, 4 * k), base);
+    if (t === 'select') return Object.assign(axesHandleGrab(x, y, 12 * k) || selHandleGrab(x, y, 4 * k) || shapeGrab(x, y, 12 * k) || selectStart(x, y, 4 * k), base);
     if (!role.host) return none();
     if (t === 'shape') {
       const q = snapPt(x, y, !!o.free);
@@ -2178,10 +2230,10 @@
       // Drag across where the box goes (or just tap or click), or tap a text to change it; a tap while typing finishes.
       const hit = textAt(x, y, (inp.pen ? 4 : 2) * k);
       if (textEdit) { closeText(); return none(); }
-      if (hit) { openText(0, 0, hit); return none(); }
+      if (hit) { openText(0, 0, hit, 0, caretAt(hit, x, y)); return none(); }
       return { ...base, kind: 'tbox', a: [x, y], b: [x, y] };
     }
-    if (t === 'snip' || t === 'skill') {
+    if (t === 'snip' || t === 'skill' || t === 'cover' || t === 'card') {
       if (t === 'skill') skillDrop();
       return { ...base, kind: 'snip', a: [x, y], b: [x, y], byPen: inp.pen, poly: snipFree(t) ? [x, y] : null };
     }
@@ -2196,10 +2248,37 @@
       case 'laser': laserWorld(x, y, a); break;
       case 'lasso': case 'scale': case 'rot': case 'move': selectMove(a, x, y, (a.inp && a.inp.pen ? 2 : 3) * k); return;
       case 'img': imgDrag(a, x, y); return;
-      case 'shape': shapeDrag(a, x, y, !!o.free); return;
+      case 'shape':
+        if (a.tap != null) { if (Math.hypot(x - a.sx, y - a.sy) < 4 * k) return; a.tap = null; }
+        shapeDrag(a, x, y, !!o.free); return;
       case 'tbox': a.b = [x, y]; break;
       case 'snip': a.b = [x, y]; if (a.poly) a.poly.push(x, y); if (a.inp && a.inp.st.tool === 'skill') skNetBox(a); break;
       case 'mkshape': a.b = snapPt(x, y, !!o.free); a.free = !!o.free; break;
+      case 'ttsize': {
+        // From the bottom-right corner, around the top-left one, keeping the card's shape.
+        if (!tt) return;
+        const w = r2(clamp(Math.max(x - tt.at.x, (y - tt.at.y) * TT_R), 60 / cam.z, PAGE_W));
+        tt.at.w = ttCard.w = w; tt.at.h = ttCard.h = r2(w / TT_R);
+        if (Date.now() - a.sentT > 50) { a.sentT = Date.now(); hostBroadcast({ t: 'tt', s: ttWire() }); }
+        dirty = true;
+        return;
+      }
+      case 'ttmove': {
+        if (!tt) return;
+        tt.at.x = ttCard.x = r2(x - a.gx); tt.at.y = ttCard.y = r2(y - a.gy);
+        if (Date.now() - a.sentT > 50) { a.sentT = Date.now(); hostBroadcast({ t: 'tt', s: ttWire() }); }
+        dirty = true;
+        return;
+      }
+      case 'card': {
+        const cd = a.c;
+        if (!cards.has(cd.id)) return;
+        if (a.tap) { if (Math.hypot(x - a.sx, y - a.sy) < 4 * k) return; a.tap = false; }
+        cd.dx = r2(x - a.gx); cd.dy = r2(y - a.gy);
+        if (Date.now() - a.sentT > 50) { a.sentT = Date.now(); cardSend(cd); }
+        dirty = true;
+        return;
+      }
       case 'pan': setCam(a.cx - (sp.x - a.sx) / cam.z, a.cy - (sp.y - a.sy) / cam.z, cam.z); return;
       case 'box': moveBox(a, sp.x, sp.y); return;
       default: return;
@@ -2213,12 +2292,47 @@
     switch (a.kind) {
       case 'lasso': case 'move': case 'scale': case 'rot': selectEnd(a); break;
       case 'img': imgDone(a); break;
-      case 'shape': shapeDone(a); break;
+      case 'shape': {
+        const s = shapes.get(a.id);
+        if (a.tap != null) { if (s) openText(0, 0, s, 0, a.tap); break; }
+        shapeDone(a);
+        break;
+      }
       case 'mkshape': fromPen = !!(a.inp && a.inp.pen); try { addShape(shapeFromDrag(a.st.shape, a.a, a.b, a.free), a.st); } finally { fromPen = false; } break;
       case 'snip': snipDone(a); break;
+      case 'card':
+        if (a.tap) {
+          if (!cards.has(a.c.id)) break;
+          if (role.host) { cardHeld = null; cardMenuShow(a.c.id, a.sx, a.sy); } else cardFlip(a.c);
+          break;
+        }
+        if (cards.has(a.c.id)) cardSend(a.c);
+        if (role.host) { cardHeld = null; save(); }
+        break;
+      case 'ttmove': if (tt) hostBroadcast({ t: 'tt', s: ttWire() }); break;
+      case 'ttsize': if (tt) { hostBroadcast({ t: 'tt', s: ttWire() }); store.set('rtn-class-tt-w', r2(tt.at.w * cam.z)); } break;
       case 'tbox': tboxDone(a); break;
-      case 'draw': flushOut(a); if (a.line) sendLine(a); pushUndo({ type: 'add', ids: [a.s.id] }); break;
-      case 'erase': if (a.removed.length) pushUndo({ type: 'erase', strokes: a.removed }); break;
+      case 'draw':
+        flushOut(a);
+        if (a.line) sendLine(a);
+        if (a.card && cards.has(a.card) && strokes.has(a.s.id)) {
+          // A student's tap on a card with the pen turns it over rather than leaving a dot.
+          const s = a.s, b = s.bb;
+          if (!role.host && (b[2] - b[0]) * cam.z < 4 && (b[3] - b[1]) * cam.z < 4) {
+            strokes.delete(s.id); net.remove([s]); cardFlip(cards.get(a.card));
+            break;
+          }
+          cardTake(a);
+          break;
+        }
+        pushUndo({ type: 'add', ids: [a.s.id] });
+        break;
+      case 'erase': {
+        const parts = a.removed.length ? [{ type: 'erase', strokes: a.removed }] : [];
+        for (const [k, del] of a.cardDel || []) parts.push({ type: 'cardink', card: k.slice(0, -2), add: [], del, back: k.endsWith('|b') });
+        if (parts.length) pushUndo(parts.length === 1 ? parts[0] : { type: 'multi', parts });
+        break;
+      }
       case 'laser': flushOut(a); break;
       case 'box': sendView(a.st); save(); break;
     }
@@ -2252,16 +2366,6 @@
     a.out.push(q[0], q[1]);
     if (w) a.ows.push(w[0]);
   }
-  // A double click with the mouse, or a double tap with the pen, on a text (with the select tool) opens it for typing.
-  const lastTap = new Map();
-  function dblTap(inp, x, y) {
-    const t = now(), q = lastTap.get(inp), k = inp.k;
-    lastTap.set(inp, { t, x, y });
-    if (!q || t - q.t > 450 || Math.hypot(x - q.x, y - q.y) > 12 * k) return null;
-    lastTap.delete(inp);
-    return textAt(x, y, 4 * k);
-  }
-
   // The mouse's action ends (the pen's ends in rmEndStroke).
   function endAction() {
     const a = act;
@@ -2283,6 +2387,7 @@
   // Turn a change back. Returns the change that would bring it back again (for redo), or null if nothing was left to change.
   function revert(u) {
     if (u.type === 'imgs') { imgApply(u.before); return { type: 'imgs', before: u.after, after: u.before, pg: u.pg }; }
+    if (u.type === 'cardink') return cardInk(u.card, u.del, u.add, u.back) ? { type: 'cardink', card: u.card, add: u.del, del: u.add, back: u.back, pg: u.pg } : null;
     if (u.type === 'shapes') { shApply(u.before); return { type: 'shapes', before: u.after, after: u.before, pg: u.pg }; }
     if (u.type === 'multi') {
       const parts = u.parts.slice().reverse().map(revert).filter(Boolean);
@@ -2366,11 +2471,16 @@
     else if (act && act.kind === 'scale') c = hCursor(act.h);
     else if (act && act.kind === 'rot') c = 'grabbing';
     else if (act && (act.kind === 'move' || act.kind === 'img')) c = act.mode === 'resize' || act.mode === 'crop' ? (act.corner % 2 ? 'nesw-resize' : 'nwse-resize') : 'grabbing';
+    else if (act && act.kind === 'ttsize') c = 'nwse-resize';
+    else if (act && (act.kind === 'card' || act.kind === 'ttmove')) c = 'grabbing';
+    else if (role.host && tt && hover && !['laser', 'skill', 'snip', 'cover', 'card', 'shape'].includes(me.tool) && ttGrip(...toWorld(hover.x, hover.y))) c = 'nwse-resize';
+    else if (role.host && tt && hover && !['laser', 'skill', 'snip', 'cover', 'card', 'shape'].includes(me.tool) && ttIn(...toWorld(hover.x, hover.y))) c = 'grab';
     else if (spaceDown || me.tool === 'hand') c = viewLocked() ? 'default' : 'grab';
+    else if (cards.size && hover && !(CARD_INK.includes(me.tool) && cardPen()) && (!role.host || !['laser', 'skill', 'snip', 'cover', 'shape'].includes(me.tool)) && cardAt(...toWorld(hover.x, hover.y))) c = 'grab';
     else if (me.tool === 'win') {
       const [hx, hy] = hover ? toWorld(hover.x, hover.y) : [NaN, NaN];
       const g = hover && imgGrab(hx, hy, 12 / cam.z);
-      c = g ? (g.mode === 'move' ? 'move' : g.mode === 'pan' ? 'grab' : g.mode === 'sbx' || g.mode === 'sby' ? 'default' : (g.corner % 2 ? 'nesw-resize' : 'nwse-resize'))
+      c = hover && role.host && textAt(hx, hy, 2 / cam.z) ? 'text' : g ? (g.mode === 'move' ? 'move' : g.mode === 'pan' ? 'grab' : g.mode === 'sbx' || g.mode === 'sby' ? 'default' : (g.corner % 2 ? 'nesw-resize' : 'nwse-resize'))
         : hover && imageAt(hx, hy) ? 'pointer' : 'default';
     }
     else if (me.tool === 'select') {
@@ -2417,7 +2527,8 @@
     } else {
       const step = clamp(r2(num(o.step, 40)), 5, 1000);
       Object.assign(s, { ox: c(o.ox), oy: c(o.oy), step,
-        x0: clamp(c(o.x0), -1e5, -step), x1: clamp(c(o.x1), step, 1e5), y0: clamp(c(o.y0), -1e5, -step), y1: clamp(c(o.y1), step, 1e5) });
+        x0: axEnd(c(o.x0), step, true), x1: axEnd(c(o.x1), step), y0: axEnd(c(o.y0), step, true), y1: axEnd(c(o.y1), step) });
+      if (!s.x0 && !s.x1 && !s.y0 && !s.y1) Object.assign(s, { x0: -step, x1: step });
       let rot = num(o.rot) % (2 * Math.PI);
       if (Math.abs(rot) > 1e-4 && Math.abs(Math.abs(rot) - 2 * Math.PI) > 1e-4) s.rot = r4(rot);
     }
@@ -2428,15 +2539,31 @@
   function snapStep() { const P = PAPER[paperOf(page.cur)] || {}; return P.grid || P.dots || 40; }
   const snapPt = (x, y) => [r2(x), r2(y)];
 
+  // Each half of an axis reaches out at least one step, or is gone (0): dragged in past half a step, it goes. With both
+  // halves of one axis gone, what is left is a number line.
+  function axEnd(v, st, neg) {
+    if (neg) return v > -st / 2 ? 0 : r2(Math.min(-st, v));
+    return v < st / 2 ? 0 : r2(Math.max(st, v));
+  }
+  // Dragging the origin along one axis: the ends that are there stay put (at least a step away); a half that is gone
+  // stays gone, so it moves with the origin.
+  function axMove(o0, e0, e1, h0, h1, d, st, sn) {
+    const n = clamp(sn(o0 + d), h0 ? e0 + st : -Infinity, h1 ? e1 - st : Infinity);
+    return [n, h0 ? r2(Math.min(-st, e0 - n)) : 0, h1 ? r2(Math.max(st, e1 - n)) : 0];
+  }
   // What coordinate axes are drawn with, in board units: lines, arrowheads, and number labels.
   function axesParts(s) {
     const out = { lines: [], tris: [], labels: [] }, st = s.step, w = s.w;
     const L = (x1, y1, x2, y2, lw) => out.lines.push([x1, y1, x2, y2, lw]);
     const a = Math.max(12, w * 3.2), hw = a * 0.45;
     const xa = s.ox + s.x0, xb = s.ox + s.x1, ya = s.oy + s.y0, yb = s.oy + s.y1;
-    L(xa, s.oy, xb, s.oy, w); L(s.ox, ya, s.ox, yb, w);
-    out.tris.push([xb + a * 0.6, s.oy, xb - a * 0.4, s.oy - hw, xb - a * 0.4, s.oy + hw], [xa - a * 0.6, s.oy, xa + a * 0.4, s.oy - hw, xa + a * 0.4, s.oy + hw],
-      [s.ox, ya - a * 0.6, s.ox - hw, ya + a * 0.4, s.ox + hw, ya + a * 0.4], [s.ox, yb + a * 0.6, s.ox - hw, yb - a * 0.4, s.ox + hw, yb - a * 0.4]);
+    const hasX = !!(s.x0 || s.x1), hasY = !!(s.y0 || s.y1);
+    if (hasX) L(xa, s.oy, xb, s.oy, w);
+    if (hasY) L(s.ox, ya, s.ox, yb, w);
+    if (s.x1) out.tris.push([xb + a * 0.6, s.oy, xb - a * 0.4, s.oy - hw, xb - a * 0.4, s.oy + hw]);
+    if (s.x0) out.tris.push([xa - a * 0.6, s.oy, xa + a * 0.4, s.oy - hw, xa + a * 0.4, s.oy + hw]);
+    if (s.y0) out.tris.push([s.ox, ya - a * 0.6, s.ox - hw, ya + a * 0.4, s.ox + hw, ya + a * 0.4]);
+    if (s.y1) out.tris.push([s.ox, yb + a * 0.6, s.ox - hw, yb - a * 0.4, s.ox + hw, yb - a * 0.4]);
     const fs = clamp(st * 0.42, 11, 30), tk = Math.min(st * 0.22, 9) + w / 2, tw = Math.max(1, w * 0.7);
     const every = Math.max(1, Math.ceil(fs * 1.5 / st));
     for (let i = Math.ceil(s.x0 / st); i * st <= s.x1; i++) {
@@ -2451,9 +2578,12 @@
       L(s.ox - tk, y, s.ox + tk, y, tw);
       if (i % every === 0) out.labels.push({ t: String(-i), x: s.ox - tk - 5, y, fs, align: 'right', base: 'middle' });
     }
-    out.labels.push({ t: '0', x: s.ox - 6, y: s.oy + 4, fs, align: 'right', base: 'top' });
-    out.labels.push({ t: 'x', x: xb + a * 0.2, y: s.oy + hw + 4, fs: fs * 1.15, align: 'center', base: 'top', it: true });
-    out.labels.push({ t: 'y', x: s.ox + hw + 6, y: ya - a * 0.2, fs: fs * 1.15, align: 'left', base: 'middle', it: true });
+    // A number line marks its 0 like the other numbers; axes put it in the corner.
+    if (hasX && !hasY) { L(s.ox, s.oy - tk, s.ox, s.oy + tk, tw); out.labels.push({ t: '0', x: s.ox, y: s.oy + tk + 3, fs, align: 'center', base: 'top' }); }
+    else if (hasY && !hasX) { L(s.ox - tk, s.oy, s.ox + tk, s.oy, tw); out.labels.push({ t: '0', x: s.ox - tk - 5, y: s.oy, fs, align: 'right', base: 'middle' }); }
+    else out.labels.push({ t: '0', x: s.ox - 6, y: s.oy + 4, fs, align: 'right', base: 'top' });
+    if (s.x1) out.labels.push({ t: 'x', x: xb + a * 0.2, y: s.oy + hw + 4, fs: fs * 1.15, align: 'center', base: 'top', it: true });
+    if (s.y0) out.labels.push({ t: 'y', x: s.ox + hw + 6, y: ya - a * 0.2, fs: fs * 1.15, align: 'left', base: 'middle', it: true });
     return out;
   }
   function drawShapes(c, pg = page.cur) { for (const s of shapes.values()) if (s.pg === pg) drawShape(c, s); }
@@ -2560,7 +2690,37 @@
     return hit;
   }
   // Start typing at a board point, or into a text already on the board.
-  function openText(x, y, sh, bw) {
+  // Where in a text a point on the board falls: the place between two letters nearest to it, as an index into s.t.
+  function caretAt(s, x, y) {
+    if (s.rot) [x, y] = rotP(x, y, s.x, s.y, -s.rot);
+    const lx = x - s.x, ly = y - s.y, text = String(s.t);
+    if (!measCtx) measCtx = document.createElement('canvas').getContext('2d');
+    measCtx.font = `${s.fs}px ${TEXT_FONT}`;
+    // Every line as shown, with where it starts in the text.
+    const rows = [];
+    let at = 0;
+    for (const para of text.split('\n')) {
+      let pos = 0;
+      for (const l of s.bw ? wrapText(para, s.fs, s.bw) : [para]) {
+        const i = l ? para.indexOf(l, pos) : pos;
+        const start = i < 0 ? pos : i;
+        rows.push({ l, start: at + start });
+        pos = start + l.length;
+      }
+      at += para.length + 1;
+    }
+    if (!rows.length) return 0;
+    const r = rows[clamp(Math.floor(ly / (s.fs * 1.2)), 0, rows.length - 1)];
+    let best = 0, gap = Infinity;
+    for (let k = 0; k <= r.l.length; k++) {
+      const d = Math.abs(measCtx.measureText(r.l.slice(0, k)).width - lx);
+      if (d < gap) { gap = d; best = k; }
+    }
+    return Math.min(text.length, r.start + best);
+  }
+  // sh: an existing text to type in; caret: where the cursor goes in it (all of it is selected without one);
+  // word: select the word at the caret (a double click).
+  function openText(x, y, sh, bw, caret = null, word = false) {
     if (!role.host) return;
     closeText();
     const ta = el('textarea', { class: 'text-edit', spellcheck: 'false', 'aria-label': 'Text', rows: '1' });
@@ -2571,14 +2731,45 @@
     if (sh) { clearSel(); shSel = sh.id; }
     $('#app').append(ta);
     ta.addEventListener('input', placeText);
-    ta.addEventListener('pointerdown', e => e.stopPropagation());
+    // Opened by a click: the next quick clicks on it count on from that one (as in Word), so a double click picks the
+    // word and a triple click the paragraph, even though the first click landed on the board.
+    let clicks = caret != null ? { n: word ? 2 : 1, t: now() } : null;
+    ta.addEventListener('pointerdown', e => {
+      e.stopPropagation();
+      if (!clicks || e.button !== 0) return;
+      if (now() - clicks.t > 450) { clicks = null; return; }
+      clicks.n++; clicks.t = now();
+      e.preventDefault();
+      const v = ta.value;
+      let a = ta.selectionStart, b = ta.selectionEnd;
+      if (clicks.n === 2) {
+        const w = /[\p{L}\p{N}_'’.-]/u;
+        while (a > 0 && w.test(v[a - 1])) a--;
+        while (b < v.length && w.test(v[b])) b++;
+      } else {
+        a = v.lastIndexOf('\n', a - 1) + 1;
+        b = v.indexOf('\n', b); if (b < 0) b = v.length;
+      }
+      ta.setSelectionRange(a, b);
+    });
     ta.addEventListener('keydown', e => {
       e.stopPropagation();
       if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) { e.preventDefault(); closeText(); }
     });
     ta.addEventListener('blur', () => setTimeout(() => { if (textEdit && textEdit.ta === ta && document.activeElement !== ta && !textBarFocus()) closeText(); }, 0));
     placeText();
-    setTimeout(() => { ta.focus(); if (sh) ta.select(); }, 0);
+    setTimeout(() => {
+      ta.focus();
+      if (!sh) return;
+      if (caret == null) { ta.select(); return; }
+      let a = caret, b = caret;
+      if (word) {
+        const v = ta.value, w = /[\p{L}\p{N}_'’.-]/u;
+        while (a > 0 && w.test(v[a - 1])) a--;
+        while (b < v.length && w.test(v[b])) b++;
+      }
+      ta.setSelectionRange(a, b);
+    }, 0);
     updateTextBar();
     dirty = true;
   }
@@ -2676,8 +2867,554 @@
     $('#tx-smaller').addEventListener('click', () => stepTextSize(-1));
     $('#tx-bigger').addEventListener('click', () => stepTextSize(1));
     $('#text-bar').addEventListener('pointerdown', e => { e.stopPropagation(); if (e.target.tagName !== 'SELECT') e.preventDefault(); });
-    $('#text-add').addEventListener('click', () => { closePops(); setTool('text'); toast('Drag across where the text box goes (or just click), then type: the words wrap at its edge. Drag the dot on its right to make it wider or narrower.', 6000); });
+    $('#text-add').addEventListener('click', () => { closePops(); setTool('text'); toast('Drag across where the text box goes (or just click), then type: the words wrap at its edge. With the window tool (W), drag it to move it, drag the dot on its right to make it wider or narrower, or click in it to type.', 7000); });
     $('#snip-add').addEventListener('click', () => { closePops(); snipBack = tgt().tool === 'snip' ? snipBack : tgt().tool; setTool('snip'); toast('Drag a box round what you want: it is copied to your clipboard as a picture.', 5000); });
+    for (const b of $$('#tools-pop [data-region]')) b.addEventListener('click', () => { regionFree = b.dataset.region === 'free'; store.set('rtn-class-region', regionFree ? 'free' : 'box'); markRegion(); });
+    markRegion();
+    const how = () => (regionFree ? 'Draw a loop round' : 'Drag a box round');
+    $('#cover-add').addEventListener('click', () => { closePops(); regionTool('cover'); toast(`${how()} the writing to hide it from your student. It shows faded to you, with a Reveal button.`, 5000); });
+    $('#card-add').addEventListener('click', () => {
+      closePops();
+      regionTool('card');
+      toast(`${how()} some writing to make a card; make as many as you like. Drag a card to move it. Tap a card, or the page, to drop or return cards.`, 6000);
+    });
+    for (const b of $$('#card-menu button')) b.addEventListener('click', () => {
+      const m = cardMenu;
+      cardMenuHide();
+      if (!m) return;
+      if (b.dataset.k === 'flip') { const c = m.id && cards.get(m.id); if (c) cardFlip(c); }
+      else if (b.dataset.k === 'drop') dropCards(m.id);
+      else if (b.dataset.k === 'back') returnCards(m.id);
+    });
+    wireTT();
+  }
+
+  // ---------- times-table cards (0 to 12) ----------
+  // The teacher picks facts on a 13 × 13 table, coloured by how the student did in the classroom's last few sessions.
+  // Start shuffles them into a stack; the top card shows to everyone. The teacher flips it, then marks it: Correct
+  // sends it to the back of the stack, Wrong puts it one card back (it comes again after the next). End stops.
+  let tt = null;                                   // { stack: [[a, b], …], flip, right, wrong, at: {pg, x, y, w, h} } (the teacher's)
+  let ttSel = new Set(store.get('rtn-class-tt-sel', []).filter(k => /^\d+x\d+$/.test(k)));
+  // The card showing, as both screens draw it on the board: { pg, x, y, w, h, a, b, flip, ft } (ft: when it last flipped).
+  let ttCard = null;
+  const ttWire = () => (tt && tt.stack.length ? { ...tt.at, a: tt.stack[0][0], b: tt.stack[0][1], flip: tt.flip } : null);
+  function ttShow(s) {
+    const was = ttCard;
+    ttCard = s ? { ...s, ft: was && was.a === s.a && was.b === s.b && !was.flip !== !s.flip ? now() : 0 } : null;
+    if (role.host && tt) $('#tt-count').textContent = `${tt.stack.length} card${tt.stack.length === 1 ? '' : 's'} · ${tt.right} right · ${tt.wrong} wrong`;
+    dirty = true;
+  }
+  function ttSend() { const s = ttWire(); ttShow(s); hostBroadcast({ t: 'tt', s }); }
+  const ttIn = (x, y) => !!ttCard && ttCard.pg === page.cur && x >= ttCard.x && x <= ttCard.x + ttCard.w && y >= ttCard.y && y <= ttCard.y + ttCard.h;
+  const TT_R = 340 / 190;                          // a card's width over its height
+  // The teacher's size handle, on the card's bottom-right corner.
+  const ttGrip = (x, y) => !!ttCard && ttCard.pg === page.cur && Math.hypot(x - ttCard.x - ttCard.w, y - ttCard.y - ttCard.h) <= 12 / cam.z;
+  // Drawn on the board like anything else on the page: it pans and zooms with it. Flipping turns it over (0.4 s).
+  function drawTT(c) {
+    const k = ttCard;
+    if (!k || k.pg !== page.cur) return;
+    const z = c.getTransform().a || 1, p = k.ft ? Math.min(1, (now() - k.ft) / 400) : 1;
+    if (p < 1) dirty = true;
+    const back = p < 0.5 ? !k.flip : k.flip, sx = Math.max(0.02, Math.abs(Math.cos(p * Math.PI)));
+    c.save();
+    c.translate(k.x + k.w / 2, k.y + k.h / 2);
+    c.scale(sx, 1);
+    const r = k.h * 0.1;
+    c.beginPath(); c.roundRect(-k.w / 2, -k.h / 2, k.w, k.h, r);
+    c.shadowColor = 'rgba(29,27,46,.3)'; c.shadowBlur = 16 * (z > 0.2 ? dpr : 0.3); c.shadowOffsetY = 5 * (z > 0.2 ? dpr : 0.3);
+    c.fillStyle = back ? '#f3f7ff' : '#fff';
+    c.fill();
+    c.shadowColor = 'transparent';
+    c.lineWidth = 2 / z * dpr; c.strokeStyle = '#d9dbea'; c.stroke();
+    const txt = back ? `${k.a} × ${k.b} = ${k.a * k.b}` : `${k.a} × ${k.b}`;
+    let fs = k.h * (back ? 0.24 : 0.28);
+    c.font = `700 ${fs}px system-ui, sans-serif`;
+    const tw = c.measureText(txt).width;
+    if (tw > k.w * 0.86) { fs *= k.w * 0.86 / tw; c.font = `700 ${fs}px system-ui, sans-serif`; }
+    c.fillStyle = '#1d1b2e'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(txt, 0, fs * 0.04);
+    c.restore();
+    if (role.host && tt && c === ctx && p >= 1) {
+      // Drag this corner to make the card bigger or smaller.
+      c.beginPath(); c.arc(k.x + k.w, k.y + k.h, 6 / z * dpr, 0, Math.PI * 2);
+      c.fillStyle = '#fff'; c.fill();
+      c.lineWidth = 2 / z * dpr; c.strokeStyle = '#313b88'; c.stroke();
+    }
+  }
+  // The teacher's buttons, under the card on the board (they go where it goes).
+  function placeTTCtl() {
+    const bar = $('#tt-ctl');
+    if (!bar) return;
+    const k = ttCard, on = !!(k && tt && k.pg === page.cur);
+    bar.hidden = !on;
+    if (!on) return;
+    bar.style.left = Math.round((k.x + k.w / 2 - cam.x) * cam.z + cvL - bar.offsetWidth / 2) + 'px';
+    bar.style.top = Math.round((k.y + k.h - cam.y) * cam.z + cvT + 10) + 'px';
+  }
+  function ttDraw() {
+    const stats = hostOpts && hostOpts.facts ? hostOpts.facts.stats() : {}, grid = $('#tt-grid');
+    const days = hostOpts && hostOpts.facts ? hostOpts.facts.days() : 0;
+    $('#tt-heat').textContent = hostOpts && hostOpts.facts ? `Colours show how your student did in the last ${days} session${days === 1 ? '' : 's'}.` : '';
+    $('#tt-key').hidden = !(hostOpts && hostOpts.facts);
+    const cells = [el('span', { class: 'tt-x' }, '×')];
+    const head = (txt, keys, label) => {
+      const b = el('button', { type: 'button', class: 'tt-hd', title: label }, String(txt));
+      b.addEventListener('click', () => { const all = keys.every(k => ttSel.has(k)); for (const k of keys) if (all) ttSel.delete(k); else ttSel.add(k); ttDraw(); });
+      return b;
+    };
+    const R13 = [...Array(13).keys()];
+    for (const b of R13) cells.push(head(b, R13.map(a => `${a}x${b}`), `Every fact × ${b}`));
+    for (const a of R13) {
+      cells.push(head(a, R13.map(b => `${a}x${b}`), `Every fact ${a} ×`));
+      for (const b of R13) {
+        const k = `${a}x${b}`, st = stats[k], n = st ? st[0] + st[1] : 0, p = n ? st[0] / n : -1;
+        const lvl = n ? (p >= 0.8 ? 3 : p >= 0.5 ? 2 : 1) : 0;
+        const c = el('button', { type: 'button', class: `tt-c tt-k${lvl}`, 'aria-pressed': String(ttSel.has(k)), 'data-k': k, 'data-a': String(a), 'data-b': String(b),
+          title: `${a} × ${b} = ${a * b}${n ? ` · ${st[0]} of ${n} right` : ''}` }, String(a * b));
+        cells.push(c);
+      }
+    }
+    grid.replaceChildren(...cells);
+    ttPickHide();
+    ttCount();
+  }
+  // Dragging across the table marks a block of squares; letting go asks whether to include them or leave them out.
+  // A click without a drag turns one square on or off.
+  let ttDrag = null, ttPick = null;
+  const ttRect = (s, e) => {
+    const out = [];
+    for (let a = Math.min(s.a, e.a); a <= Math.max(s.a, e.a); a++) for (let b = Math.min(s.b, e.b); b <= Math.max(s.b, e.b); b++) out.push(`${a}x${b}`);
+    return out;
+  };
+  const ttMark = keys => { const on = new Set(keys); for (const c of $$('#tt-grid .tt-c')) c.classList.toggle('tt-drag', on.has(c.dataset.k)); };
+  function ttPickHide() { ttPick = null; const p = $('#tt-pick'); if (p) p.hidden = true; ttMark([]); }
+  function ttSet(keys, on) {
+    for (const k of keys) if (on) ttSel.add(k); else ttSel.delete(k);
+    for (const c of $$('#tt-grid .tt-c')) c.setAttribute('aria-pressed', String(ttSel.has(c.dataset.k)));
+    ttCount();
+  }
+  function ttPickShow(keys, x, y) {
+    ttPick = keys;
+    const d = $('#tt-dlg'), bar = $('#tt-pick'), r = d.getBoundingClientRect(), all = keys.every(k => ttSel.has(k)), none = !keys.some(k => ttSel.has(k));
+    $('#tt-pick-n').textContent = `${keys.length} facts`;
+    $('#tt-in').disabled = all; $('#tt-out').disabled = none;
+    bar.hidden = false;
+    const bw = bar.offsetWidth, bh = bar.offsetHeight, top = y - r.top + 16;
+    bar.style.left = clamp(x - r.left - bw / 2, 8, r.width - bw - 8) + 'px';
+    bar.style.top = d.scrollTop + (top + bh > r.height - 8 ? y - r.top - bh - 16 : top) + 'px';
+    (all ? $('#tt-out') : $('#tt-in')).focus();
+  }
+  function ttCount() {
+    store.set('rtn-class-tt-sel', [...ttSel]);
+    $('#tt-n').textContent = ttSel.size ? `${ttSel.size} card${ttSel.size === 1 ? '' : 's'}` : 'None picked';
+    $('#tt-go').disabled = !ttSel.size;
+  }
+  function wireTT() {
+    const d = $('#tt-dlg');
+    if (!d || d.dataset.wired) return;
+    d.dataset.wired = '1';
+    $('#tt-add').addEventListener('click', () => { closePops(); ttDraw(); d.showModal(); });
+    $('#tt-close').addEventListener('click', () => d.close());
+    d.addEventListener('click', e => { if (e.target === d) d.close(); });
+    d.addEventListener('keydown', e => e.stopPropagation());
+    const grid = $('#tt-grid'), at = e => { const c = document.elementFromPoint(e.clientX, e.clientY); return c && c.closest ? c.closest('#tt-grid .tt-c') : null; };
+    grid.addEventListener('pointerdown', e => {
+      const c = e.target.closest('.tt-c');
+      if (!c || e.button !== 0) return;
+      e.preventDefault();
+      ttPickHide();
+      const s = { a: +c.dataset.a, b: +c.dataset.b };
+      ttDrag = { s, e: s, id: e.pointerId };
+      try { grid.setPointerCapture(e.pointerId); } catch { /* fine: the drag still follows the pointer over the grid */ }
+      ttMark([c.dataset.k]);
+    });
+    grid.addEventListener('pointermove', e => {
+      if (!ttDrag || e.pointerId !== ttDrag.id) return;
+      const c = at(e);
+      if (!c || (+c.dataset.a === ttDrag.e.a && +c.dataset.b === ttDrag.e.b)) return;
+      ttDrag.e = { a: +c.dataset.a, b: +c.dataset.b };
+      ttMark(ttRect(ttDrag.s, ttDrag.e));
+    });
+    const up = e => {
+      if (!ttDrag || e.pointerId !== ttDrag.id) return;
+      const keys = ttRect(ttDrag.s, ttDrag.e);
+      ttDrag = null;
+      if (e.type === 'pointercancel') { ttMark([]); return; }
+      if (keys.length === 1) { ttMark([]); ttSet(keys, !ttSel.has(keys[0])); return; }
+      ttPickShow(keys, e.clientX, e.clientY);
+    };
+    grid.addEventListener('pointerup', up);
+    grid.addEventListener('pointercancel', up);
+    // From the keyboard (Enter or Space on a square): one square on or off.
+    grid.addEventListener('click', e => { const c = e.target.closest('.tt-c'); if (c && e.detail === 0) ttSet([c.dataset.k], !ttSel.has(c.dataset.k)); });
+    $('#tt-in').addEventListener('click', () => { if (ttPick) ttSet(ttPick, true); ttPickHide(); });
+    $('#tt-out').addEventListener('click', () => { if (ttPick) ttSet(ttPick, false); ttPickHide(); });
+    // Escape, or a click anywhere else, lets the marked squares go without changing them.
+    d.addEventListener('cancel', e => { if (ttPick) { e.preventDefault(); ttPickHide(); } });
+    d.addEventListener('pointerdown', e => { if (ttPick && !e.target.closest('#tt-pick, #tt-grid')) ttPickHide(); });
+    $('#tt-none').addEventListener('click', () => { ttSel.clear(); ttDraw(); });
+    $('#tt-all').addEventListener('click', () => { for (let a = 0; a <= 12; a++) for (let b = 0; b <= 12; b++) ttSel.add(`${a}x${b}`); ttDraw(); });
+    $('#tt-go').addEventListener('click', () => {
+      const stack = [...ttSel].map(k => k.split('x').map(Number));
+      for (let i = stack.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [stack[i], stack[j]] = [stack[j], stack[i]]; }
+      if (!stack.length) return;
+      // On the page, in the middle of what the student sees (or, with no student here, of what the teacher sees).
+      const sv = boxList().map(st => st.view)[0];
+      const vx = sv ? sv.x : cam.x, vy = sv ? sv.y : cam.y, vw = sv ? sv.w : W / cam.z, vh = sv ? sv.h : H / cam.z;
+      const sw = num(store.get('rtn-class-tt-w', 0));          // the size the teacher last made it, on screen
+      const w = r2(Math.min(vw * (sw > 0 ? 0.9 : 0.5), vh * 0.8 * TT_R, sw > 0 ? sw / cam.z : 340 / cam.z * 1.6)), h = r2(w / TT_R);
+      const at = ttCard && ttCard.pg === page.cur ? { pg: ttCard.pg, x: ttCard.x, y: ttCard.y, w: ttCard.w, h: ttCard.h }
+        : { pg: page.cur, x: r2(vx + vw / 2 - w / 2), y: r2(vy + vh / 2 - h / 2), w, h };
+      tt = { stack, flip: false, right: 0, wrong: 0, at };
+      d.close();
+      ttSend();
+    });
+    $('#tt-turn').addEventListener('click', () => { if (!tt) return; tt.flip = !tt.flip; ttSend(); });
+    const mark = ok => {
+      if (!tt || !tt.stack.length) return;
+      const [a, b] = tt.stack.shift();
+      if (ok) { tt.right++; tt.stack.push([a, b]); } else { tt.wrong++; tt.stack.splice(Math.min(1, tt.stack.length), 0, [a, b]); }
+      tt.flip = false;
+      if (hostOpts && hostOpts.facts) hostOpts.facts.record(a, b, ok);
+      ttSend();
+    };
+    $('#tt-ok').addEventListener('click', () => mark(true));
+    $('#tt-miss').addEventListener('click', () => mark(false));
+    $('#tt-end').addEventListener('click', () => {
+      if (!tt) return;
+      const r = tt.right, w = tt.wrong;
+      tt = null;
+      ttSend();
+      if (r + w) toast(`Times-table cards: ${r} right, ${w} wrong.`, 3500);
+    });
+  }
+
+  // ---------- hidden writing (covers) and cards ----------
+  // Both start as an area marked out with a box or a free loop (Box / Free form, in Tools).
+  // A cover hides what is under it from the students until the teacher reveals it, when it fades away for them. The
+  // teacher sees it faded, with a Reveal button. It can't be hidden again.
+  // A card takes the writing inside it off the board onto a card with a shadow, which the teacher and the student can
+  // both drag (while the teacher holds one, the teacher wins). Drop all cards puts their writing back on the board
+  // where the cards are; Return all cards takes them back to where they were made. Both can write on a card too.
+  const covers = new Map();          // id -> { id, pg, poly }
+  const coverFades = new Map();      // id -> { c, t0 }: revealed, fading away on a student's screen
+  const cards = new Map();           // id -> { id, pg, poly, dx, dy, strokes: [as saved], ink: [strokes to draw] }
+  let regionFree = store.get('rtn-class-region', 'box') === 'free', regionBack = 'pen', cardHeld = null;
+  function markRegion() { for (const b of $$('#tools-pop [data-region]')) b.setAttribute('aria-pressed', String((b.dataset.region === 'free') === regionFree)); }
+  function regionTool(t) {
+    if (!['cover', 'card'].includes(tgt().tool)) regionBack = tgt().tool;
+    setTool(t);
+  }
+  const cleanPoly = p => { const a = numArr(p).slice(0, 4000).map(r2); return a.length >= 6 && a.length % 2 === 0 ? a : null; };
+  function cleanCover(o) {
+    if (!o || typeof o !== 'object') return null;
+    const id = cleanKey(o.id), poly = cleanPoly(o.poly);
+    return id && poly ? { id, pg: clamp(Math.round(num(o.pg)), 0, MAX_PAGES - 1), poly } : null;
+  }
+  // A card has two sides: strokes / ink on the front, back / bink on the back. flip: the back is showing.
+  function cleanCard(o) {
+    const c = cleanCover(o);
+    if (!c) return null;
+    c.dx = r2(clamp(num(o.dx), -1e5, 1e5)); c.dy = r2(clamp(num(o.dy), -1e5, 1e5));
+    const side = a => (Array.isArray(a) ? a : []).slice(0, 3000).filter(s => s && typeof s === 'object' && !s.on);
+    const inkOf = list => { const out = []; for (const s of list) { try { out.push(mkStroke(s)); } catch { /* skip a broken stroke */ } } return out; };
+    c.strokes = side(o.strokes); c.ink = inkOf(c.strokes);
+    c.back = side(o.back); c.bink = inkOf(c.back);
+    c.flip = !!o.flip; c.ft = 0;
+    return c;
+  }
+  const cardWire = c => ({ id: c.id, pg: c.pg, poly: c.poly, dx: c.dx, dy: c.dy, strokes: c.strokes, back: c.back, flip: c.flip });
+  // Turn a card over (it turns on the screen, 0.4 s).
+  function cardFlip(c) {
+    c.flip = !c.flip; c.ft = now();
+    dirty = true;
+    const m = { t: 'cardflip', id: c.id, flip: c.flip };
+    if (role.host) { hostBroadcast(m); save(); }
+    else if (student.connected) send(m);
+  }
+  const polyBB = p => {                     // [x0, y0, x1, y1]
+    const b = [Infinity, Infinity, -Infinity, -Infinity];
+    for (let i = 0; i + 1 < p.length; i += 2) { b[0] = Math.min(b[0], p[i]); b[1] = Math.min(b[1], p[i + 1]); b[2] = Math.max(b[2], p[i]); b[3] = Math.max(b[3], p[i + 1]); }
+    return b;
+  };
+  // ---- writing on cards ----
+  // A card's writing is kept in the card's own place (where it was made); it is drawn moved by the card's dx, dy.
+  // The teacher's copy of every card is the true one: a student's writing and rubbing out go to the teacher, who
+  // sends the whole card back to everyone.
+  const CARD_INK = ['pen', 'hl', 'eraser'];
+  // Writing still going on, that started on a card: drawn over the cards (until it ends and joins one).
+  const cardLive = new Set();
+  function cardLiveCheck(s) { if (cards.size && s.pg === page.cur && s.pts.length >= 2 && cardAt(s.pts[0], s.pts[1])) cardLive.add(s.id); }
+  // back: which side (true for the back). Add and del are strokes as saved, in the card's own place.
+  function cardInk(cid, add, del, back, quiet) {
+    const c = cards.get(cid);
+    if (!c) return false;
+    const L = back ? 'back' : 'strokes', I = back ? 'bink' : 'ink';
+    const gone = new Set(del.map(o => o.id));
+    c[L] = c[L].filter(o => !gone.has(o.id));
+    c[I] = c[I].filter(s => !gone.has(s.id));
+    for (const o of add) if (!c[L].some(p => p.id === o.id)) { c[L].push(o); try { c[I].push(mkStroke(o)); } catch { /* skip */ } }
+    dirty = true;
+    if (quiet) return true;
+    if (role.host) { hostBroadcast({ t: 'card', c: cardWire(c) }); save(); }
+    else if (student.connected) send({ t: 'cardink', id: c.id, add, del: del.map(o => o.id), back: !!back });
+    return true;
+  }
+  // The student may write on cards only when the teacher allows it (in their Limits); the teacher always may.
+  const cardPen = () => role.host || !!locks.cardWrite;
+  // A stroke that started on a card leaves the board and joins the card, where the card is now.
+  function cardTake(a) {
+    const s = a.s, c = cards.get(a.card);
+    placed();
+    const o = plainLoose(s);
+    o.pts = o.pts.map((v, i) => r2(v - (i % 2 ? c.dy : c.dx)));
+    delete o.ly;
+    strokes.delete(s.id);
+    net.remove([s]);
+    cardInk(c.id, [o], [], c.flip);
+    pushUndo({ type: 'cardink', card: c.id, add: [o], del: [], back: c.flip });
+  }
+  function cardErase(c, x, y, prev, rad, a) {
+    const lx = x - c.dx, ly = y - c.dy, px = prev[0] - c.dx, py = prev[1] - c.dy;
+    if (!pointInPoly(lx, ly, c.poly) && !pointInPoly(px, py, c.poly)) return;
+    const back = c.flip;
+    const hit = (back ? c.bink : c.ink).filter(s => canErase(s) && strokeNear(s, [px, py], [lx, ly], rad + s.w / 2));
+    if (!hit.length) return;
+    const ids = new Set(hit.map(s => s.id)), objs = (back ? c.back : c.strokes).filter(o => ids.has(o.id));
+    cardInk(c.id, [], objs, back);
+    a.cardDel = a.cardDel || new Map();
+    const k = c.id + (back ? '|b' : '|f');
+    a.cardDel.set(k, [...(a.cardDel.get(k) || []), ...objs]);
+  }
+  function regionPoly(a) {
+    if (a.poly && a.poly.length >= 6) return a.poly.map(r2);
+    const x0 = Math.min(a.a[0], a.b[0]), y0 = Math.min(a.a[1], a.b[1]), x1 = Math.max(a.a[0], a.b[0]), y1 = Math.max(a.a[1], a.b[1]);
+    return [x0, y0, x1, y0, x1, y1, x0, y1].map(r2);
+  }
+  function regionDone(a, tl) {
+    dirty = true;
+    const poly = regionPoly(a), b = polyBB(poly);
+    if ((b[2] - b[0]) * cam.z < 8 || (b[3] - b[1]) * cam.z < 8) {
+      // A tap with the card tool, on the page: what to do with all the cards. (Too small for anything else.)
+      if (tl === 'card') cardMenuShow(null, a.a[0], a.a[1]);
+      return;
+    }
+    if (tl === 'cover') {
+      // Hiding goes back to the tool from before; the card tool stays on, for more cards.
+      fromPen = a.byPen;
+      try { setTool(regionBack || 'pen'); } finally { fromPen = false; }
+      const c = { id: 'C' + randCode(8), pg: page.cur, poly };
+      covers.set(c.id, c);
+      hostBroadcast({ t: 'cover', c });
+      save();
+      toast('Hidden from your student. Press Reveal when it is time.', 3000);
+      return;
+    }
+    placed();
+    const list = [...strokes.values()].filter(s => s.pg === page.cur && !s.n && !s.hid && onLayer(s) && insideShare(s.pts, poly) >= 0.6);
+    // A loop drawn with the free form, too short to hold anything, is a tap too.
+    if (!list.length && a.poly && (b[2] - b[0]) * cam.z < 24 && (b[3] - b[1]) * cam.z < 24) { cardMenuShow(null, a.poly[0], a.poly[1]); return; }
+    // No writing inside: a blank card that size, to write on.
+    placed();
+    const back = cardRecall(list);
+    const c = cleanCard({ id: 'K' + randCode(8), pg: page.cur, poly, dx: 0, dy: 0, strokes: list.map(plainLoose), back });
+    if (!c) return;
+    if (list.length) removeStrokes(list);
+    cards.set(c.id, c);
+    hostBroadcast({ t: 'card', c: cardWire(c) });
+    save();
+    toast(back.length ? 'Made a card. Its other side is back, as it was: flip it to see.'
+      : list.length ? 'Made a card. You and your student can drag it around. Box more writing for another.'
+      : 'Made a blank card. Write on it with the pen; tap it with the Cards tool to flip it.', 3500);
+  }
+  function revealCover(id) {
+    if (!covers.delete(id)) return;
+    hostBroadcast({ t: 'uncover', id });
+    save();
+    dirty = true;
+  }
+  function cardAt(x, y) {
+    let hit = null;
+    for (const c of cards.values()) if (c.pg === page.cur && pointInPoly(x - c.dx, y - c.dy, c.poly)) hit = c;
+    return hit;
+  }
+  function cardSend(c) {
+    const m = { t: 'cardmv', id: c.id, dx: c.dx, dy: c.dy };
+    if (role.host) hostBroadcast(m);
+    else if (student.connected) send(m);
+  }
+  // Drop: the writing goes back on the board where the card is. Return: the card goes back to where it was made.
+  // only: one card's id; without it, every card on the board.
+  function dropCards(only = null) {
+    const which = only ? [cards.get(only)].filter(Boolean) : [...cards.values()];
+    if (!which.length) { toast('There are no cards on this board.'); return; }
+    const list = [];
+    for (const c of which) {
+      const mine = [];
+      for (const o of c.flip ? c.back : c.strokes) {        // the side showing
+        const s = mkStroke({ ...o, pts: numArr(o.pts).map((v, i) => r2(v + (i % 2 ? c.dy : c.dx))) });
+        if (!strokes.has(s.id)) { strokes.set(s.id, s); list.push(s); mine.push(s); }
+      }
+      cardRemember(c, mine);
+    }
+    const ids = which.map(c => c.id);
+    for (const id of ids) cards.delete(id);
+    hostBroadcast({ t: 'carddel', ids });
+    if (list.length) net.add(list); else save();
+    dirty = true;
+    toast(only ? 'Dropped the card onto the board.' : `Dropped ${ids.length === 1 ? 'the card' : `all ${ids.length} cards`} onto the board.`, 2500);
+  }
+  // A dropped card's other side (the one that wasn't showing) is remembered with the writing that went on the board.
+  // Box exactly that writing again (new writing in the box doesn't matter) and the new card has it on its back, placed
+  // the same way against the writing, wherever the writing is now.
+  let cardMem = [];             // [{ pg, ids: [the writing's stroke ids], rx, ry: where it was, other: [strokes as saved] }]
+  const memRef = list => { let x = Infinity, y = Infinity; for (const s of list) { x = Math.min(x, s.bb[0]); y = Math.min(y, s.bb[1]); } return [x, y]; };
+  function cardRemember(c, shown) {
+    const hidden = c.flip ? c.strokes : c.back;
+    if (!hidden.length || !shown.length) return;
+    const ids = shown.map(s => s.id), seen = new Set(ids);
+    const [rx, ry] = memRef(shown);
+    cardMem = cardMem.filter(m => !m.ids.some(id => seen.has(id)));
+    cardMem.push({ pg: c.pg, ids, rx: r2(rx), ry: r2(ry),
+      other: hidden.map(o => ({ ...o, pts: numArr(o.pts).map((v, i) => r2(v + (i % 2 ? c.dy : c.dx))) })) });
+  }
+  // The remembered side for writing about to go on a card, if every stroke of it is there (the most writing wins).
+  function cardRecall(list) {
+    const there = new Set(list.map(s => s.id));
+    let best = null;
+    for (const m of cardMem) if (m.pg === page.cur && m.ids.every(id => there.has(id)) && (!best || m.ids.length > best.ids.length)) best = m;
+    if (!best) return [];
+    const [x, y] = memRef(best.ids.map(id => strokes.get(id))), sx = x - best.rx, sy = y - best.ry;
+    cardMem = cardMem.filter(m => m !== best);
+    return best.other.map(o => ({ ...o, pts: numArr(o.pts).map((v, i) => r2(v + (i % 2 ? sy : sx))) }));
+  }
+  // Forgotten once none of its writing is left anywhere (on the board or on a card).
+  function cardMemTidy() {
+    const live = new Set(strokes.keys());
+    for (const c of cards.values()) for (const o of [...c.strokes, ...c.back]) live.add(o.id);
+    cardMem = cardMem.filter(m => m.ids.some(id => live.has(id)));
+  }
+  function returnCards(only = null) {
+    const which = only ? [cards.get(only)].filter(Boolean) : [...cards.values()];
+    if (!which.length) { toast('There are no cards on this board.'); return; }
+    for (const c of which) { c.dx = 0; c.dy = 0; cardSend(c); }
+    save();
+    dirty = true;
+  }
+  // The card tool's menu, beside where it was tapped (on the board: it moves with it). id: one card, or null for all.
+  var cardMenu = null;                 // { id, x, y } in board units (var: setTool can run before this line)
+  function cardMenuShow(id, x, y) {
+    const m = $('#card-menu'), one = id && cards.get(id), n = cards.size;
+    cardMenu = { id: one ? id : null, x, y };
+    $('.card-m-t', m).textContent = one ? (one.flip ? 'This card (its back)' : 'This card') : n ? `All ${n} card${n === 1 ? '' : 's'}` : 'No cards yet';
+    $('.card-m-flip', m).hidden = !one;
+    $('.card-m-flip', m).textContent = one && one.flip ? 'Flip to the front' : 'Flip to the back';
+    $('.card-m-drop', m).textContent = one ? 'Drop this card' : 'Drop all cards';
+    $('.card-m-back', m).textContent = one ? 'Return this card' : 'Return all cards';
+    $('.card-m-drop', m).title = 'The writing on the side showing goes back on the board, where the card is now';
+    $('.card-m-back', m).title = 'Back to where it was made, still a card';
+    $('.card-m-drop', m).disabled = $('.card-m-back', m).disabled = !one && !n;
+    m.hidden = false;
+    placeCardMenu();
+    dirty = true;
+  }
+  function cardMenuHide() { cardMenu = null; const m = $('#card-menu'); if (m) m.hidden = true; }
+  function placeCardMenu() {
+    const m = $('#card-menu');
+    if (!cardMenu || m.hidden) return;
+    if (cardMenu.id && !cards.has(cardMenu.id)) { cardMenuHide(); return; }
+    const r = m.getBoundingClientRect(), g = 12, cd = cardMenu.id && cards.get(cardMenu.id);
+    // One card: beside its right edge, level with its top (and with it, when it is dragged). All: beside the tap.
+    const bb = cd ? polyBB(cd.poly) : null;
+    const ax = cd ? bb[2] + cd.dx : cardMenu.x, lx = cd ? bb[0] + cd.dx : cardMenu.x;
+    let x = (ax - cam.x) * cam.z + g, y = cd ? (bb[1] + cd.dy - cam.y) * cam.z : (cardMenu.y - cam.y) * cam.z - r.height / 2;
+    if (x + r.width > W - 8) x = (lx - cam.x) * cam.z - g - r.width;
+    m.style.left = clamp(x, 8, Math.max(8, W - r.width - 8)) + cvL + 'px';
+    m.style.top = clamp(y, 8, Math.max(8, H - r.height - 8)) + cvT + 'px';
+  }
+  function polyPath(c, p) {
+    c.beginPath();
+    c.moveTo(p[0], p[1]);
+    for (let i = 2; i + 1 < p.length; i += 2) c.lineTo(p[i], p[i + 1]);
+    c.closePath();
+  }
+  function drawCardsCovers(c, minW) {
+    const z = c.getTransform().a || 1;              // canvas pixels per board unit here
+    for (const k of cards.values()) {
+      if (k.pg !== page.cur) continue;
+      // Turning over: it narrows to nothing and opens again, the other side up.
+      const p = k.ft ? Math.min(1, (now() - k.ft) / 400) : 1;
+      if (p < 1) dirty = true;
+      const back = p < 0.5 ? !k.flip : k.flip;
+      c.save();
+      c.translate(k.dx, k.dy);
+      if (p < 1) {
+        const b = polyBB(k.poly), mx = (b[0] + b[2]) / 2;
+        c.translate(mx, 0); c.scale(Math.max(0.02, Math.abs(Math.cos(p * Math.PI))), 1); c.translate(-mx, 0);
+      }
+      polyPath(c, k.poly);
+      c.shadowColor = 'rgba(29,27,46,.3)'; c.shadowBlur = 14 * (z > 0.2 ? dpr : 0.3); c.shadowOffsetY = 4 * (z > 0.2 ? dpr : 0.3);
+      c.fillStyle = onKraft ? KRAFT.page : '#fff';
+      c.fill();
+      c.shadowColor = 'transparent';
+      if (back) { c.fillStyle = 'rgba(49,59,136,.07)'; c.fill(); }       // the back is a little blue
+      c.lineWidth = 1 / z * dpr; c.strokeStyle = 'rgba(29,27,46,.22)';
+      c.stroke();
+      c.clip();
+      drawStrokes(c, null, back ? k.bink : k.ink, minW);
+      c.restore();
+    }
+    const t = now();
+    const cover = (v, a) => {
+      c.save();
+      polyPath(c, v.poly);
+      if (role.host) {
+        c.fillStyle = 'rgba(110,100,170,.16)'; c.fill();
+        c.setLineDash([8 / z * dpr, 5 / z * dpr]); c.lineWidth = 2 / z * dpr; c.strokeStyle = 'rgba(90,80,150,.85)'; c.stroke();
+      } else {
+        c.globalAlpha = a;
+        c.fillStyle = '#e6e3f0'; c.fill();
+        c.lineWidth = 1.5 / z * dpr; c.strokeStyle = '#b9b4d0'; c.stroke();
+        const b = polyBB(v.poly), s = Math.min(b[2] - b[0], b[3] - b[1]) * 0.45;
+        if (s * z / dpr > 14) {
+          c.fillStyle = '#9c97b8'; c.font = `700 ${Math.min(s, 140)}px system-ui, sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle';
+          c.fillText('?', (b[0] + b[2]) / 2, (b[1] + b[3]) / 2);
+        }
+      }
+      c.restore();
+    };
+    if (cardLive.size) {
+      const live = [];
+      for (const id of cardLive) { const s = strokes.get(id); if (s) { if (shown(s)) live.push(s); } else cardLive.delete(id); }
+      if (live.length) drawStrokes(c, null, live, minW);
+    }
+    drawTT(c);
+    for (const v of covers.values()) if (v.pg === page.cur) cover(v, 1);
+    for (const [id, f] of coverFades) {
+      const a = 1 - (t - f.t0) / 800;
+      if (a <= 0) { coverFades.delete(id); continue; }
+      if (f.c.pg === page.cur) cover(f.c, a);
+      dirty = true;
+    }
+  }
+  // The teacher's Reveal button at the top right of each hidden area on the page showing.
+  function placeCoverBtns() {
+    const box = $('#cover-btns');
+    if (!box) return;
+    const list = [...covers.values()].filter(v => v.pg === page.cur);
+    for (const b of [...box.children]) if (!covers.has(b.dataset.id) || covers.get(b.dataset.id).pg !== page.cur) b.remove();
+    for (const v of list) {
+      let b = box.querySelector(`[data-id="${v.id}"]`);
+      if (!b) {
+        b = el('button', { type: 'button', class: 'cover-btn', 'data-id': v.id, title: 'Show this to your student (it fades away for them)' }, 'Reveal');
+        b.addEventListener('pointerdown', e => e.stopPropagation());
+        b.addEventListener('click', () => revealCover(v.id));
+        box.append(b);
+      }
+      const bb = polyBB(v.poly);
+      b.style.left = Math.round(clamp((bb[2] - cam.x) * cam.z + cvL - b.offsetWidth, 4, innerWidth - b.offsetWidth - 4)) + 'px';
+      b.style.top = Math.round(Math.max((bb[1] - cam.y) * cam.z + cvT - b.offsetHeight - 4, cvT + 4)) + 'px';
+    }
   }
 
   // ---------- snip: drag a box on the board, and a picture of it goes to the clipboard ----------
@@ -2699,9 +3436,11 @@
     if (cap) { cap.resolve(null); if (tgt().tool === 'snip') setTool(snipBack || 'pen'); }
   }
   // A box or loop for the skill check is free form when the Skill check window says so; a snip, when the teacher page asked.
-  const snipFree = t => (t === 'skill' ? !!(skillHook && skillHook.free()) : !!(capture && capture.free));
+  const snipFree = t => (t === 'skill' ? !!(skillHook && skillHook.free()) : t === 'cover' || t === 'card' ? regionFree : !!(capture && capture.free));
   function snipDone(a) {
-    if ((a.byPen ? rmT.tool : me.tool) === 'skill' && skillHook) { skillSnip(a); return; }
+    const tl = a.byPen ? rmT.tool : me.tool;
+    if (tl === 'cover' || tl === 'card') { regionDone(a, tl); return; }
+    if (tl === 'skill' && skillHook) { skillSnip(a); return; }
     let x0, y0, w, h;
     if (a.poly && a.poly.length >= 6) {
       const b = [Infinity, Infinity, -Infinity, -Infinity];
@@ -2930,7 +3669,9 @@
     }
     if (s.kind === 'circle') return [{ h: 'c', x: s.cx, y: s.cy }, { h: 'r', x: s.cx + s.r, y: s.cy }];
     if (s.kind === 'poly') { const out = []; for (let i = 0; i < s.pts.length; i += 2) out.push({ h: i / 2, x: s.pts[i], y: s.pts[i + 1] }); return out; }
-    const hs = [{ h: 'o', x: s.ox, y: s.oy }, { h: 'x0', x: s.ox + s.x0, y: s.oy }, { h: 'x1', x: s.ox + s.x1, y: s.oy }, { h: 'y0', x: s.ox, y: s.oy + s.y0 }, { h: 'y1', x: s.ox, y: s.oy + s.y1 }];
+    const g = 24 / cam.z;
+    const hs = [{ h: 'o', x: s.ox, y: s.oy }, { h: 'x0', x: s.ox + (s.x0 || -g), y: s.oy }, { h: 'x1', x: s.ox + (s.x1 || g), y: s.oy },
+      { h: 'y0', x: s.ox, y: s.oy + (s.y0 || -g) }, { h: 'y1', x: s.ox, y: s.oy + (s.y1 || g) }];
     if (s.rot) for (const hd of hs) [hd.x, hd.y] = rotP(hd.x, hd.y, s.ox, s.oy, s.rot);
     return hs;
   }
@@ -2976,16 +3717,26 @@
     return segDist(x, y, s.ox + s.x0, s.oy, s.ox + s.x1, s.oy) <= d + 4 / cam.z || segDist(x, y, s.ox, s.oy + s.y0, s.ox, s.oy + s.y1) <= d + 4 / cam.z;
   }
   const shapeInside = (s, x, y) => (s.kind === 'text' ? shapeNear(s, x, y, 0) : s.kind === 'circle' ? Math.hypot(x - s.cx, y - s.cy) < s.r : s.kind === 'poly' ? pointInPoly(x, y, s.pts) : false);
+  // Selected axes: their own handles (the ends of each axis, and the origin) come before the selection's, so an axis
+  // can be pulled in, even right away.
+  function axesHandleGrab(x, y, pad) {
+    if (!role.host || shareSid || !shSel || sel.ids.size || sel.shapes.size > 1) return null;
+    const s = shapes.get(shSel);
+    if (!s || s.kind !== 'axes' || s.pg !== page.cur) return null;
+    for (const hd of shapeHandles(s)) if (Math.hypot(x - hd.x, y - hd.y) <= pad * 1.2) return { kind: 'shape', id: s.id, h: hd.h, sx: x, sy: y, s0: shCopy(s), last: 0 };
+    return null;
+  }
   // With the select tool: a handle of the selected shape, the selected shape itself, or any shape's outline.
   function shapeGrab(x, y, pad) {
     if (!role.host || shareSid) return null;
     const grab = (s, h) => ({ kind: 'shape', id: s.id, h, sx: x, sy: y, s0: shCopy(s), last: 0 });
-    const cur = shSel && shapes.get(shSel);
+    // Text boxes are windows: only the window tool moves them.
+    const cur = shSel && shapes.get(shSel) && shapes.get(shSel).kind !== 'text' ? shapes.get(shSel) : null;
     if (cur && cur.pg === page.cur) for (const hd of shapeHandles(cur)) if (Math.hypot(x - hd.x, y - hd.y) <= pad * 1.2) return grab(cur, hd.h);
     if ((sel.ids.size || sel.shapes.size > 1) && inSel(x, y, pad / 3)) return null;
     if (cur && cur.pg === page.cur && (shapeNear(cur, x, y, pad) || shapeInside(cur, x, y))) return grab(cur, 'move');
     let hit = null;
-    for (const s of shapes.values()) if (s.pg === page.cur && onLayer(s) && shapeNear(s, x, y, pad)) hit = s;
+    for (const s of shapes.values()) if (s.kind !== 'text' && s.pg === page.cur && onLayer(s) && shapeNear(s, x, y, pad)) hit = s;
     if (!hit) return null;
     clearSel();
     shSel = hit.id;
@@ -3015,27 +3766,29 @@
       // Turned axes: the drag is worked out along the axes themselves (no grid to snap to).
       const [lx, ly] = rotP(x, y, o.ox, o.oy, -o.rot), [sx, sy] = rotP(a.sx, a.sy, o.ox, o.oy, -o.rot);
       const ldx = lx - sx, ldy = ly - sy, st = s.step;
+      const px = lx - o.ox, py = ly - o.oy;            // the pointer, from the origin, along the axes
       if (a.h === 'o') {
-        const nx = clamp(ldx, o.x0 + st, o.x1 - st), ny = clamp(ldy, o.y0 + st, o.y1 - st);
-        s.x0 = r2(Math.min(-st, o.x0 - nx)); s.x1 = r2(Math.max(st, o.x1 - nx));
-        s.y0 = r2(Math.min(-st, o.y0 - ny)); s.y1 = r2(Math.max(st, o.y1 - ny));
+        let nx, ny;
+        [nx, s.x0, s.x1] = axMove(0, o.x0, o.x1, o.x0, o.x1, ldx, st, v => v);
+        [ny, s.y0, s.y1] = axMove(0, o.y0, o.y1, o.y0, o.y1, ldy, st, v => v);
         [s.ox, s.oy] = rotP(o.ox + nx, o.oy + ny, o.ox, o.oy, o.rot).map(r2);
-      } else if (a.h === 'x0') s.x0 = r2(Math.min(-st, o.x0 + ldx));
-      else if (a.h === 'x1') s.x1 = r2(Math.max(st, o.x1 + ldx));
-      else if (a.h === 'y0') s.y0 = r2(Math.min(-st, o.y0 + ldy));
-      else s.y1 = r2(Math.max(st, o.y1 + ldy));
+      } else if (a.h === 'x0') s.x0 = axEnd(px, st, true);
+      else if (a.h === 'x1') s.x1 = axEnd(px, st);
+      else if (a.h === 'y0') s.y0 = axEnd(py, st, true);
+      else s.y1 = axEnd(py, st);
     } else {
       const st = s.step, e = { x0: o.ox + o.x0, x1: o.ox + o.x1, y0: o.oy + o.y0, y1: o.oy + o.y1 };
       if (a.h === 'o') {
         // Move the origin inside the axes; their ends stay put (so you can show just one quadrant).
-        s.ox = clamp(sn(o.ox + dx), e.x0 + st, e.x1 - st); s.oy = clamp(sn(o.oy + dy), e.y0 + st, e.y1 - st);
-        s.x0 = r2(Math.min(-st, e.x0 - s.ox)); s.x1 = r2(Math.max(st, e.x1 - s.ox));
-        s.y0 = r2(Math.min(-st, e.y0 - s.oy)); s.y1 = r2(Math.max(st, e.y1 - s.oy));
-      } else if (a.h === 'x0') s.x0 = r2(Math.min(-st, sn(e.x0 + dx) - s.ox));
-      else if (a.h === 'x1') s.x1 = r2(Math.max(st, sn(e.x1 + dx) - s.ox));
-      else if (a.h === 'y0') s.y0 = r2(Math.min(-st, sn(e.y0 + dy) - s.oy));
-      else s.y1 = r2(Math.max(st, sn(e.y1 + dy) - s.oy));
+        [s.ox, s.x0, s.x1] = axMove(o.ox, e.x0, e.x1, o.x0, o.x1, dx, st, sn);
+        [s.oy, s.y0, s.y1] = axMove(o.oy, e.y0, e.y1, o.y0, o.y1, dy, st, sn);
+      } else if (a.h === 'x0') s.x0 = axEnd(sn(x) - s.ox, st, true);       // in past half a step, that half goes
+      else if (a.h === 'x1') s.x1 = axEnd(sn(x) - s.ox, st);
+      else if (a.h === 'y0') s.y0 = axEnd(sn(y) - s.oy, st, true);
+      else s.y1 = axEnd(sn(y) - s.oy, st);
     }
+    // Not everything at once: the last half of the last axis stays.
+    if (s.kind === 'axes' && !s.x0 && !s.x1 && !s.y0 && !s.y1) s[a.h] = a.h.endsWith('0') ? -s.step : s.step;
     dirty = true;
     if (Date.now() - a.last > 40) { a.last = Date.now(); shNet.put(s); }
   }
@@ -3053,7 +3806,7 @@
   // Put shapes into the state the snapshots describe ({ id, sh }, sh = null for "not there").
   function shApply(list) {
     for (const { id, sh } of list) {
-      if (!sh) { if (shapes.delete(id)) shNet.del([id]); if (shSel === id) shSel = null; continue; }
+      if (!sh) { if (shapes.delete(id)) shNet.del([id]); if (shSel === id) { shSel = null; updateTextBar(); } continue; }
       const s = shCopy(sh);
       shapes.set(id, s);
       shNet.put(s);
@@ -3180,7 +3933,7 @@
     const x = clamp(num(c.x), 0, 0.98), y = clamp(num(c.y), 0, 0.98);
     return { on: !!o.on, cw: clamp(Math.round(num(o.cw, 1280)), 1, 20000), ch: clamp(Math.round(num(o.ch, 800)), 1, 20000),
       crop: { x: r4(x), y: r4(y), w: r4(clamp(num(c.w, 1), 0.02, 1 - x)), h: r4(clamp(num(c.h, 1), 0.02, 1 - y)) },
-      url: cleanUrl(o.url) };
+      url: cleanUrl(o.url), ...(o.blank ? { blank: true } : {}) };
   }
   const cleanUrl = u => (typeof u === 'string' && /^https?:\/\/\S+$/i.test(u.trim()) ? u.trim().slice(0, 2000) : undefined);
   // What students get of a window: everything but the link the teacher keeps for opening the tab again.
@@ -3209,7 +3962,9 @@
       c.fillStyle = '#f4f5fa'; c.fillRect(im.x, im.y, im.w, im.h);
       const fs = clamp(im.w / 26, 10, 34);
       c.fillStyle = '#545267'; c.font = `600 ${fs}px system-ui, sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle';
-      c.fillText(im.live.on ? 'Shared tab: the first picture is on its way…' : 'Shared tab (the sharing has ended)', im.x + im.w / 2, im.y + im.h / 2, im.w - 20);
+      const say = im.live.blank ? (role.host ? 'Size this window, then click it and press Share a tab' : 'A shared tab will show here')
+        : im.live.on ? 'Shared tab: the first picture is on its way…' : 'Shared tab (the sharing has ended)';
+      c.fillText(say, im.x + im.w / 2, im.y + im.h / 2, im.w - 20);
     }
     c.restore();
     drawBorder(c, im);
@@ -3242,6 +3997,7 @@
     if (!role.host) return;
     const re = typeof again === 'string' ? images.get(again) : null;
     if (re && liveShares.has(re.id)) return;
+    const wasBlank = !!(re && re.live && re.live.blank);
     const md = navigator.mediaDevices;
     if (!md || !md.getDisplayMedia) { toast('Sharing a tab needs Chrome or Edge on a computer.', 5000); return; }
     let ctl = null;
@@ -3261,7 +4017,13 @@
     let im;
     if (re && images.get(re.id) === re && re.live) {
       im = re;
-      im.live = { ...im.live, on: true };
+      if (im.live.blank) {
+        // The whole width of the tab, from the top, as tall as the window's shape allows (or the whole height, narrower).
+        const a = (im.h / im.w) * (cw / ch);
+        const crop = a <= 1 ? { x: 0, y: 0, w: 1, h: r4(Math.max(0.02, a)) } : { x: 0, y: 0, w: r4(Math.max(0.02, 1 / a)), h: 1 };
+        const { blank, ...rest } = im.live;
+        im.live = { ...rest, on: true, cw: Math.round(cw * crop.w), ch: Math.round(ch * crop.h), crop };
+      } else im.live = { ...im.live, on: true };
       imgNet.put(im);
       saveImages();
       imgsChanged();
@@ -3303,8 +4065,31 @@
     sh.timer = setInterval(() => liveTick(im.id), 500);
     liveOpened.delete(im.id);
     openLivePanel(im.id);
-    toast(re ? 'Sharing again, in the same window, with the same part showing. Drag the box in the Shared tab panel to change it.'
+    toast(re && wasBlank ? 'Sharing that tab in your window. Drag the box in the Shared tab panel to choose what your students see.'
+      : re ? 'Sharing again, in the same window, with the same part showing. Drag the box in the Shared tab panel to change it.'
       : 'Sharing that tab. Drag the box in the Shared tab panel to choose what your students see.', 6000);
+  }
+  // Share a browser tab, step one: a blank window in the middle of the view, picked with the window tool so its
+  // corners can size it. Step two is clicking it and pressing Share a tab in its bar (Chrome asks which tab then).
+  function liveBlank() {
+    closePops();
+    if (!role.host) return;
+    const va = visibleArea();
+    const w = r2(Math.min(PAGE_W, va.w * 0.6 / cam.z)), h = r2(w * 0.6);
+    const cx = cam.x + (va.x + va.w / 2) / cam.z, cy = cam.y + H / 2 / cam.z;
+    const im = { id: 'T:' + randCode(8), by: 'T', pg: page.cur, ly: curLayer() || undefined,
+      x: r2(clamp(cx - w / 2, 0, PAGE_W - w)), y: r2(clamp(cy - h / 2, 0, Math.max(0, PAGE_H - h))), w, h,
+      srcs: [], cur: 0, view: null, live: { on: false, blank: true, cw: 1000, ch: 600, crop: { x: 0, y: 0, w: 1, h: 1 } }, bc: nextBorder() };
+    images.set(im.id, im);
+    imgNet.put(im);
+    pushUndo({ type: 'imgs', before: [{ id: im.id, im: null }], after: [imgSnap(im.id)] });
+    saveImages();
+    imgsChanged();
+    setTool('win');
+    clearSel();
+    imgSel = im.id;
+    dirty = true;
+    toast('Drag a corner to size the window. Then click it and press Share a tab.', 6000);
   }
   // Every 2 seconds: a picture of the chosen part, sent only if something in it changed.
   function liveTick(id) {
@@ -3443,7 +4228,12 @@
     let host = '';
     try { host = url ? new URL(url).host : ''; } catch { host = ''; }
     $('#lp-again').hidden = !!sh;
-    $('#lp-open').hidden = !!sh || !url;
+    // Always there: it opens the tab's page, or says there is no link to open.
+    const op = $('#lp-open');
+    op.hidden = false;
+    op.disabled = !url;
+    op.textContent = url ? 'Open the page' : 'There is no link';
+    op.title = url ? url : 'Paste the tab\u2019s link below, and this opens it';
     if (document.activeElement !== $('#lp-url')) $('#lp-url').value = url || '';
     $('#lp-note').textContent = sh
       ? 'Drag the box to choose what your students see; drag its edges or corners to change its size. They get a fresh picture every 2 seconds when it changes.'
@@ -3509,7 +4299,7 @@
   }
   function buildLivePanel() {
     for (const b of $$('#tools-pop [data-shape]')) b.addEventListener('click', () => { closePops(); startShape(b.dataset.shape); });
-    $('#live-btn').addEventListener('click', liveStart);
+    $('#live-btn').addEventListener('click', liveBlank);
     // Two buttons, because a browser lets a page do only one of these per click: open the page, then share its tab.
     $('#lp-open').addEventListener('click', () => {
       const im = liveCur && images.get(liveCur);
@@ -3546,12 +4336,22 @@
     $('#lp-video').addEventListener('loadedmetadata', layoutLivePanel);
     $('#lp-video').addEventListener('resize', layoutLivePanel);
     addEventListener('resize', layoutLivePanel);
-    $('#pic-live').addEventListener('click', () => { const im = picked(); if (im && im.live) openLivePanel(im.id); });
+    $('#pic-live').addEventListener('click', () => {
+      const im = picked();
+      if (!im || !im.live) return;
+      if (im.live.blank) liveStart(im.id);            // Chrome asks which tab (this click lets it)
+      else openLivePanel(im.id);
+    });
   }
 
   // ---------- toolbar ----------
   function buildToolbar() {
     for (const b of $$('#tool-buttons [data-tool]')) b.addEventListener('click', () => toolButton(b.dataset.tool));
+    for (const b of $$('#sel-pop [data-selby]')) b.addEventListener('click', () => {
+      selFree = b.dataset.selby === 'free';
+      store.set('rtn-class-selby', selFree ? 'free' : 'rect');
+      markSelBy();
+    });
     buildSkillMenu();
     const sw = $('#swatches');
     for (const [c, n] of COLORS) {
@@ -3622,7 +4422,7 @@
     pop.addEventListener('pointerdown', e => e.stopPropagation());
   }
   function closePops(keepStyle) {
-    for (const p of $$('.pop')) if (!(keepStyle && p.id === 'style-pop')) p.hidden = true;
+    for (const p of $$('.pop')) if (!(keepStyle && (p.id === 'style-pop' || p.id === 'sel-pop'))) p.hidden = true;
     for (const b of $$('[aria-haspopup]')) if (!(keepStyle && b.id === 'style-btn')) b.setAttribute('aria-expanded', 'false');
   }
   // Tapping elsewhere closes menus, but the colours stay open until their button is pressed again.
@@ -3634,6 +4434,7 @@
     if (t === 'skill' && !skillHook) return;
     if (capture && t !== 'snip') { const cap = capture; capture = null; cap.resolve(null); }
     if (t !== 'skill') skillDrop();
+    if (t !== 'card') cardMenuHide();
     if (t === 'skill' && skillHook) skillHook.open();
     const was = tgt().tool;
     if (textEdit && t !== 'text') closeText();
@@ -3642,6 +4443,7 @@
     tgt().tool = t;
     if (t !== was || (t !== 'select' && t !== 'win')) clearSel();
     if (!(t === 'pen' || t === 'hl')) closeStyle();
+    if (t !== 'select') $('#sel-pop').hidden = true;
     toolChanged();
   }
   // Pressing the pen or highlighter opens its colours; they stay open until that tool's button is pressed again.
@@ -3649,6 +4451,17 @@
   // Which ink the open colours are for: 'pen', 'hl', or null when they're closed.
   function styleFor() { const p = $('#style-pop'); return !p.hidden && (p.dataset.for === 'pen' || p.dataset.for === 'hl') ? p.dataset.for : null; }
   function toolButton(t) {
+    if (t === 'select' && canChooseTools()) {
+      // Like the colours: Rectangle or Free form, open until the select button is pressed again.
+      const pop = $('#sel-pop'), same = tgt().tool === t;
+      if (same && !pop.hidden) { pop.hidden = true; return; }
+      if (!same) setTool(t);
+      for (const p of $$('.pop')) if (p !== pop) p.hidden = true;
+      markSelBy();
+      pop.hidden = false;
+      positionPop(pop, $('#tool-buttons [data-tool="select"]'));
+      return;
+    }
     if ((t === 'pen' || t === 'hl') && canChooseTools()) {
       const pop = $('#style-pop'), same = tgt().tool === t;
       if (same && !pop.hidden) { closeStyle(); return; }
@@ -3799,9 +4612,9 @@
     const pen = role.host && rm.enabled;
     const mark = (b, on) => b.toggleAttribute('data-rm', !!(pen && on));
     for (const b of $$('#tool-buttons [data-tool]')) { b.setAttribute('aria-pressed', String(b.dataset.tool === me.tool)); mark(b, b.dataset.tool === rmT.tool); }
-    $('#tools-btn').setAttribute('aria-pressed', String(['shape', 'text', 'snip'].includes(me.tool)));
-    mark($('#tools-btn'), ['shape', 'text', 'snip'].includes(rmT.tool));
-    for (const [id, t] of [['#text-add', 'text'], ['#snip-add', 'snip']]) { const b = $(id); if (b) { b.setAttribute('aria-pressed', String(me.tool === t)); mark(b, rmT.tool === t); } }
+    $('#tools-btn').setAttribute('aria-pressed', String(['shape', 'text', 'snip', 'cover', 'card'].includes(me.tool)));
+    mark($('#tools-btn'), ['shape', 'text', 'snip', 'cover', 'card'].includes(rmT.tool));
+    for (const [id, t] of [['#text-add', 'text'], ['#snip-add', 'snip'], ['#cover-add', 'cover'], ['#card-add', 'card']]) { const b = $(id); if (b) { b.setAttribute('aria-pressed', String(me.tool === t)); mark(b, rmT.tool === t); } }
     for (const b of $$('#tools-pop [data-shape]')) { b.setAttribute('aria-pressed', String(me.tool === 'shape' && me.shape === b.dataset.shape)); mark(b, rmT.tool === 'shape' && rmT.shape === b.dataset.shape); }
     $('[data-tool="hand"]').hidden = viewLocked();
     for (const d of $$('.style-dot')) {
@@ -4701,33 +5514,10 @@
   //  - the contacts change partway through
   // Even then, the board only starts moving once the fingers have clearly moved (a small wobble does nothing).
   const RM_TOUCH = { penGap: 1500, pairGap: 400, pan: 0.05, pinch: 0.18 };
-  // A quick tap with two fingers undoes, with three fingers redoes: every finger lands within 0.4s, none slides far,
-  // all lift within 0.65s, and the pen has been away for a moment.
-  function rmTap(list, t) {
-    if (!tapUndo) { rm.tap = null; return; }
-    if (list.length) {
-      const tp = rm.tap || (rm.tap = { t0: t, max: 0, start: new Map(), bad: false });
-      if (list.length > tp.max) { if (t - tp.t0 > 400) tp.bad = true; tp.max = list.length; }
-      for (const p of list) {
-        const x = num(p[1]), y = num(p[2]) * RM_ASPECT, s = tp.start.get(p[0]);
-        if (!s) tp.start.set(p[0], [x, y]);
-        else if (Math.hypot(x - s[0], y - s[1]) > 0.03) tp.bad = true;
-      }
-      // A palm resting while writing: the pen is near, or was in the last 1.5 seconds.
-      if (rm.act || rm.ui || t - rm.penT < RM_TOUCH.penGap || (rm.tg && rm.tg.live)) tp.bad = true;
-      return;
-    }
-    const tp = rm.tap;
-    rm.tap = null;
-    if (!tp || tp.bad || t - tp.t0 > 650) return;
-    if (tp.max === 2) { undo(); toast('Undo (two fingers on the reMarkable)', 1400); LOG('tool', 'Undo: two-finger tap on the reMarkable'); }
-    else if (tp.max === 3) { redo(); toast('Redo (three fingers on the reMarkable)', 1400); LOG('tool', 'Redo: three-finger tap on the reMarkable'); }
-  }
   function rmTouch(m) {
     if (!rm.view || !rm.scr) return;
     const list = Array.isArray(m.pts) ? m.pts : [];
     const t = Date.now();
-    rmTap(list, t);
     if (!list.length) { rm.tg = null; rm.tlock = false; rm.t0 = 0; return; }
     if (!rm.t0) rm.t0 = t;
     const lock = () => { rm.tg = null; rm.tlock = true; };
@@ -4946,7 +5736,7 @@
     if (m) hostSendTo(p, { t: 'pvdev', sw: m.sw, sh: m.sh, dev: m.dev || null });
     if (first) return;
     hostSendTo(p, { t: 'settings', settings: p.settings });
-    if (p.view && !p.settings.follow) sendView(p); else placeAtMyView(p);
+    if (p.view && !p.settings.follow) sendView(p); else placeAtMyView(p, !p.settings.follow);
   }
   function previewsSync() { for (const p of pvWins.values()) previewSync(p); }
   function openPreview(st) {
@@ -5036,7 +5826,6 @@
     }
     if (P && PAPER[P.paper] && !(saved && saved.page)) page.paper = [P.paper];   // a new canvas: the paper from Settings
     rm.enabled = P ? !!P.rmAuto : true;   // the reMarkable pen is looked for when a canvas opens, if Settings say so
-    tapUndo = !(P && P.rmTap === false);  // Settings › a quick tap with two fingers undoes
     startApp();
     buildPaperMenu();
     buildLayers();
@@ -5051,6 +5840,10 @@
     tmRender(); lsRender();
     for (const o of (saved && saved.images) || []) { const im = mkImage(o); if (im && !images.has(im.id)) images.set(im.id, im); }
     for (const o of (saved && saved.shapes) || []) { const s = cleanShape(o); if (s) shapes.set(s.id, s); }
+    for (const o of (saved && saved.covers) || []) { const c = cleanCover(o); if (c) covers.set(c.id, c); }
+    for (const o of (saved && saved.cards) || []) { const c = cleanCard(o); if (c) cards.set(c.id, c); }
+    cardMem = (Array.isArray(saved && saved.cardMem) ? saved.cardMem : []).filter(m => m && Array.isArray(m.ids) && m.ids.length && Array.isArray(m.other))
+      .map(m => ({ pg: clamp(Math.round(num(m.pg)), 0, MAX_PAGES - 1), ids: m.ids.map(String), rx: num(m.rx), ry: num(m.ry), other: m.other.filter(o => o && typeof o === 'object' && !o.on) }));
     // Every layer something sits on is there.
     for (const o of [...strokes.values(), ...images.values(), ...shapes.values()]) if (o.ly && o.ly >= lyCount(o.pg)) { fillLys(); page.lys[o.pg] = o.ly + 1; }
     buildLivePanel();
@@ -5304,12 +6097,40 @@
         const shape = [st.sw, st.sh].join();
         st.sw = clamp(num(m.sw, st.sw), 100, 5000); st.sh = clamp(num(m.sh, st.sh), 100, 5000);
         // Its window changed size: show the same part of the board again, fitted to the new size.
-        if (shape !== [st.sw, st.sh].join()) { clearTimeout(st.refitT); st.refitT = setTimeout(() => { if (st.view && !st.settings.follow) sendView(st); else placeAtMyView(st); }, 250); }
+        if (shape !== [st.sw, st.sh].join()) { clearTimeout(st.refitT); st.refitT = setTimeout(() => { if (st.view && !st.settings.follow) sendView(st); else placeAtMyView(st, !st.settings.follow); }, 250); }
       }
       return;
     }
     const own = id => typeof id === 'string' && id.startsWith(st.sid + ':');
     switch (m.t) {
+      case 'cardink': {
+        const c = cards.get(String(m.id || ''));
+        if (!c || st.settings.paused || !st.settings.cardWrite) { if (c) hostSendTo(st, { t: 'card', c: cardWire(c) }); break; }
+        const back = !!m.back, side = back ? c.back : c.strokes;
+        const add = (Array.isArray(m.add) ? m.add : []).slice(0, 50).filter(o => o && typeof o === 'object' && own(o.id) && !o.on)
+          .map(o => ({ ...plain(mkStroke({ ...o, by: st.sid, pg: c.pg })) }));
+        const del = (Array.isArray(m.del) ? m.del : []).map(String).map(id => side.find(o => o.id === id)).filter(o => o && o.by === st.sid);
+        for (const o of add) delete o.ly;
+        cardInk(c.id, add, del, back);
+        break;
+      }
+      case 'cardflip': {
+        const c = cards.get(String(m.id || ''));
+        if (!c) break;
+        if (st.settings.paused) { hostSendTo(st, { t: 'cardflip', id: c.id, flip: c.flip }); break; }
+        if (c.flip !== !!m.flip) { c.flip = !!m.flip; c.ft = now(); }
+        hostBroadcast({ t: 'cardflip', id: c.id, flip: c.flip }, st);
+        dirty = true; save();
+        break;
+      }
+      case 'cardmv': {
+        const c = cards.get(String(m.id || ''));
+        if (!c || cardHeld === c.id || st.settings.paused) break;      // the teacher has hold of it: the teacher wins
+        c.dx = r2(clamp(num(m.dx), -1e5, 1e5)); c.dy = r2(clamp(num(m.dy), -1e5, 1e5));
+        hostBroadcast({ t: 'cardmv', id: c.id, dx: c.dx, dy: c.dy }, st);
+        dirty = true; save();
+        break;
+      }
       case 'pong': {
         const r = Date.now() - num(m.ts, -1);
         if (m.ts != null && r >= 0 && r < 60000) { st.rtt = st.rtt ? st.rtt * 0.6 + r * 0.4 : r; showSig(st); }
@@ -5326,6 +6147,7 @@
           s.color = t.color;
         }
         strokes.set(s.id, s);
+        cardLiveCheck(s);
         hostBroadcast({ t: 'begin', s: plain(s) }, st);      // the other students see it too
         dirty = true; save();
         break;
@@ -5585,10 +6407,13 @@
     if (st.conn !== conn) return;
     sendStrokes(m => hostSendTo(st, m), [...strokes.values()]);
     for (const s of shapes.values()) hostSendTo(st, { t: 'shape', s });
+    for (const c of covers.values()) hostSendTo(st, { t: 'cover', c });
+    for (const c of cards.values()) hostSendTo(st, { t: 'card', c: cardWire(c) });
+    if (tt) hostSendTo(st, { t: 'tt', s: ttWire() });
     for (const [id, m] of liveMsgs) { const im = images.get(id); if (im && im.live) hostSendTo(st, m); }
     hostSendTo(st, { t: 'time', tm: tmWire() });
     hostSendTo(st, { t: 'lesson', ls: lsWire() });
-    if (st.view && !st.settings.follow) sendView(st); else placeAtMyView(st);
+    if (st.view && !st.settings.follow) sendView(st); else placeAtMyView(st, !st.settings.follow);
   }
 
   function knock(st) {
@@ -5650,9 +6475,20 @@
   // Bring a student to the teacher's view: the corner of their window lines up with the top-left corner of the
   // reMarkable page (or of what the teacher can see), as big as fits. Their own buttons show as outlines in
   // their box on the teacher's screen, so the teacher can see what those cover.
-  function placeAtMyView(st) {
-    const R = targetRect();
+  // whole: where a student starts, and Bring to my view: all of the teacher's screen (not just the reMarkable page),
+  // centred on it, so they see everything the teacher sees (and a little more, if their screen is a different shape).
+  function placeAtMyView(st, whole = false) {
     const sw = st.sw || 400, sh = st.sh || 700;
+    if (whole) {
+      const R = { x: cam.x, y: cam.y, w: W / cam.z, h: H / cam.z };
+      const k = clamp(Math.max(R.w / sw, R.h / sh), 1 / MAX_Z, 1 / MIN_Z);
+      st.view = { x: R.x + (R.w - sw * k) / 2, y: R.y + (R.h - sh * k) / 2, w: sw * k, h: sh * k };
+      sendView(st);
+      dirty = true;
+      save();
+      return;
+    }
+    const R = targetRect();
     const k = clamp(Math.min(R.w / sw, R.h / sh), 1 / MAX_Z, 1 / MIN_Z);   // board units per student pixel
     st.view = { x: R.x, y: R.y, w: sw * k, h: sh * k };
     sendView(st);
@@ -6397,6 +7233,9 @@
       time: { ...tmWire(), saved: Date.now() },
       lesson: lesson.end ? { start: lesson.start, end: lesson.end, on: lesson.on } : null,
       shapes: [...shapes.values()].map(shCopy),
+      covers: [...covers.values()],
+      cards: [...cards.values()].map(cardWire),
+      cardMem: (cardMemTidy(), cardMem),
     };
   }
   async function doSave() {
@@ -6478,7 +7317,7 @@
     $('#bring-all').addEventListener('click', () => {
       const list = [...students.values()].filter(s => s.admitted && s.online);
       if (!list.length) { toast('Nobody is in the classroom right now.'); return; }
-      list.forEach(placeAtMyView);
+      for (const st of list) placeAtMyView(st, true);   // all of the teacher's screen
     });
 
     const tools = $('#ctl-tools');
@@ -6507,6 +7346,7 @@
     $('#ctl-locktools').addEventListener('change', e => setFor({ lockTools: e.target.checked }));
     $('#ctl-lockview').addEventListener('change', e => setFor({ lockView: e.target.checked }));
     $('#ctl-paused').addEventListener('change', e => setFor({ paused: e.target.checked }));
+    $('#ctl-cardwrite').addEventListener('change', e => setFor({ cardWrite: e.target.checked }));
     const withSel = fn => () => { const st = students.get(selected); if (st) fn(st); };
     $('#ctl-jump').addEventListener('click', withSel(findStudent));
     $('#show-ptrs').checked = showPtrs;
@@ -6519,7 +7359,7 @@
     });
     $('#ctl-follow').addEventListener('change', e => { const st = students.get(selected); if (st) setFollow([st], e.target.checked); });
     $('#ctl-share').addEventListener('change', e => { const st = students.get(selected); if (st) setShare(st, e.target.checked); });
-    $('#ctl-bring').addEventListener('click', withSel(st => { if (!st.online) toast(`${st.name} is offline.`); else placeAtMyView(st); }));
+    $('#ctl-bring').addEventListener('click', withSel(st => { if (!st.online) toast(`${st.name} is offline.`); else placeAtMyView(st, true); }));
     $('#ctl-clear').addEventListener('click', withSel(clearStudent));
     $('#ctl-remove').addEventListener('click', withSel(removeStudent));
     setPanel(!solo && innerWidth > 700);
@@ -6548,7 +7388,7 @@
     const st = students.get(selected);
     if (!st) return;
     if (patch.tool) st.settings.tool = { ...st.settings.tool, ...patch.tool };
-    for (const k of ['lockTools', 'lockView', 'paused']) if (k in patch) st.settings[k] = patch[k];
+    for (const k of ['lockTools', 'lockView', 'paused', 'cardWrite']) if (k in patch) st.settings[k] = patch[k];
     hostSendTo(st, { t: 'settings', settings: st.settings });
     refreshPanel();
     save();
@@ -6632,6 +7472,7 @@
     $('#ctl-locktools').checked = s.lockTools;
     $('#ctl-lockview').checked = s.lockView;
     $('#ctl-paused').checked = s.paused;
+    $('#ctl-cardwrite').checked = !!s.cardWrite;
   }
 
   // =====================================================================
@@ -6812,7 +7653,7 @@
         strokes.clear(); lasers.clear(); images.clear(); imgEls.clear(); srcKeys.clear(); undoStack.length = 0; redoStack.length = 0;
         tmApply({ on: false });
         lsApply(null);
-        shapes.clear();
+        shapes.clear(); covers.clear(); coverFades.clear(); cards.clear(); ttShow(null);
         imgsChanged();
         if (m.page) changePage(num(m.page.cur), num(m.page.count, 1), m.page.paper, m.page.lys);
         student.color = m.color || '';
@@ -6833,7 +7674,7 @@
       case 'denied': leave('Not right now', `${TEACHER} didn't let you in this time. Check with ${TEACHER}, then try again.`); return;
       case 'kicked': leave('You have left the classroom', `${TEACHER} closed your spot on the board. Thanks for working with me!`); return;
       case 'add': for (const o of m.strokes || []) if (!strokes.has(o.id)) strokes.set(o.id, mkStroke(o)); break;
-      case 'begin': if (m.s && !strokes.has(m.s.id)) strokes.set(m.s.id, mkStroke(m.s)); break;
+      case 'begin': if (m.s && !strokes.has(m.s.id)) { const s = mkStroke(m.s); strokes.set(s.id, s); cardLiveCheck(s); } break;
       case 'pts': { const s = strokes.get(m.id); if (s) addPts(s, numArr(m.p), m.ws ? numArr(m.ws) : null); break; }
       case 'repts': { const s = strokes.get(m.id); if (s) { setW(s, m.w); setPts(s, numArr(m.p), m.ws ? numArr(m.ws) : null); } break; }
       case 'move': moveStrokes((m.ids || []).map(id => strokes.get(id)).filter(Boolean), num(m.dx), num(m.dy)); break;
@@ -6917,6 +7758,33 @@
       case 'lesson': lsApply(m.ls); scheduleReport(); break;
       case 'shape': { const s = cleanShape(m.s); if (s) shapes.set(s.id, s); break; }
       case 'shapedel': for (const id of m.ids || []) shapes.delete(id); break;
+      case 'cover': { const c = cleanCover(m.c); if (c) { covers.set(c.id, c); coverFades.delete(c.id); } break; }
+      case 'uncover': { const c = covers.get(String(m.id || '')); if (c) { covers.delete(c.id); coverFades.set(c.id, { c, t0: now() }); } break; }
+      case 'card': {
+        const c = cleanCard(m.c), was = c && cards.get(c.id);
+        if (c) { if (was) c.ft = was.flip !== c.flip ? now() : was.ft; cards.set(c.id, c); }
+        break;
+      }
+      case 'cardflip': {
+        const c = cards.get(String(m.id || ''));
+        if (c && c.flip !== !!m.flip) { c.flip = !!m.flip; c.ft = now(); }
+        break;
+      }
+      case 'carddel': for (const id of m.ids || []) cards.delete(String(id)); break;
+      case 'tt': {
+        const s = m.s, ok = v => Number.isInteger(v) && v >= 0 && v <= 12, n = v => Number.isFinite(v);
+        ttShow(s && ok(s.a) && ok(s.b) && Number.isInteger(s.pg) && n(s.x) && n(s.y) && s.w > 0 && s.h > 0
+          ? { pg: s.pg, x: s.x, y: s.y, w: s.w, h: s.h, a: s.a, b: s.b, flip: !!s.flip } : null);
+        break;
+      }
+      case 'cardmv': {
+        const c = cards.get(String(m.id || ''));
+        if (!c) break;
+        c.dx = r2(clamp(num(m.dx), -1e5, 1e5)); c.dy = r2(clamp(num(m.dy), -1e5, 1e5));
+        // The teacher moved the card this student is holding: the teacher wins.
+        if (act && act.kind === 'card' && act.c === c) act = { kind: 'none', pid: act.pid };
+        break;
+      }
       case 'lvf': { const im = images.get(m.id); if (im && im.live && typeof m.src === 'string' && SRC_RE.test(m.src)) setLiveFrame(m.id, m.src); break; }
       case 'imgdel': for (const id of m.ids || []) { images.delete(id); dropEls(id); liveFrames.delete(id); } imgsChanged(); break;
       case 'lymerge': lyMerge(clamp(Math.round(num(m.pg)), 0, page.count - 1), Math.round(num(m.from)), Math.round(num(m.to))); break;
@@ -6945,6 +7813,7 @@
     if (locks.share && !wasShare) toast(`${TEACHER} is writing with you. You can erase what ${TEACHER} writes now.`, 5000);
     locks.tools = !!s.lockTools;
     locks.view = !!s.lockView;
+    locks.cardWrite = !!s.cardWrite;
     locks.paused = !!s.paused;
     if (s.tool) {
       me.tool = STUDENT_TOOLS.includes(s.tool.type) ? s.tool.type : 'pen';
@@ -7132,7 +8001,7 @@
         <button type="button" data-tool="hl" aria-label="Highlighter" title="Highlighter (H)"><svg viewBox="0 0 24 24"><path d="M9 14l-4 4v2h5l2-2"/><path d="M9 14l3 3 8-8-3-3z"/><path d="M4 22h16" opacity=".5"/></svg></button>
         <button type="button" data-tool="eraser" aria-label="Eraser" title="Eraser (E)"><svg viewBox="0 0 24 24"><path d="M8 20h12"/><path d="M4.5 15.5l9-9a2 2 0 012.8 0l2.2 2.2a2 2 0 010 2.8L11 19H8z"/><path d="M9.5 10.5l5 5"/></svg></button>
         <button type="button" data-tool="laser" aria-label="Laser pointer" title="Laser pointer (L)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg></button>
-        <button type="button" data-tool="select" aria-label="Select writing" title="Select writing and math (S): draw a loop around it, then drag, turn or resize it"><svg viewBox="0 0 24 24"><rect x="2.5" y="3" width="13" height="10.5" rx="1" stroke-dasharray="2.2 2.4"/><path d="M14.6 13.6l3.5 1.3 4.2 4.2a1.5 1.5 0 01-2.1 2.1l-4.2-4.2z"/><path d="M18.1 14.9l-2.1 2.1"/></svg></button>
+        <button type="button" data-tool="select" aria-label="Select writing" title="Select writing and math (S): drag a box (or draw a loop) around it, then drag, turn or resize it"><svg viewBox="0 0 24 24"><rect x="2.5" y="3" width="13" height="10.5" rx="1" stroke-dasharray="2.2 2.4"/><path d="M14.6 13.6l3.5 1.3 4.2 4.2a1.5 1.5 0 01-2.1 2.1l-4.2-4.2z"/><path d="M18.1 14.9l-2.1 2.1"/></svg></button>
         <button type="button" data-tool="win" class="host-only" aria-label="Move windows" title="Move, size and crop pictures, PDFs and shared tabs (W)"><svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="15" height="12" rx="1.5"/><path d="M3 8.5h15"/><path d="M14.5 14.5l6 6M20.5 16.5v4h-4"/></svg></button>
         <button type="button" data-tool="skill" class="host-only" aria-label="Skill check" title="Skill check: mark the problem, then each step" hidden><svg viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/></svg></button>
         <button type="button" data-tool="hand" aria-label="Move the board" title="Move the board (V, or hold Space)"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/></svg></button>
@@ -7154,20 +8023,54 @@
       <button type="button" data-k="discard" class="sk-m-x">Discard</button>
     </div>
 
+    <div id="card-menu" class="skill-menu card-menu host-only" role="menu" aria-label="Cards" hidden>
+      <p class="card-m-t"></p>
+      <button type="button" data-k="flip" class="card-m-flip">Flip this card</button>
+      <button type="button" data-k="drop" class="card-m-drop"></button>
+      <button type="button" data-k="back" class="card-m-back"></button>
+      <button type="button" data-k="x" class="sk-m-x">Close</button>
+    </div>
+
     <div id="style-pop" class="pop" hidden>
       <div id="swatches" class="swatches" aria-label="Colour"></div>
       <div id="sizes" class="sizes" aria-label="Thickness"></div>
     </div>
 
+    <div id="sel-pop" class="pop sel-pop" hidden>
+      <div class="region-pick" role="group" aria-label="Select with">
+        <button type="button" data-selby="rect" aria-pressed="true">Rectangle</button><button type="button" data-selby="free" aria-pressed="false">Free form</button>
+      </div>
+    </div>
+
     <div id="tools-pop" class="pop menu host-only" hidden>
       <div class="pop-title">Math</div>
-      <button type="button" data-shape="axes">Coordinate axes <span class="menu-note">drag a box</span></button>
-      <button type="button" data-shape="circle">Circle <span class="menu-note">centre, then radius</span></button>
-      <button type="button" data-shape="poly">Polygon <span class="menu-note">tap each corner</span></button>
+      <button type="button" data-shape="axes" title="Drag a box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21V3M3 12h18"/><path d="M9.6 5.4L12 3l2.4 2.4M18.6 9.6L21 12l-2.4 2.4"/><path d="M7.5 10.8v2.4M16.5 10.8v2.4M10.8 7.5h2.4M10.8 16.5h2.4"/></svg>Coordinate axes</button>
+      <button type="button" data-shape="circle" title="The centre, then the radius"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 12h8.5"/><circle cx="12" cy="12" r=".6" fill="currentColor"/></svg>Circle</button>
+      <button type="button" data-shape="poly" title="Tap each corner"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2l8.6 6.2-3.3 10.2H6.7L3.4 9.4z"/></svg>Polygon</button>
+      <button type="button" id="tt-add" title="0 to 12"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.8" y="5.5" width="18.4" height="13" rx="2.6"/><path d="M9.6 9.6l4.8 4.8M14.4 9.6l-4.8 4.8"/></svg>Times-table cards</button>
       <div class="pop-title menu-sep">On the board</div>
-      <button type="button" id="text-add">Text <span class="menu-note">Times New Roman</span></button>
-      <button type="button" id="snip-add">Snip <span class="menu-note">copy part of the board</span></button>
-      <button type="button" id="live-btn">Share a browser tab <span class="menu-note">live, in a window</span></button>
+      <button type="button" id="text-add" title="Times New Roman"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7V4.5h14V7M12 4.5v15M9 19.5h6"/></svg>Text</button>
+      <button type="button" id="snip-add" title="Copy part of the board"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6.5" cy="7" r="2.6"/><circle cx="6.5" cy="17" r="2.6"/><path d="M8.7 8.4L20 16.5M8.7 15.6L20 7.5"/></svg>Snip</button>
+      <button type="button" id="live-btn" title="Live, in a window"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.8" y="4.5" width="18.4" height="15" rx="2.2"/><path d="M2.8 8.6h18.4"/><path d="M10.2 11.6l4.6 2.7-4.6 2.7z"/></svg>Share a browser tab</button>
+      <div class="pop-title menu-sep">Hide and cards</div>
+      <div class="region-pick" role="group" aria-label="Mark out with">
+        <button type="button" data-region="box">Box</button><button type="button" data-region="free">Free form</button>
+      </div>
+      <button type="button" id="cover-add" title="Reveal it later"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.6 12S6 5.8 12 5.8 21.4 12 21.4 12 18 18.2 12 18.2 2.6 12 2.6 12z"/><circle cx="12" cy="12" r="2.7"/><path d="M4.5 19.5l15-15"/></svg>Hide writing</button>
+      <button type="button" id="card-add" title="Writing you can both drag"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3.6" width="13.4" height="10.4" rx="2"/><path d="M4 8.2v9.6a2 2 0 002 2h11.2"/></svg>Cards</button>
+    </div>
+    <div id="cover-btns" class="cover-btns host-only"></div>
+    <dialog id="tt-dlg" class="tt-dlg host-only" aria-labelledby="tt-h">
+      <div class="tt-head"><h2 id="tt-h">Times-table cards</h2><button type="button" id="tt-close" class="x" aria-label="Close">×</button></div>
+      <p class="tt-note">Pick the facts to practise: click a square, or drag across several and choose to include them or leave them out. A number along the top or side picks its whole row or column. <span id="tt-heat"></span></p>
+      <div id="tt-grid" class="tt-grid"></div>
+      <div id="tt-pick" class="tt-pick" hidden><span id="tt-pick-n"></span><button type="button" id="tt-in" class="tt-in">Include</button><button type="button" id="tt-out">Leave out</button></div>
+      <div id="tt-key" class="tt-key"><span><i class="tt-k0"></i>Not practised</span><span><i class="tt-k1"></i>Under half right</span><span><i class="tt-k2"></i>Half or more</span><span><i class="tt-k3"></i>4 in 5 or more</span></div>
+      <div class="tt-foot"><button type="button" id="tt-none" class="chip">Clear</button><button type="button" id="tt-all" class="chip">All</button><span id="tt-n" class="tt-n"></span><button type="button" id="tt-go" class="btn">Start</button></div>
+    </dialog>
+    <div id="tt-ctl" class="tt-ctl host-only" hidden>
+      <button type="button" id="tt-turn">Flip</button><button type="button" id="tt-ok" class="tt-ok">Correct</button><button type="button" id="tt-miss" class="tt-miss">Wrong</button><button type="button" id="tt-end">End</button>
+      <span id="tt-count" class="tt-count"></span>
     </div>
     <div id="text-bar" class="text-bar host-only" role="toolbar" aria-label="Text size" hidden>
       <span class="tx-label">Text size</span>
@@ -7231,7 +8134,7 @@
       <div class="lp-row">
         <button id="lp-whole" type="button" class="chip">Whole tab</button>
         <button id="lp-stop" type="button" class="chip lp-stop">Stop sharing</button>
-        <button id="lp-open" type="button" class="chip" hidden>Open the page</button>
+        <button id="lp-open" type="button" class="chip">Open the page</button>
         <button id="lp-again" type="button" class="chip lp-again" hidden>Share a tab</button>
       </div>
       <label class="lp-link">Link <input id="lp-url" type="url" placeholder="The tab's link, so Share again can open it" autocomplete="off" spellcheck="false"></label>
@@ -7275,6 +8178,7 @@
           <label class="toggle"><input type="checkbox" id="ctl-locktools"> Lock their tools</label>
           <label class="toggle"><input type="checkbox" id="ctl-lockview"> Lock their view (only you move it)</label>
           <label class="toggle"><input type="checkbox" id="ctl-paused"> Pencils down (pause their pen)</label>
+          <label class="toggle"><input type="checkbox" id="ctl-cardwrite"> They can write on cards</label>
         </div>
         <div class="ctl-card">
           <div class="ctl-label">Actions</div>

@@ -26,7 +26,7 @@
   const $ = (s, root = document) => root.querySelector(s);
   // Questions on the page itself (ask.js), never the browser's own boxes, which freeze the page while they wait.
   const ask = (t, o = {}) => {
-    const m = /^(Delete|Remove|Clear|Throw away|Merge|Discard)/.exec(t);
+    const m = /^(Delete|Remove|Clear|Throw away|Merge|Discard)\b/.exec(t);
     return window.RTNAsk.ask(t, Object.assign(m ? { ok: m[1], danger: m[1] !== 'Merge' } : { ok: 'Yes' }, o));
   };
   const askText = (t, v = '') => window.RTNAsk.text(t, v);
@@ -246,6 +246,7 @@
       prefs: c.prefs && typeof c.prefs === 'object' ? tidyPrefs(c.prefs) : null,
       // Each lesson taught (the lesson bar started on a canvas): { start, end, canvas }.
       lessons: Array.isArray(c.lessons) ? c.lessons.filter(l => l && l.start > 0) : [],
+      facts: tidyFacts(c.facts),
       traits: Object.fromEntries(['str', 'grow', 'weak'].map(k => [k, c.traits && Array.isArray(c.traits[k]) ? c.traits[k].map(cleanTag).filter(Boolean) : []])),
     };
   }
@@ -270,7 +271,33 @@
     o = o && typeof o === 'object' ? o : {};
     return { stu: tidyStu(o.stu), praise: !!o.praise,
       phrases: Array.isArray(o.phrases) ? o.phrases.map(v => String(v || '').replace(/\s+/g, ' ').trim().slice(0, 40)).filter(Boolean) : PRAISE.slice(),
-      showChecks: 'showChecks' in o ? !!o.showChecks : true, stuPics: 'stuPics' in o ? !!o.stuPics : true };
+      showChecks: 'showChecks' in o ? !!o.showChecks : true, stuPics: 'stuPics' in o ? !!o.stuPics : true,
+      // Times-table cards: how many of the last practice sessions the heat map is made from.
+      factDays: Math.max(1, Math.min(30, Math.round(Number(o.factDays)) || 3)) };
+  }
+  // Times-table cards, practised in a classroom: { 'YYYY-MM-DD': { '7x8': [right, wrong] } }, the last 90 days kept.
+  function tidyFacts(f) {
+    if (!f || typeof f !== 'object') return {};
+    const out = {};
+    for (const day of Object.keys(f).filter(d => /^\d{4}-\d\d-\d\d$/.test(d)).sort().slice(-90)) {
+      const o = {};
+      for (const [k, v] of Object.entries(f[day] || {})) if (/^(\d|1[0-2])x(\d|1[0-2])$/.test(k) && Array.isArray(v)) o[k] = [Math.max(0, v[0] | 0), Math.max(0, v[1] | 0)];
+      out[day] = o;
+    }
+    return out;
+  }
+  // The heat map: right and wrong for each fact over the classroom's last few practice sessions (days practised).
+  function factStats(c) {
+    const f = c.facts || {}, out = {};
+    for (const day of Object.keys(f).sort().slice(-classPrefs(c).factDays))
+      for (const [k, [r, w]] of Object.entries(f[day])) { const e = out[k] || (out[k] = [0, 0]); e[0] += r; e[1] += w; }
+    return out;
+  }
+  function recordFact(c, a, b, ok) {
+    const day = isoDay(), f = c.facts || (c.facts = {}), d = f[day] || (f[day] = {}), k = `${a}x${b}`;
+    const e = d[k] || (d[k] = [0, 0]);
+    e[ok ? 0 : 1]++;
+    saveSoon(c);
   }
   const mainPrefs = () => tidyPrefs({ stu: MAIN.settings.stu, praise: MAIN.settings.praise, phrases: MAIN.settings.phrases });
   function classPrefs(c) {
@@ -291,7 +318,7 @@
       pen: one(o.pen, cols, '#1d1b2e'), penSize: size(o.penSize, 1),
       hl: one(o.hl, cols, '#f5c400'), hlSize: size(o.hlSize, 1),
       paper: one(o.paper, papers, B.defaultPaper),
-      rmAuto: !!o.rmAuto, rmTap: 'rmTap' in o ? !!o.rmTap : true,
+      rmAuto: !!o.rmAuto,
       lessonMin: Number.isFinite(+o.lessonMin) && +o.lessonMin >= 5 ? Math.min(240, Math.round(+o.lessonMin)) : 50,
       mouseTool: one(o.mouseTool, START_TOOLS.map(t => t[0]), 'pen'), rmTool: one(o.rmTool, START_TOOLS.map(t => t[0]), 'pen'),
       name: cleanName(o.name),
@@ -761,6 +788,8 @@
       prefs: { ...MAIN.settings, stu: classPrefs(c).stu },
       // The classroom's ⚙: may the student add pictures (each waits for the teacher to accept it)?
       stuPics: () => classPrefs(c).stuPics,
+      // Times-table cards: the heat map, and each card marked right or wrong.
+      facts: { stats: () => factStats(c), days: () => classPrefs(c).factDays, record: (a, b, ok) => recordFact(c, a, b, ok) },
       room: c.code,
       title: `${nameOf(c)} · ${info.name}`,
       canvas: `${c.code}/${id}`,
@@ -813,7 +842,7 @@
   // Students (the board's own), Notes, Resources, Files and the skill check all sit on the right, side by side,
   // Students outermost.
   // On a small screen they come up from the bottom, so only one at a time.
-  const PANELS = ['panel', 'notes-panel', 'res-panel', 'files-panel', 'skill-panel'];
+  const PANELS = ['panel', 'notes-panel', 'lib-panel', 'skill-panel'];
   // Close a panel the way its own button would.
   function closePanel(id) {
     if (id === 'panel') $('#panel-close').click();
@@ -868,13 +897,11 @@
     const stu = $('#panel');
     for (const p of [stu]) if (p) new MutationObserver(layoutPanels).observe(p, { attributes: true, attributeFilter: ['hidden'] });
     $('#panel-btn').addEventListener('click', () => {
-      if (narrow() && !stu.hidden) for (const id of ['notes-panel', 'res-panel', 'files-panel', 'skill-panel']) if ($('#' + id) && !$('#' + id).hidden) closePanel(id);
+      if (narrow() && !stu.hidden) for (const id of ['notes-panel', 'lib-panel', 'skill-panel']) if ($('#' + id) && !$('#' + id).hidden) closePanel(id);
     });
     addEventListener('resize', layoutPanels);
     buildNotesPanel(c);
-    buildLibPanel(R, 'res-panel', 'Resources', 'Your resources', 'No resources yet. Add them from Resources, on the left.');
-    buildLibPanel(L, 'files-panel', 'Files', "This classroom's files", 'No files yet. Drop pictures or PDFs on the board, or add them on the classroom\'s page.',
-      '<label class="toggle small-toggle rp-only"><input type="checkbox"> Only this whiteboard</label>');
+    buildLibrary(L);
     const sk = buildSkillPanel(c);
     // The Skill check window has a button of its own, beside Notes, Resources and Files.
     const skBtn = el('button', { id: 'skill-panel-btn', type: 'button', class: 'chip', 'aria-expanded': 'false', 'aria-controls': 'skill-panel', title: 'Skill checks for this classroom' }, 'Skill check');
@@ -932,36 +959,57 @@
     refreshTodos();
   }
 
-  // A library on the board, folder by folder: drag a file onto the board, or click it to add it where you're looking.
+  // The Library on the board: your resources, this classroom's files, and your question bank, one at a time (picked
+  // at the top). Clicking anything opens its preview first, with Add to the board and Delete; dragging one onto the
+  // board still drops it there. A lesson board has no classroom, so no Files.
   let boardCanvas = null;                  // the canvas open on the board
-  function buildLibPanel(L, id, label, title, empty, extra = '') {
-    const { panel, setOpen } = sidePanel(boardClass, id, label, title, `
-      <p class="muted rp-hint">Drag one onto the board, or click it to add it where you're looking.</p>${extra}
+  function buildLibrary(L) {
+    const tabs = [['res', 'Resources'], ...(L ? [['files', 'Files']] : []), ['qb', 'Question bank']];
+    const { panel, setOpen } = sidePanel(boardClass, 'lib-panel', 'Library', L ? "Your resources, this classroom's files and your question bank" : 'Your resources and your question bank', `
+      <div class="seg lib-tabs" role="group" aria-label="Show">${tabs.map(([k, n]) => `<button type="button" data-tab="${k}">${n}</button>`).join('')}</div>
+      ${tabs.map(([k]) => `<div class="lib-sec" data-sec="${k}" hidden></div>`).join('')}`);
+    if (!L) $('.sp-class', panel).remove();
+    mountLibList($('[data-sec="res"]', panel), R, 'res-panel', 'Resources', 'No resources yet. Add them from Resources, on the left.');
+    if (L) mountLibList($('[data-sec="files"]', panel), L, 'files-panel', 'Files', 'No files yet. Drop pictures or PDFs on the board, or add them on the classroom\'s page.',
+      '<label class="toggle small-toggle rp-only"><input type="checkbox"> Only this whiteboard</label>');
+    mountQBank($('[data-sec="qb"]', panel));
+    let tab = localStorage.getItem('rtn-teach-lib-tab') || 'res';
+    if (!tabs.some(([k]) => k === tab)) tab = 'res';
+    const show = () => {
+      for (const b of $$('.lib-tabs button', panel)) b.setAttribute('aria-pressed', String(b.dataset.tab === tab));
+      for (const s of $$('.lib-sec', panel)) s.hidden = s.dataset.sec !== tab;
+    };
+    for (const b of $$('.lib-tabs button', panel)) b.addEventListener('click', () => { tab = b.dataset.tab; localStorage.setItem('rtn-teach-lib-tab', tab); show(); });
+    show();
+    return { panel, setOpen };
+  }
+  // One library in the Library window, folder by folder.
+  function mountLibList(sec, L, id, label, empty, extra = '') {
+    sec.innerHTML = `<p class="muted rp-hint">Click one to look at it first, or drag it onto the board.</p>${extra}
       <input class="search rp-q" type="search" placeholder="Search by name or tag…" autocomplete="off" aria-label="Search ${label.toLowerCase()}">
       <div class="rp-folders"></div>
-      <p class="muted rp-none" hidden>${empty}</p>`);
-    if (L === R) $('.sp-class', panel).remove();
+      <p class="muted rp-none" hidden>${empty}</p>`;
+    const panel = sec;
     const q = $('.rp-q', panel), box = $('.rp-folders', panel), none = $('.rp-none', panel), only = $('.rp-only input', panel);
     let keep = urlPool(id);
-    const filter = () => (only && only.checked ? it => partsOf(it).some(p => (p.canvas || '') === boardCanvas) : () => true);
+    // Questions cut from a resource are not resources of their own here: they are in the Question bank.
+    const filter = () => (only && only.checked ? it => partsOf(it).some(p => (p.canvas || '') === boardCanvas) : it => !isClip(it));
     const items = list => {
       const ul = el('ul', { class: 'rp-items' });
       for (const it of list) {
         const li = el('li');
-        const b = el('button', { type: 'button', class: 'rp-item', draggable: 'true', title: `${it.name}: drag onto the board, or click to add it` });
+        const b = el('button', { type: 'button', class: 'rp-item', draggable: 'true', title: `${it.name}: click to look at it, or drag it onto the board` });
         const th = el('span', { class: 'rp-thumb' });
         thumbInto(th, L, it, keep);
         b.append(th, el('span', { class: 'rp-name' }, it.name));
         if (isStack(it)) b.title = `${it.name}: a stack of ${partsOf(it).length}, added as one picture you page through`;
         b.addEventListener('dragstart', e => { e.dataTransfer.setData(RES_TYPE, L.key + '#' + it.id); e.dataTransfer.effectAllowed = 'copy'; });
-        b.addEventListener('click', () => { if (narrow()) setOpen(false); libInsert(L, it); });
-        const peek = el('button', { type: 'button', class: 'rp-peek', title: `Preview ${it.name}`, 'aria-label': `Preview ${it.name}` }, 'Preview');
-        peek.addEventListener('click', () => openPreview(L, it));
-        li.append(b, peek);
+        b.addEventListener('click', () => openPreview(L, it));
+        li.append(b);
         // The classroom's files can be deleted from here (resources are taken out on the Resources page).
         if (L !== R) {
           const del = el('button', { type: 'button', class: 'rp-del', title: `Delete ${it.name}`, 'aria-label': `Delete ${it.name}` }, 'Delete');
-          del.addEventListener('click', () => deleteBoardFile(L, it));
+          del.addEventListener('click', () => deleteLibItem(L, it));
           li.append(del);
         }
         ul.append(li);
@@ -999,26 +1047,98 @@
     q.addEventListener('input', draw);
     if (only) only.addEventListener('change', draw);
     draw();
-    return { panel, setOpen };
   }
-  // Delete one of the classroom's files while its board is open: from the classroom's folder for good, and off this
-  // board too. Says first if it is on the board, and if it is on the page showing.
-  async function deleteBoardFile(L, it) {
-    const parts = partsOf(it), refs = [];
+  // The question bank in the Library: grouped by tag; pick tags to see only the questions with all of them (or any).
+  function mountQBank(sec) {
+    sec.innerHTML = `<p class="muted rp-hint">Questions cut from your resources, and skill-check problems you kept. Click one to look at it first, or drag it onto the board.</p>
+      <div class="qbp-tags" role="group" aria-label="Tags"></div>
+      <div class="seg qbp-mode" role="group" aria-label="Show questions with" hidden><button type="button" data-mode="and">All the tags</button><button type="button" data-mode="or">Any of the tags</button></div>
+      <div class="qbp-list"></div>
+      <p class="muted rp-none" hidden>No questions yet. Open a resource, press Tag questions and mark them out; or keep skill-check problems on the Resources page.</p>`;
+    const tagsBox = $('.qbp-tags', sec), modeBox = $('.qbp-mode', sec), list = $('.qbp-list', sec), none = $('.rp-none', sec);
+    const chosen = new Set(), shut = new Set();
+    let keep = urlPool('qb-panel');
+    const row = it => {
+      const li = el('li');
+      const b = el('button', { type: 'button', class: 'rp-item', draggable: 'true', title: `${it.name}: click to look at it, or drag it onto the board` });
+      const th = el('span', { class: 'rp-thumb' });
+      thumbInto(th, R, it, keep);
+      const txt = el('span', { class: 'rp-name' }, it.name);
+      if (tagsOf(it).length) txt.append(el('span', { class: 'qbp-t' }, tagsOf(it).join(' · ')));
+      b.append(th, txt);
+      b.addEventListener('dragstart', e => { e.dataTransfer.setData(RES_TYPE, R.key + '#' + it.id); e.dataTransfer.effectAllowed = 'copy'; });
+      b.addEventListener('click', () => openPreview(R, it));
+      li.append(b);
+      return li;
+    };
+    const ul = items => elWith('ul', { class: 'rp-items' }, ...items.map(row));
+    const byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true });
+    const draw = () => {
+      keep = urlPool('qb-panel');
+      const qs = R.items.filter(isClip).sort(byName);
+      const count = new Map();
+      for (const it of qs) for (const t of tagsOf(it)) { const k = tagKey(t), e = count.get(k) || { t, k, n: 0 }; e.n++; count.set(k, e); }
+      for (const k of [...chosen]) if (!count.has(k)) chosen.delete(k);
+      none.hidden = qs.length > 0;
+      tagsBox.hidden = !count.size;
+      const tags = [...count.values()].sort((a, b) => a.t.localeCompare(b.t));
+      tagsBox.replaceChildren(...tags.map(e => {
+        const b = el('button', { type: 'button', class: 'qbp-tag', 'aria-pressed': String(chosen.has(e.k)) }, e.t);
+        b.append(el('span', {}, String(e.n)));
+        b.addEventListener('click', () => { if (chosen.has(e.k)) chosen.delete(e.k); else chosen.add(e.k); draw(); });
+        return b;
+      }));
+      modeBox.hidden = chosen.size < 2;
+      for (const b of $$('button', modeBox)) b.setAttribute('aria-pressed', String(b.dataset.mode === qbMode));
+      if (!qs.length) { list.replaceChildren(); return; }
+      if (chosen.size) {
+        const hit = qs.filter(it => qbHas(it, [...chosen], qbMode));
+        list.replaceChildren(hit.length ? ul(hit) : el('p', { class: 'muted rp-empty' }, qbMode === 'or' ? 'No question has any of those tags.' : 'No question has all of those tags.'));
+        return;
+      }
+      const frag = document.createDocumentFragment();
+      const group = (key, title, items) => {
+        const det = el('details', { class: 'rp-folder' });
+        det.open = !shut.has(key);
+        det.addEventListener('toggle', () => { if (det.open) shut.delete(key); else shut.add(key); });
+        det.append(el('summary', {}, `${title} (${items.length})`), ul(items));
+        frag.append(det);
+      };
+      for (const e of tags) group(e.k, e.t, qs.filter(it => tagsOf(it).some(t => tagKey(t) === e.k)));
+      const bare = qs.filter(it => !tagsOf(it).length);
+      if (bare.length) group('', 'No tags yet', bare);
+      list.replaceChildren(frag);
+    };
+    for (const b of $$('button', modeBox)) b.addEventListener('click', () => { qbMode = b.dataset.mode; localStorage.setItem('rtn-teach-qb-mode', qbMode); draw(); renderBank(); });
+    R.views.add({ alive: () => document.contains(sec), draw });
+    draw();
+  }
+  // Delete a file or a question for good (from the Library's previews, and a classroom file's Delete). On a board, it
+  // comes off this whiteboard too, and it says first if it is there, and if it is on the page showing.
+  async function deleteLibItem(L, it) {
+    const parts = partsOf(it), refs = [], n = parts.length, q = isClip(it), onBoard = !!boardCanvas && $('#dash').hidden;
     for (const p of parts) {
-      refs.push('cf:' + (p.canvas || '') + '|' + p.file);
-      if ((p.canvas || '') === boardCanvas) refs.push('up:' + p.file);
+      refs.push(L.ref(p));
+      if (L !== R && (p.canvas || '') === boardCanvas) refs.push('up:' + p.file);
     }
-    const uses = B.fileUses ? B.fileUses(refs) : [], n = parts.length;
-    let msg = `Delete "${it.name}"${n > 1 ? ` (a stack of ${n} files)` : ''} from this classroom's folder for good?`;
+    const uses = onBoard && B.fileUses ? B.fileUses(refs) : [];
+    const stack = n > 1 ? ` (a stack of ${n} files)` : '';
+    let msg = q ? `Delete the question "${it.name}" for good? Its picture and tags go too.`
+      : L === R ? `Delete "${it.name}"${stack} from your resources for good?${parts.some(p => p.from) ? ' Files from a classroom stay in that classroom, if it is still there.' : ''}`
+      : `Delete "${it.name}"${stack} from this classroom's folder for good?`;
     if (uses.some(u => u.here)) msg += '\n\nIt is on the page you are looking at. Deleting it takes it off this whiteboard too.';
     else if (uses.length) msg += `\n\nIt is on this whiteboard, on page ${[...new Set(uses.map(u => u.pg + 1))].sort((a, b) => a - b).join(', ')}. Deleting it takes it off there too.`;
-    if (resOfItem(L, it)) msg += ' Your copy in resources stays.';
-    if (!await ask(msg, { ok: 'Delete', danger: true })) return;
+    else msg += onBoard ? ' Anything already on another whiteboard stays there.' : ' Anything already on a whiteboard stays there.';
+    if (L !== R && resOfItem(L, it)) msg += ' Your copy in resources stays.';
+    if (!await ask(msg, { ok: 'Delete', danger: true })) return false;
     if (uses.length && B.dropFile) B.dropFile(refs);
+    const src = it.clipOf && libByKey(it.clipOf.lib), si = src && src.byId(it.clipOf.id);
     await dropItem(L, it);
+    if (si) renumber(clipsOf(src, si));
     await L.save(); L.redraw();
+    if (q) renderBank();
     toast(`Deleted "${it.name}".`, 2500);
+    return true;
   }
   // A file dragged from a panel onto the board. Caught first (capture), so the board's own file dropping leaves it alone.
   function wireBoardDrop() {
@@ -1187,6 +1307,7 @@
     $('#cg-show-checks').checked = P.showChecks;
     $('#cg-praise').checked = P.praise;
     $('#cg-stu-pics').checked = P.stuPics;
+    $('#cg-fact-days').value = String(P.factDays);
     $('#cg-phrases').replaceChildren(...P.phrases.map((ph, i) => {
       const li = el('li', { class: 'tag-chip set-phrase' }, ph);
       const x = el('button', { type: 'button', 'aria-label': `Remove ${ph}`, title: 'Remove' }, '×');
@@ -1225,6 +1346,12 @@
     flag('#cg-praise', 'praise');
     flag('#cg-stu-pics', 'stuPics');
     $('#cg-stu-pics').addEventListener('change', () => { if (boardClass === gearClass && B.stuPicsChanged) B.stuPicsChanged(); });
+    $('#cg-fact-days').addEventListener('change', e => {
+      const v = Math.max(1, Math.min(30, Math.round(Number(e.target.value)) || 3));
+      classPrefs(gearClass).factDays = v;
+      e.target.value = String(v);
+      saveSoon(gearClass);
+    });
     $('#cg-phrase-add').addEventListener('submit', e => {
       e.preventDefault();
       const t = $('#cg-phrase-text').value.replace(/\s+/g, ' ').trim().slice(0, 40);
@@ -1238,7 +1365,7 @@
     $('#cg-main').addEventListener('click', async () => {
       if (!await ask('Put this classroom back to your main Settings: how the student starts, and the praise?', { ok: 'Put back' })) return;
       const c = gearClass, keep = classPrefs(c);
-      c.prefs = { ...mainPrefs(), showChecks: keep.showChecks, stuPics: keep.stuPics };
+      c.prefs = { ...mainPrefs(), showChecks: keep.showChecks, stuPics: keep.stuPics, factDays: keep.factDays };
       saveSoon(c);
       if (boardClass === c && B.studentStart) B.studentStart(c.prefs.stu, { ...c.prefs.stu });
       renderClassSettings();
@@ -1292,7 +1419,6 @@
       $(id).addEventListener('change', e => setSetting(k, e.target.value));
     }
     $('#set-rm-auto').addEventListener('change', e => setSetting('rmAuto', e.target.checked));
-    $('#set-rm-tap').addEventListener('change', e => setSetting('rmTap', e.target.checked));
   }
   function renderSettings() {
     const S = MAIN.settings;
@@ -1309,7 +1435,6 @@
     $('#set-lesson-min').value = S.lessonMin;
     $('#set-mouse-tool').value = S.mouseTool; $('#set-rm-tool').value = S.rmTool;
     $('#set-rm-auto').checked = !!S.rmAuto;
-    $('#set-rm-tap').checked = S.rmTap !== false;
     const ul = $('#set-phrases');
     if (!ul) return;
     ul.replaceChildren(...S.phrases.map((ph, i) => {
@@ -1568,10 +1693,25 @@
     picUrl(c, name).then(u => { if (u) img.src = u; });
     return img;
   }
-  function bigPic(c, name, alt) {
+  function bigPic(c, name, alt, note = '') {
     const d = $('#big-pic');
     $('#big-pic-img').replaceWith(Object.assign(picImg(c, name, alt), { id: 'big-pic-img' }));
+    $('#big-pic-note').textContent = note;
+    $('#big-pic-note').hidden = !note;
     if (!d.open) d.showModal();
+  }
+  // A note on a mistake or a corrected mistake, only for you: under the step's tags wherever the step shows.
+  const noteKinds = new Set(['fix', 'miss']);
+  function stepNote(c, s, label) {
+    const ta = el('textarea', { class: 'sk-note', rows: '2', maxlength: '600', placeholder: 'Note for you: what went wrong, what to come back to…', 'aria-label': `Note on ${label}` });
+    ta.value = s.note || '';
+    let t = null;
+    const keep = () => { clearTimeout(t); t = null; const v = ta.value.replace(/\s+$/, ''); if (v === (s.note || '')) return; if (v) s.note = v; else delete s.note; saveSkills(c); };
+    ta.addEventListener('input', () => { clearTimeout(t); t = setTimeout(keep, 700); });
+    ta.addEventListener('blur', keep);
+    ta.addEventListener('keydown', e => e.stopPropagation());
+    ta.hidden = !noteKinds.has(s.kind);
+    return ta;
   }
   const isoDay = (t = Date.now()) => { const d = new Date(t), p = v => String(v).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
   const dayText = iso => { const [y, m, d] = String(iso).split('-').map(Number); return y ? dateText(new Date(y, m - 1, d)) : ''; };
@@ -1608,17 +1748,18 @@
       const li = el('li', { class: 'sk-step ' + KINDS[s.kind][1] });
       const th = el('button', { type: 'button', class: 'sk-step-pic', title: 'See it larger' });
       th.append(picImg(c, s.pic, `Step ${i + 1}`));
-      th.addEventListener('click', () => bigPic(c, s.pic, `Step ${i + 1}: ${KINDS[s.kind][0]}`));
+      th.addEventListener('click', () => bigPic(c, s.pic, `Step ${i + 1}: ${KINDS[s.kind][0]}`, s.note));
+      const note = stepNote(c, s, `step ${i + 1}`);
       const kind = el('select', { 'aria-label': `What step ${i + 1} was` });
       for (const [k, [label]] of Object.entries(KINDS)) kind.append(el('option', { value: k }, label));
       kind.value = s.kind;
-      kind.addEventListener('change', () => { s.kind = kind.value; li.className = 'sk-step ' + KINDS[s.kind][1]; changed(); if (o.redraw) o.redraw(); });
+      kind.addEventListener('change', () => { s.kind = kind.value; li.className = 'sk-step ' + KINDS[s.kind][1]; note.hidden = !noteKinds.has(s.kind); changed(); if (o.redraw) o.redraw(); });
       const x = el('button', { type: 'button', class: 'x small-x', 'aria-label': `Remove step ${i + 1}`, title: 'Remove this step' }, '×');
       x.addEventListener('click', async () => { if (!await ask('Remove this step?')) return; chk.steps = chk.steps.filter(v => v !== s); changed(); if (o.redraw) o.redraw(); });
       const side = el('div', { class: 'sk-step-side' });
       const top = el('div', { class: 'sk-step-top' });
       top.append(sortHandle(`Move step ${i + 1}`), el('span', { class: 'sk-step-n' }, String(i + 1)), kind, x);
-      side.append(top, tagInput(() => s.tags, v => { s.tags = v; changed(); }, { c, cls: 'small', label: `Tag step ${i + 1}`, placeholder: 'Tag (optional)…' }));
+      side.append(top, tagInput(() => s.tags, v => { s.tags = v; changed(); }, { c, cls: 'small', label: `Tag step ${i + 1}`, placeholder: 'Tag (optional)…' }), note);
       li.append(th, side);
       ol.append(li);
     });
@@ -1885,10 +2026,11 @@
         const li = el('li', { class: 'sk-rv-step ' + kind[1] });
         const sp = el('button', { type: 'button', class: 'sk-rv-spic', title: 'See it larger', tabindex: '-1' });
         sp.append(picImg(c, s.pic, `Step ${i + 1}`));
-        sp.addEventListener('click', () => bigPic(c, s.pic, `Step ${i + 1}`));
+        sp.addEventListener('click', () => bigPic(c, s.pic, `Step ${i + 1}`, s.note));
         const side = el('div', { class: 'sk-rv-sside' });
         side.append(el('span', { class: 'sk-rv-lab' }, `Step ${i + 1} · ${kind[0]}`),
           tagInput(() => draft.s.get(s), v => { draft.s.set(s, v); ready(); }, { c, label: `Tag step ${i + 1}`, placeholder: 'Tag this step…' }));
+        if (noteKinds.has(s.kind)) side.append(stepNote(c, s, `step ${i + 1}`));
         li.append(sp, side);
         steps.append(li);
       });
@@ -2526,7 +2668,7 @@
   }
   // Where a classroom file came from: "Classroom" or the canvas's name.
   const placeOf = (L, it) => {
-    if (L === R && it.clipOf) return 'Question';
+    if (L === R && isClip(it)) return 'Question';
     if (L === R && it.made) return 'Made here';
     if (L === R) return isStack(it) ? `Stack of ${partsOf(it).length}` : it.from && classrooms.get(it.from.code) ? nameOf(classrooms.get(it.from.code)) : it.from ? '' : 'From your computer';
     const cvs = [...new Set(partsOf(it).map(p => p.canvas || ''))];
@@ -2730,7 +2872,7 @@
   function qSide() {
     const on = pvQ, clip = on && pvItem && pvItem.clipOf ? pvItem : null, n = pvBase ? clipsOf(pvBase.L, pvBase.it).length : 0;
     $('#preview').classList.toggle('qmode', on);
-    $('#pv-q-open').hidden = on || !pvBase || !!pvBase.it.clipOf;
+    $('#pv-q-open').hidden = on || !pvBase || isClip(pvBase.it);
     $('#pv-q-count').hidden = !n;
     $('#pv-q-count').textContent = `${n} tagged`;
     $('#pv-q').hidden = !on;
@@ -3003,7 +3145,7 @@
     // Files (every classroom's), resources, and questions.
     const files = [], res = [], qs = [];
     for (const c of live) { const L = classLibs.get(c.code); if (L) for (const it of L.items) { const n = hits(tagsOf(it)); if (n) files.push({ L, it, n, c }); } }
-    for (const it of R.items) { const n = hits(tagsOf(it)); if (n) (it.clipOf ? qs : res).push({ L: R, it, n }); }
+    for (const it of R.items) { const n = hits(tagsOf(it)); if (n) (isClip(it) ? qs : res).push({ L: R, it, n }); }
     const fileCard = ({ L, it, c }, open) => {
       const b = el('button', { type: 'button', class: 'tgh-card', title: it.name });
       const th = el('span', { class: 'tgh-pic file-thumb' });
@@ -3277,6 +3419,14 @@
       d.close();
       if (L && it) libInsert(L, it);
     });
+    $('#pv-delete').addEventListener('click', async () => {
+      closeMenus();
+      const L = pvLib, it = pvItem;
+      if (!L || !it || !await deleteLibItem(L, it)) return;
+      // A question deleted while its file shows: back to the file. Anything else: the preview closes.
+      if (pvQ && pvBase && pvBase.it !== it) { pvItem = pvBase.it; pvLib = pvBase.L; pvDirty = true; qSide(); renderTagBar(); }
+      else d.close();
+    });
     $('#pv-q-done').addEventListener('click', () => qMode(false));
     d.addEventListener('close', () => {
       $('#pv-body').replaceChildren(); $('#pv-body').classList.remove('selecting');
@@ -3475,7 +3625,7 @@
       el('option', { value: '' }, 'Not in a folder'), ...L.folderList().map(({ f, depth }) => el('option', { value: f.id }, '  '.repeat(depth) + f.name)));
     move.value = L.folderOf(it) || '';
     move.addEventListener('change', async () => { closeMenus(); it.folder = move.value || null; await L.save(); L.redraw(); });
-    const items = [['Tags', () => openPreview(L, it)], ...(it.clipOf ? [] : [['Edit in resource maker', () => editInMaker(L, it)]]), ['Rename', () => renameItem(L, it)]];
+    const items = [['Tags', () => openPreview(L, it)], ...(isClip(it) ? [] : [['Edit in resource maker', () => editInMaker(L, it)]]), ['Rename', () => renameItem(L, it)]];
     if (L !== R) {
       const on = !!resOfItem(L, it);
       items.push([on ? 'Take out of resources' : 'Keep as a resource', async () => {
@@ -3490,7 +3640,7 @@
     more.classList.add('res-more');
     li.append(el('span', { class: 'drag', 'aria-hidden': 'true' }, '⠿'), th, main);
     acts.append(el('span', { class: 'muted file-size' }, placeOf(L, it)));
-    if (!it.clipOf) acts.append(qtCheck(L, it));
+    if (!isClip(it)) acts.append(qtCheck(L, it));
     if (L !== R && resOfItem(L, it)) acts.append(el('span', { class: 'res-kept', title: 'A copy is with your resources' }, 'Resource'));
     li.append(more);
     return li;
@@ -3579,8 +3729,8 @@
   function renderResources() {
     const v = stView('res'), sorter = stSorter(v);
     mountLib(R, { box: $('#res-folders'), q: $('#res-q'), none: $('#res-none'), pool: 'home-res', keepQ: true,
-      filter: it => !it.clipOf && stMatch({ ...v, q: '' }, R, it), narrow: !!(v.code || v.qt), sort: (a, b) => sorter({ it: a }, { it: b }) });
-    $('#str-n').textContent = String(R.items.filter(it => !it.clipOf).length);
+      filter: it => !isClip(it) && stMatch({ ...v, q: '' }, R, it), narrow: !!(v.code || v.qt), sort: (a, b) => sorter({ it: a }, { it: b }) });
+    $('#str-n').textContent = String(R.items.filter(it => !isClip(it)).length);
   }
   // ---------- Resources: three stations, the tagged questions, and making a resource ----------
   // Canvas files: every file from every classroom. Your resources: the folders of resources (drag files in). Work
@@ -3588,7 +3738,8 @@
   // and "Questions tagged" (ticked on a file once its questions have been cut out and tagged).
   const clipOrder = r => (r.clipOf && r.clipOf.order != null ? r.clipOf.order : r.added || 0);
   const clipsOf = (L, it) => R.items.filter(r => r.clipOf && r.clipOf.lib === L.key && r.clipOf.id === it.id).sort((a, b) => clipOrder(a) - clipOrder(b));
-  const isClip = it => !!it.clipOf;
+  // A question: cut out of a file (clipOf), or a skill-check problem kept for the question bank (qOf).
+  const isClip = it => !!(it.clipOf || it.qOf);
   // The classroom a file came from ('' for one from your computer, or made here).
   function codeOf(L, it, depth = 0) {
     if (L !== R) return L.c.code;
@@ -3601,7 +3752,7 @@
     }
     return '';
   }
-  const typeOf = it => (it.clipOf ? 'question' : isStack(it) ? 'stack' : isPdfName(partsOf(it)[0].file || '') ? 'pdf' : 'picture');
+  const typeOf = it => (isClip(it) ? 'question' : isStack(it) ? 'stack' : isPdfName(partsOf(it)[0].file || '') ? 'pdf' : 'picture');
   const TYPE_ORDER = { pdf: 0, picture: 1, stack: 2, question: 3 };
   const stView = k => ({ q: $('#' + k + '-q').value, code: $('#' + k + '-class').value, sort: $('#' + k + '-sort').value, qt: $('#' + k + '-qt').value });
   function stMatch(v, L, it) {
@@ -3735,6 +3886,7 @@
     renderResources();
     drawResCanvases();
     renderBank();
+    renderKeep();
   }
   function wireStations() {
     for (const k of ['stf', 'stw']) {
@@ -3751,11 +3903,17 @@
 
   // ---------- Tagged questions: every question cut out of a file, filtered by tags ----------
   const Q_TYPE = 'application/x-rtn-question';
-  let qbTags = [];
+  let qbTags = [], qbMode = localStorage.getItem('rtn-teach-qb-mode') === 'or' ? 'or' : 'and';
+  // Questions with all the chosen tags (or any of them, with Any): the ones with more of them come first.
+  const qbHas = (r, want, mode) => {
+    const n = tagsOf(r).filter(t => want.includes(tagKey(t))).length;
+    return !want.length || (mode === 'or' ? n > 0 : new Set(tagsOf(r).map(tagKey).filter(k => want.includes(k))).size === new Set(want).size);
+  };
   async function renderBank() {
-    // A question shows if it has any of the chosen tags; the ones with more of them come first.
     const all = R.items.filter(isClip), want = qbTags.map(tagKey), hits = r => tagsOf(r).filter(t => want.includes(tagKey(t))).length;
-    const list = all.filter(r => !want.length || hits(r) > 0).sort((a, b) => hits(b) - hits(a) || (b.added || 0) - (a.added || 0));
+    const list = all.filter(r => qbHas(r, want, qbMode)).sort((a, b) => hits(b) - hits(a) || (b.added || 0) - (a.added || 0));
+    $('#qb-mode').hidden = qbTags.length < 2;
+    for (const b of $$('#qb-mode button')) b.setAttribute('aria-pressed', String(b.dataset.mode === qbMode));
     $('#qb-n').textContent = String(list.length);
     const chips = $('#qb-chips');
     chips.hidden = !qbTags.length;
@@ -3768,7 +3926,7 @@
     }));
     const none = $('#qb-none');
     none.hidden = list.length > 0;
-    none.textContent = all.length ? 'No question has any of these tags.' : 'Open a file and press Tag questions.';
+    none.textContent = all.length ? (qbMode === 'or' ? 'No question has any of these tags.' : 'No question has all of these tags.') : 'Open a file and press Tag questions.';
     const run = ++qbRun, keep = urlPool('qbank');
     const cards = await Promise.all(list.map(r => qCard(r, keep)));
     if (run !== qbRun) return;
@@ -3868,6 +4026,7 @@
     return libByKey(key) || (c ? await classLib(c) : null);
   }
   async function openClipSource(r) {
+    if (!r.clipOf) { openPreview(R, r); return; }          // kept from a skill check: it is its own file
     const SL = await libFor(r.clipOf.lib);
     const si = SL && SL.byId(r.clipOf.id);
     if (!si) { openPreview(R, r); return; }
@@ -3882,7 +4041,7 @@
   }
   function qbSuggest() {
     const q = tagKey($('#qb-q').value), box = $('#qb-sug'), used = new Map();
-    for (const r of R.items) if (r.clipOf) for (const t of tagsOf(r)) {
+    for (const r of R.items) if (isClip(r)) for (const t of tagsOf(r)) {
       const k = tagKey(t);
       if (!qbTags.some(x => tagKey(x) === k)) used.set(k, { tag: t, n: ((used.get(k) || {}).n || 0) + 1 });
     }
@@ -3899,6 +4058,8 @@
   }
   function wireBank() {
     wireBankSize();
+    for (const b of $$('#qb-mode button')) b.addEventListener('click', () => { qbMode = b.dataset.mode; localStorage.setItem('rtn-teach-qb-mode', qbMode); renderBank(); });
+    wireKeep();
     const q = $('#qb-q');
     q.addEventListener('input', qbSuggest);
     q.addEventListener('focus', qbSuggest);
@@ -3912,6 +4073,74 @@
       else if (e.key === 'Escape') { q.value = ''; q.blur(); }
     });
   }
+
+  // ---------- Skill-check problems: go through them one at a time, keep a problem for the question bank or discard it ----------
+  // Every classroom's problems (newest first) that haven't been kept or discarded yet. Keeping copies the problem's
+  // picture into your resources as a question, with its tags. Discarding only takes it off this list: the skill check
+  // stays in the classroom's Skills and Insights.
+  let qkAt = null, qkRun = 0;
+  async function keepList() {
+    const out = [];
+    for (const c of [...classrooms.values()].filter(c => !c.archived)) {
+      const S = await skillsOf(c);
+      for (const k of S.checks) if (!k.qb) out.push({ c, k });
+    }
+    return out.sort((a, b) => String(b.k.date || '').localeCompare(String(a.k.date || '')) || (b.k.created || 0) - (a.k.created || 0));
+  }
+  async function renderKeep() {
+    const run = ++qkRun, list = await keepList();
+    if (run !== qkRun) return;
+    const body = $('#qk-body');
+    $('#qk-n').textContent = String(list.length);
+    $('#qk-none').hidden = list.length > 0;
+    body.hidden = !list.length;
+    if (!list.length) { body.replaceChildren(); return; }
+    let i = list.findIndex(e => e.k.id === qkAt);
+    if (i < 0) i = 0;
+    const { c, k } = list[i];
+    qkAt = k.id;
+    const n = countSteps(k);
+    const pic = el('button', { type: 'button', class: 'qk-pic', title: 'See it larger' });
+    pic.append(picImg(c, k.pic, 'The problem'));
+    pic.addEventListener('click', () => bigPic(c, k.pic, 'The problem'));
+    const tags = el('div', { class: 'qk-tags' });
+    if (k.tags.length) for (const t of k.tags) tags.append(el('span', { class: 'res-tag' }, t));
+    else tags.append(el('span', { class: 'muted' }, 'No problem tag yet: it can be tagged once it is in the question bank.'));
+    const prev = el('button', { type: 'button', class: 'chip', 'aria-label': 'Previous problem' }, '‹');
+    const next = el('button', { type: 'button', class: 'chip', 'aria-label': 'Next problem' }, '›');
+    prev.disabled = i === 0; next.disabled = i === list.length - 1;
+    prev.addEventListener('click', () => { qkAt = list[i - 1].k.id; renderKeep(); });
+    next.addEventListener('click', () => { qkAt = list[i + 1].k.id; renderKeep(); });
+    const keep = el('button', { type: 'button', class: 'btn' }, 'Add to the question bank');
+    const skip = el('button', { type: 'button', class: 'btn btn-outline' }, 'Discard');
+    const after = () => { qkAt = (list[i + 1] || list[i - 1] || { k: {} }).k.id || null; renderKeep(); };
+    keep.addEventListener('click', async () => {
+      keep.disabled = skip.disabled = true;
+      try { await keepCheck(c, k); toast('Added to your question bank.', 2000); after(); }
+      catch { keep.disabled = skip.disabled = false; toast('Could not copy that problem into your resources.', 4000); }
+    });
+    skip.addEventListener('click', async () => { k.qb = 'no'; await saveSkills(c); after(); });
+    body.replaceChildren(
+      elWith('div', { class: 'qk-nav' }, prev, el('span', { class: 'qk-pos' }, `${i + 1} of ${list.length}`), next),
+      pic,
+      elWith('div', { class: 'qk-meta' }, el('strong', {}, nameOf(c)), el('span', { class: 'muted' }, ` · ${dayText(k.date)} · ${n.ok} correct · ${n.fix} corrected · ${n.miss} mistake${n.miss === 1 ? '' : 's'}`)),
+      tags,
+      elWith('div', { class: 'qk-acts' }, keep, skip));
+  }
+  async function keepCheck(c, k) {
+    const f = await (await (await dirIn(await skillsDir(c), 'pics')).getFileHandle(k.pic)).getFile();
+    const d = await dirPath('resources');
+    const ext = (/\.[a-z0-9]{2,5}$/i.exec(k.pic) || ['.png'])[0];
+    const file = await freeName(d, `${nameOf(c)} problem ${k.date || isoDay()}${ext}`);
+    await writeFile(d, file, f);
+    R.items.push({ id: B.randCode(8), folder: null, added: Date.now(), file, name: `${nameOf(c)} · problem · ${dayText(k.date)}`, size: f.size,
+      tags: k.tags.slice(), qOf: { code: c.code, id: k.id } });
+    await R.save(); R.redraw();
+    k.qb = 'kept';
+    await saveSkills(c);
+    renderBank();
+  }
+  function wireKeep() { /* drawn with the Resources page (renderKeep) */ }
 
   // ---------- Make a resource: letter-size pages of questions and text, saved as a PDF ----------
   // Questions are dragged in from Tagged questions; each can be moved and resized (it keeps its shape). Text boxes
@@ -4356,7 +4585,7 @@
 
   // A classroom's Resources section: your resources (not the questions), and canvases kept as resources.
   function renderClassRes() {
-    mountLib(R, { box: $('#cv-res-files'), q: $('#cv-res-q'), none: $('#cv-res-none'), pool: 'class-res', keepQ: false, filter: it => !it.clipOf });
+    mountLib(R, { box: $('#cv-res-files'), q: $('#cv-res-q'), none: $('#cv-res-none'), pool: 'class-res', keepQ: false, filter: it => !isClip(it) });
     drawResCanvases();
   }
   // A copy of a resource in a classroom: in its own files (or beside a canvas), in folder, with the resource's tags.
@@ -4473,7 +4702,7 @@
     });
     // Its panels: your resources, and the Classrooms panel (where the students' panel would be).
     boardClass = { name: z.name, code: '', actions: [], lesson: true };
-    buildLibPanel(R, 'res-panel', 'Resources', 'Your resources', 'No resources yet. Add them from Resources, on the left.');
+    buildLibrary(null);
     buildClassViewer(z);
     wireBoardDrop();
     layoutPanels();
@@ -4536,7 +4765,7 @@
       } else if (tab === 'files') {
         const L = await classLib(c);
         if (cls !== c || tab !== 'files') return;
-        const items = L.items.filter(it => !it.clipOf);
+        const items = L.items.filter(it => !isClip(it));
         if (!items.length) { box.append(el('p', { class: 'muted' }, 'No files yet.')); return; }
         box.append(el('p', { class: 'muted lv-tip' }, 'Click one to page through it.'));
         const ul = el('ul', { class: 'rp-items' });
