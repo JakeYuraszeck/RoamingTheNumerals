@@ -863,7 +863,17 @@
       const w = Math.round(Math.max(240, Math.min(320, (innerWidth - 580) / Math.max(1, open.length) - 10)));     // leave room for the tools
       let right = 12;
       for (const p of open) { p.style.width = w + 'px'; p.style.right = right + 'px'; right += w + 10; }
+      // A docked preview is two panels wide, over the panels on the right.
+      const pv = $('#preview'), pvOn = !!(pv && pv.open && pv.classList.contains('docked'));
+      if (pv) {
+        const w2 = Math.round(Math.max(240, Math.min(320, (innerWidth - 580) / 2 - 10)));
+        pv.style.setProperty('--pv-w', (w2 * 2 + 10) + 'px');
+        if (pvOn) right = Math.max(right, w2 * 2 + 10 + 22);
+      }
       document.body.style.setProperty('--panels-w', (right - 10) + 'px');     // the toolbar and map stay clear of them
+      document.body.classList.toggle('panel-open', open.length > 0 || pvOn);
+      B.layout();
+      return;
     }
     document.body.classList.toggle('panel-open', open.length > 0);
     B.layout();
@@ -2731,9 +2741,16 @@
     if (fresh) $('#pv-tag-q').value = '';
     qSide();
     renderTagBar();
-    if (!$('#preview').open) $('#preview').showModal();
+    // On a whiteboard (not on a phone-sized window) it docks over the right-hand panels, two panels wide, and the
+    // board stays free to see and write on. Elsewhere it is the big preview in front of everything.
+    const d = $('#preview'), dock = pvDockable();
+    if (d.open && d.classList.contains('docked') !== dock) d.close();      // reopened the other way just below
+    d.classList.toggle('docked', dock);
+    if (!d.open) { if (dock) d.show(); else d.showModal(); }
+    layoutPanels();
     if (fresh) $('#pv-tag-q').focus();
   }
+  const pvDockable = () => !!(boardCanvas && $('#dash').hidden) && !narrow();
   // ---------- a question out of a file ----------
   // Box select or Free select in the preview: drag a box (or draw around) a question on a picture or a PDF page, and
   // it's saved as a picture resource of its own (in the file's folder when the file is a resource), ready for its tags.
@@ -3428,7 +3445,12 @@
       else d.close();
     });
     $('#pv-q-done').addEventListener('click', () => qMode(false));
+    // Docked, it isn't a dialog in front of everything, so Escape closes it here (when the keys are in it).
+    d.addEventListener('keydown', e => { if (e.key === 'Escape' && d.classList.contains('docked') && !e.defaultPrevented) { e.preventDefault(); d.close(); } });
     d.addEventListener('close', () => {
+      if (d.open) return;               // the close arrives a moment late: open again by then, it stays as it is
+      d.classList.remove('docked');
+      layoutPanels();
       $('#pv-body').replaceChildren(); $('#pv-body').classList.remove('selecting');
       for (const p of ['preview', 'pv-page', 'pv-clips']) urlPool(p);
       const libs = new Set([pvLib, pvBase && pvBase.L].filter(Boolean));

@@ -10,7 +10,7 @@
 
   // Browsers keep each file of the site for a while, so right after an update a page can arrive older than this
   // script. If the page doesn't match, load it again, fresh (once).
-  const BUILD = '39';
+  const BUILD = '40';
   const pageBuild = document.querySelector('meta[name="rtn-build"]');
   if (!pageBuild || pageBuild.content !== BUILD) {
     const u = new URL(location.href);
@@ -398,6 +398,7 @@
     if (cardMenu) placeCardMenu();
     if (role.host) { placeCoverBtns(); placeTTCtl(); }
     if (textEdit) placeText();
+    if (fillEdit) placeFill();
     onKraft = false;                     // pictures and PDFs made from the board stay on white paper
   }
   // Dark mode, on the teacher's own screen only: the page is brown paper (like Numberphile's), the ink keeps its
@@ -581,6 +582,7 @@
   }
   function pickLayer(L) {
     if (textEdit) closeText();
+    if (fillEdit) fillClose();
     lyCur = clamp(L, 0, lyCount() - 1);
     clearSel();
     dirty = true;
@@ -590,6 +592,7 @@
     const n = lyCount();
     if (n >= MAX_LAYERS) { toast(`A page can have up to ${MAX_LAYERS} layers.`); return; }
     if (textEdit) closeText();
+    if (fillEdit) fillClose();
     fillLys();
     page.lys[page.cur] = n + 1;
     lyCur = n;
@@ -602,6 +605,7 @@
   function mergeLayer(from, to) {
     if (!role.host || from === to) return;
     if (textEdit) closeText();
+    if (fillEdit) fillClose();
     clearSel();
     if (!lyMerge(page.cur, from, to)) return;
     lyCur = to > from ? to - 1 : to;
@@ -953,6 +957,8 @@
     const [x, y] = toWorld(p.x, p.y);
     act = toolDown(MOUSE, x, y, p, { pid: e.pointerId, free: e.altKey });
     if (touch) act.touch = true;
+    // A student's tap on a fill-in box opens it for typing, whatever their tool (the pen's tap is seen when it lifts).
+    if (!role.host && act.kind !== 'draw' && shapes.size) { const fb = fillAt(x, y); if (fb) act.fillTap = { id: fb.id, sx: p.x, sy: p.y }; }
     updateCursor();
     dirty = true;
   }
@@ -983,6 +989,7 @@
     }
     if (act.kind === 'pinch') { movePinch(); return; }
     if (e.pointerId !== act.pid) return;
+    if (act.fillTap && Math.hypot(evX(e) - act.fillTap.sx, evY(e) - act.fillTap.sy) > 6) act.fillTap = null;
     // Writing takes every point the mouse or pen passed through since the last move, not only the last one.
     let list = act.kind === 'draw' && e.getCoalescedEvents ? e.getCoalescedEvents() : [];
     if (!list.length) list = [e];
@@ -1354,6 +1361,7 @@
       const b = shapeBox(o), mx = (b[0] + b[2]) / 2, my = (b[1] + b[3]) / 2;
       o.x = X(mx) + (o.x - mx) * k; o.y = Y(my) + (o.y - my) * k; o.fs *= k;
       if (o.bw) o.bw *= k;
+      if (o.bh) o.bh *= k;
       if (flip && o.rot) o.rot = -o.rot;
     } else if (o.kind === 'circle') { o.cx = X(o.cx); o.cy = Y(o.cy); o.r *= k; }
     else if (o.kind === 'poly') o.pts = o.pts.map((v, i) => (i % 2 ? Y(v) : X(v)));
@@ -2180,6 +2188,7 @@
           const hd = shapeHandles(cur)[0];
           if (Math.hypot(x - hd.x, y - hd.y) <= 12 * k) {
             if (textEdit) closeText();
+            if (fillEdit) fillClose();
             const s = shapes.get(cur.id);
             if (s) { shSel = s.id; return { ...base, kind: 'shape', id: s.id, h: 'bw', sx: x, sy: y, s0: shCopy(s), last: 0 }; }
           }
@@ -2230,6 +2239,11 @@
       polyTap(q, st);
       return none();
     }
+    if (t === 'fill') {
+      const hit = fillAt(x, y);
+      if (hit) return { ...base, kind: 'filltap', id: hit.id };
+      return { ...base, kind: 'fbox', a: [x, y], b: [x, y] };
+    }
     if (t === 'text') {
       // Drag across where the box goes (or just tap or click), or tap a text to change it; a tap while typing finishes.
       const hit = textAt(x, y, (inp.pen ? 4 : 2) * k);
@@ -2255,7 +2269,7 @@
       case 'shape':
         if (a.tap != null) { if (Math.hypot(x - a.sx, y - a.sy) < 4 * k) return; a.tap = null; }
         shapeDrag(a, x, y, !!o.free); return;
-      case 'tbox': a.b = [x, y]; break;
+      case 'tbox': case 'fbox': a.b = [x, y]; break;
       case 'snip': a.b = [x, y]; if (a.poly) a.poly.push(x, y); if (a.inp && a.inp.st.tool === 'skill') skNetBox(a); break;
       case 'mkshape': a.b = snapPt(x, y, !!o.free); a.free = !!o.free; break;
       case 'cardsize': cardResize(a, x, y); return;
@@ -2318,9 +2332,16 @@
       case 'ttsize': if (tt) { hostBroadcast({ t: 'tt', s: ttWire() }); store.set('rtn-class-tt-w', r2(tt.at.w * cam.z)); } break;
       case 'cardsize': if (cards.has(a.c.id)) { hostBroadcast({ t: 'cardpoly', id: a.c.id, poly: a.c.poly, bpoly: a.c.bpoly }); save(); } break;
       case 'tbox': tboxDone(a); break;
+      case 'fbox': fboxDone(a); break;
+      case 'filltap': { const s = shapes.get(a.id); if (isFill(s)) fillOpen(s); break; }
       case 'draw':
         flushOut(a);
         if (a.line) sendLine(a);
+        if (!a.card && strokes.has(a.s.id)) {
+          // A tap with the pen on a fill-in box opens it for typing rather than leaving a dot.
+          const s = a.s, b = s.bb, fb = (b[2] - b[0]) * cam.z < 4 && (b[3] - b[1]) * cam.z < 4 ? fillAt((b[0] + b[2]) / 2, (b[1] + b[3]) / 2) : null;
+          if (fb) { strokes.delete(s.id); net.remove([s]); fillOpen(fb); break; }
+        }
         if (a.card && cards.has(a.card) && strokes.has(a.s.id)) {
           // A student's tap on a card with the pen turns it over rather than leaving a dot.
           const s = a.s, b = s.bb;
@@ -2378,6 +2399,7 @@
     act = null;
     if (!a) return;
     toolUp(a);
+    if (a.fillTap) { const s = shapes.get(a.fillTap.id); if (isFill(s)) fillOpen(s); }
     if (a.kind === 'draw' && student.pendingView) { const v = student.pendingView; student.pendingView = null; applyView(v); }
     updateCursor();
     dirty = true;
@@ -2520,10 +2542,14 @@
     if (o.ly) s.ly = cleanLy(o.ly);
     if (o.kind === 'circle') Object.assign(s, { cx: c(o.cx), cy: c(o.cy), r: clamp(r2(num(o.r, 40)), 1, 1e5) });
     else if (o.kind === 'text') {
-      const t = String(o.t == null ? '' : o.t).replace(/\r/g, '').slice(0, 5000);
-      if (!t.trim()) return null;
+      // A fill-in box (fill) is a box for one line of words, empty until someone types in it.
+      const fill = !!o.fill;
+      let t = String(o.t == null ? '' : o.t).replace(/\r/g, '').slice(0, 5000);
+      if (fill) t = t.replace(/\n+/g, ' ').slice(0, 300);
+      else if (!t.trim()) return null;
       Object.assign(s, { x: c(o.x), y: c(o.y), fs: clamp(r2(num(o.fs, 28)), 4, 2000), t });
-      if (num(o.bw) > 0) s.bw = clamp(r2(num(o.bw)), 4, 1e5);
+      if (fill) { s.fill = 1; s.bw = clamp(r2(num(o.bw, 200)), 8, 1e5); s.bh = clamp(r2(num(o.bh, 40)), 8, 1e5); }
+      else if (num(o.bw) > 0) s.bw = clamp(r2(num(o.bw)), 4, 1e5);
       const rot = num(o.rot) % (2 * Math.PI);
       if (Math.abs(rot) > 1e-4 && Math.abs(Math.abs(rot) - 2 * Math.PI) > 1e-4) s.rot = r4(rot);
     }
@@ -2601,6 +2627,7 @@
     c.strokeStyle = c.fillStyle = s.color;
     c.lineWidth = s.w;
     c.lineCap = c.lineJoin = 'round';
+    if (s.kind === 'text' && s.fill) { drawFill(c, s); c.restore(); return; }
     if (s.kind === 'text') {
       if (textEdit && textEdit.id === s.id) { c.restore(); return; }      // being typed into: the box shows it
       c.translate(s.x, s.y);
@@ -2638,7 +2665,7 @@
   let textEdit = null;               // the text being typed: { ta, id (null for new), x, y, fs, color, rot }
   let measCtx = null;
   // A text box (bw, its width) wraps its words at the edge, like a text box anywhere; text without one doesn't.
-  const textLines = s => (s.bw ? wrapText(String(s.t), s.fs, s.bw) : String(s.t).split('\n'));
+  const textLines = s => (s.fill ? [String(s.t)] : s.bw ? wrapText(String(s.t), s.fs, s.bw) : String(s.t).split('\n'));
   const textMeasure = new Map(), textWraps = new Map();
   function wrapText(t, fs, bw) {
     const key = fs + '|' + bw + '|' + t;
@@ -2674,6 +2701,7 @@
   }
   // The width and height of a text shape before it is turned, in board units.
   function textDims(s) {
+    if (s.fill) return [s.bw, s.bh];
     const key = s.fs + '|' + (s.bw || '') + '|' + s.t;
     let d = textMeasure.get(key);
     if (d) return d;
@@ -2728,6 +2756,7 @@
   // sh: an existing text to type in; caret: where the cursor goes in it (all of it is selected without one);
   // word: select the word at the caret (a double click).
   function openText(x, y, sh, bw, caret = null, word = false) {
+    if (sh && sh.fill) { fillOpen(sh); return; }
     if (!role.host) return;
     closeText();
     const ta = el('textarea', { class: 'text-edit', spellcheck: 'false', 'aria-label': 'Text', rows: '1' });
@@ -2797,6 +2826,113 @@
       transform: t.rot ? `rotate(${t.rot}rad)` : '',
     });
   }
+  // ---------- fill-in boxes: the teacher draws a box, and either of you types one line in it ----------
+  // The words are as tall as the box (in Times New Roman, like the teacher's text), and get smaller only when they
+  // would run past its right edge. The student taps it (with the pen too) to type; it goes to the teacher as typed.
+  const FILL_K = 0.72, FILL_PAD = 0.18;
+  const isFill = s => !!(s && s.kind === 'text' && s.fill);
+  function fillFs(s, t = s.t) {
+    let fs = s.bh * FILL_K;
+    if (t) {
+      if (!measCtx) measCtx = document.createElement('canvas').getContext('2d');
+      measCtx.font = `${fs}px ${TEXT_FONT}`;
+      const w = measCtx.measureText(String(t)).width, room = s.bw - s.bh * FILL_PAD * 2;
+      if (w > room && room > 0) fs = Math.max(2, fs * room / w);
+    }
+    return fs;
+  }
+  function fillAt(x, y) {
+    let hit = null;
+    for (const s of shapes.values()) if (isFill(s) && s.pg === page.cur && onLayer(s) && shapeNear(s, x, y, 0)) hit = s;
+    return hit;
+  }
+  function drawFill(c, s) {
+    c.translate(s.x, s.y);
+    if (s.rot) c.rotate(s.rot);
+    c.beginPath();
+    if (c.roundRect) c.roundRect(0, 0, s.bw, s.bh, Math.min(8, s.bh * 0.15)); else c.rect(0, 0, s.bw, s.bh);
+    c.fillStyle = 'rgba(255,255,255,.8)'; c.fill();
+    c.lineWidth = 1.5 / cam.z; c.strokeStyle = 'rgba(49,59,136,.5)'; c.stroke();
+    if ((fillEdit && fillEdit.id === s.id) || !s.t) return;          // being typed into: the box on the screen shows it
+    const fs = fillFs(s);
+    c.font = `${fs}px ${TEXT_FONT}`; c.textBaseline = 'middle'; c.textAlign = 'left'; c.fillStyle = s.color;
+    c.fillText(String(s.t), s.bh * FILL_PAD, s.bh / 2 + fs * 0.04);
+  }
+  let fillEdit = null;               // the fill-in box being typed in: { id, inp, t0 (the words before), sentT, timer }
+  function fillOpen(s) {
+    if (fillEdit && fillEdit.id === s.id) { fillEdit.inp.focus(); return; }
+    fillClose();
+    if (textEdit) closeText();
+    const inp = el('input', { class: 'fill-edit', type: 'text', spellcheck: 'false', autocomplete: 'off', maxlength: '300', 'aria-label': 'Type here' });
+    inp.value = String(s.t || '');
+    fillEdit = { id: s.id, inp, t0: inp.value, sentT: 0, timer: 0 };
+    $('#app').append(inp);
+    inp.addEventListener('input', () => { fillType(); placeFill(); });
+    inp.addEventListener('pointerdown', e => e.stopPropagation());
+    inp.addEventListener('keydown', e => {
+      e.stopPropagation();
+      if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); fillClose(); }
+    });
+    inp.addEventListener('blur', () => setTimeout(() => { if (fillEdit && fillEdit.inp === inp && document.activeElement !== inp) fillClose(); }, 0));
+    placeFill();
+    setTimeout(() => { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }, 0);
+    dirty = true;
+  }
+  function placeFill() {
+    const f = fillEdit;
+    if (!f) return;
+    const s = shapes.get(f.id);
+    if (!isFill(s) || s.pg !== page.cur) { fillClose(); return; }
+    const z = cam.z, fs = fillFs(s, f.inp.value);
+    Object.assign(f.inp.style, {
+      left: cvL + (s.x - cam.x) * z + 'px', top: cvT + (s.y - cam.y) * z + 'px', width: s.bw * z + 'px', height: s.bh * z + 'px',
+      font: `${fs * z}px ${TEXT_FONT}`, color: s.color, padding: `0 ${s.bh * FILL_PAD * z}px`, transform: s.rot ? `rotate(${s.rot}rad)` : '',
+    });
+  }
+  const fillText = f => f.inp.value.replace(/[\r\n]+/g, ' ').slice(0, 300);
+  // As it is typed: the teacher's board sends it on to the student; a student's goes to the teacher (a few a second).
+  function fillType() {
+    const f = fillEdit, s = f && shapes.get(f.id);
+    if (!s) return;
+    s.t = fillText(f);
+    clearTimeout(f.timer);
+    const go = () => {
+      f.sentT = Date.now();
+      const s2 = shapes.get(f.id);
+      if (!s2) return;
+      if (role.host) shNet.put(s2); else if (student.connected) send({ t: 'filltext', id: s2.id, text: s2.t });
+    };
+    if (Date.now() - f.sentT > 120) go(); else f.timer = setTimeout(go, 120);
+  }
+  function fillClose() {
+    const f = fillEdit;
+    if (!f) return;
+    fillEdit = null;
+    clearTimeout(f.timer);
+    f.inp.remove();
+    const s = shapes.get(f.id);
+    if (s) {
+      s.t = fillText(f);
+      if (role.host) {
+        shNet.put(s);
+        if (s.t !== f.t0) pushUndo({ type: 'shapes', before: [{ id: s.id, sh: { ...shCopy(s), t: f.t0 } }], after: [{ id: s.id, sh: shCopy(s) }] });
+        save();
+      } else if (student.connected) send({ t: 'filltext', id: s.id, text: s.t });
+    }
+    dirty = true;
+  }
+  // The teacher's Fill-in box tool: drag out the box (its height sets how big the words are).
+  function fboxDone(a) {
+    const x0 = Math.min(a.a[0], a.b[0]), y0 = Math.min(a.a[1], a.b[1]), w = Math.abs(a.b[0] - a.a[0]), h = Math.abs(a.b[1] - a.a[1]);
+    if (w * cam.z < 16 || h * cam.z < 10) { toast('Drag out the box: how tall it is sets how big the words are.'); return; }
+    const s = cleanShape({ kind: 'text', fill: 1, id: 'S' + randCode(8), pg: page.cur, ly: curLayer(), x: x0, y: y0, bw: w, bh: h, fs: h * FILL_K, t: '', color: COLORS[0][0], w: 1 });
+    if (!s) return;
+    shapes.set(s.id, s);
+    shNet.put(s);
+    pushUndo({ type: 'shapes', before: [{ id: s.id, sh: null }], after: [{ id: s.id, sh: shCopy(s) }] });
+    save();
+    dirty = true;
+  }
   // A new text box: as wide as was dragged across, or (after a click) as wide as fits on the screen, within reason.
   function tboxDone(a) {
     const k = (a.inp || MOUSE).k, pen = !!(a.inp && a.inp.pen);
@@ -2837,7 +2973,7 @@
   function updateTextBar() {
     const bar = $('#text-bar');
     if (!bar) return;
-    const on = role.host && (me.tool === 'text' || !!textEdit || !!selText());
+    const on = role.host && (me.tool === 'text' || !!textEdit || (!!selText() && !selText().fill));
     bar.hidden = !on;
     if (!on) return;
     const s = selText(), v = textEdit ? textEdit.fs : s ? s.fs : textSize;
@@ -2874,23 +3010,24 @@
     $('#tx-smaller').addEventListener('click', () => stepTextSize(-1));
     $('#tx-bigger').addEventListener('click', () => stepTextSize(1));
     $('#text-bar').addEventListener('pointerdown', e => { e.stopPropagation(); if (e.target.tagName !== 'SELECT') e.preventDefault(); });
+    $('#fill-add').addEventListener('click', () => { closePops(); setTool('fill'); toast('Drag out a box for your student to type in: how tall it is sets how big the words are. Tap a box to type in it yourself. With the window tool (W), drag it to move it, or its corner dot to resize it.', 7000); });
     $('#text-add').addEventListener('click', () => { closePops(); setTool('text'); toast('Drag across where the text box goes (or just click), then type: the words wrap at its edge. With the window tool (W), drag it to move it, drag the dot on its right to make it wider or narrower, or click in it to type.', 7000); });
     $('#snip-add').addEventListener('click', () => { closePops(); snipBack = tgt().tool === 'snip' ? snipBack : tgt().tool; setTool('snip'); toast('Drag a box round what you want: it is copied to your clipboard as a picture.', 5000); });
-    for (const b of $$('#tools-pop [data-region]')) b.addEventListener('click', () => { regionFree = b.dataset.region === 'free'; store.set('rtn-class-region', regionFree ? 'free' : 'box'); markRegion(); });
+    for (const b of $$('[data-region]')) b.addEventListener('click', () => { regionFree = b.dataset.region === 'free'; store.set('rtn-class-region', regionFree ? 'free' : 'box'); markRegion(); });
     markRegion();
     const how = () => (regionFree ? 'Draw a loop round' : 'Drag a box round');
     $('#cover-add').addEventListener('click', () => { closePops(); regionTool('cover'); toast(`${how()} the writing to hide it from your student. It shows faded to you, with a Reveal button.`, 5000); });
-    $('#card-add').addEventListener('click', () => {
-      closePops();
-      regionTool('card');
-      toast(`${how()} some writing to make a card; make as many as you like. Drag a card to move it, or its corner dot for more room. Tap a card, or the page, to flip, drop or return.`, 6000);
-    });
+    cardHow = () => toast(`${how()} some writing to make a card; make as many as you like. Drag a card to move it, or its corner dot for more room. Tap a card for its choices, or the page to flip, drop or return them all.`, 6000);
     for (const b of $$('#card-menu button')) b.addEventListener('click', () => {
       const m = cardMenu;
       cardMenuHide();
       if (!m) return;
-      if (b.dataset.k === 'flip') { const c = m.id && cards.get(m.id); if (c) cardFlip(c); }
-      else if (b.dataset.k === 'drop') dropCards(m.id);
+      if (b.dataset.k === 'flip') {
+        // One card, or every card: each turns over from the side it is on.
+        if (m.id) { const c = cards.get(m.id); if (c) cardFlip(c); }
+        else { const all = [...cards.values()]; for (const c of all) cardFlip(c); if (all.length) toast(`Flipped ${all.length === 1 ? 'the card' : `all ${all.length} cards`}.`); }
+      }
+      else if (b.dataset.k === 'drop') dropCardsAnimated(m.id);
       else if (b.dataset.k === 'back') returnCards(m.id);
     });
     wireTT();
@@ -3107,7 +3244,7 @@
   const coverFades = new Map();      // id -> { c, t0 }: revealed, fading away on a student's screen
   const cards = new Map();           // id -> { id, pg, poly, dx, dy, strokes: [as saved], ink: [strokes to draw] }
   let regionFree = store.get('rtn-class-region', 'box') === 'free', regionBack = 'pen', cardHeld = null;
-  function markRegion() { for (const b of $$('#tools-pop [data-region]')) b.setAttribute('aria-pressed', String((b.dataset.region === 'free') === regionFree)); }
+  function markRegion() { for (const b of $$('[data-region]')) b.setAttribute('aria-pressed', String((b.dataset.region === 'free') === regionFree)); }
   function regionTool(t) {
     if (!['cover', 'card'].includes(tgt().tool)) regionBack = tgt().tool;
     setTool(t);
@@ -3128,10 +3265,44 @@
     c.strokes = side(o.strokes); c.ink = inkOf(c.strokes);
     c.back = side(o.back); c.bink = inkOf(c.back);
     c.bpoly = cleanPoly(o.bpoly) || c.poly.slice();      // the back's own outline (it can be another size)
-    c.flip = !!o.flip; c.ft = 0;
+    // The outlines each side was made with (dropping a card takes it back to that size first).
+    c.poly0 = cleanPoly(o.poly0) || c.poly.slice();
+    c.bpoly0 = cleanPoly(o.bpoly0) || c.bpoly.slice();
+    c.flip = !!o.flip; c.ft = 0; c.sz = null;
     return c;
   }
-  const cardWire = c => ({ id: c.id, pg: c.pg, poly: c.poly, bpoly: c.bpoly, dx: c.dx, dy: c.dy, strokes: c.strokes, back: c.back, flip: c.flip });
+  const cardWire = c => ({ id: c.id, pg: c.pg, poly: c.poly, bpoly: c.bpoly, poly0: c.poly0, bpoly0: c.bpoly0, dx: c.dx, dy: c.dy, strokes: c.strokes, back: c.back, flip: c.flip });
+  // A side changing size on its own (not by a drag): its outline goes from the old size to the new one (0.35 s). The
+  // writing doesn't change size; only the outline moves.
+  const CARD_SZ_MS = 350;
+  function tweenPoly(from, to, q) {
+    const A = polyBB(from), B = polyBB(to), L = (u, v) => u + (v - u) * q;
+    const x0 = L(A[0], B[0]), y0 = L(A[1], B[1]), w = L(A[2] - A[0], B[2] - B[0]), h = L(A[3] - A[1], B[3] - B[1]);
+    const bw = Math.max(1e-3, B[2] - B[0]), bh = Math.max(1e-3, B[3] - B[1]);
+    return to.map((v, i) => (i % 2 ? y0 + (v - B[1]) * h / bh : x0 + (v - B[0]) * w / bw));
+  }
+  // Dropping: the side showing goes back to the size it was made at, then its writing goes on the board.
+  function dropCardsAnimated(only = null) {
+    const which = only ? [cards.get(only)].filter(Boolean) : [...cards.values()];
+    if (!which.length) { toast('There are no cards on this board.'); return; }
+    let moved = false;
+    for (const c of which) {
+      const cur = sidePoly(c), want = c.flip ? c.bpoly0 : c.poly0;
+      if (cur.length === want.length && cur.every((v, i) => Math.abs(v - want[i]) < 0.5)) continue;
+      c.sz = { from: cur.slice(), t0: now() };
+      if (c.flip) c.bpoly = want.slice(); else c.poly = want.slice();
+      hostBroadcast({ t: 'cardpoly', id: c.id, poly: c.poly, bpoly: c.bpoly, anim: 1 });
+      moved = true;
+    }
+    dirty = true;
+    if (!moved) { dropCards(only); return; }
+    const ids = which.map(c => c.id);
+    setTimeout(() => {
+      const left = ids.filter(id => cards.has(id));
+      if (!left.length) return;
+      if (only) dropCards(only); else dropCards();
+    }, CARD_SZ_MS + 50);
+  }
   // The outline of the side showing.
   const sidePoly = c => (c.flip ? c.bpoly : c.poly);
   // The teacher's size handle on the bottom-right corner of the side showing (with the Cards tool).
@@ -3336,12 +3507,14 @@
   }
   // The card tool's menu, beside where it was tapped (on the board: it moves with it). id: one card, or null for all.
   var cardMenu = null;                 // { id, x, y } in board units (var: setTool can run before this line)
+  var cardHow = () => {};              // the Cards tool's how-to (filled in with the toolbar)
   function cardMenuShow(id, x, y) {
     const m = $('#card-menu'), one = id && cards.get(id), n = cards.size;
     cardMenu = { id: one ? id : null, x, y };
     $('.card-m-t', m).textContent = one ? (one.flip ? 'This card (its back)' : 'This card') : n ? `All ${n} card${n === 1 ? '' : 's'}` : 'No cards yet';
-    $('.card-m-flip', m).hidden = !one;
-    $('.card-m-flip', m).textContent = one && one.flip ? 'Flip to the front' : 'Flip to the back';
+    $('.card-m-flip', m).textContent = one ? (one.flip ? 'Flip to the front' : 'Flip to the back') : 'Flip all cards';
+    $('.card-m-flip', m).title = one ? '' : 'Each card turns over from the side it is on';
+    $('.card-m-flip', m).disabled = !one && !n;
     $('.card-m-drop', m).textContent = one ? 'Drop this card' : 'Drop all cards';
     $('.card-m-back', m).textContent = one ? 'Return this card' : 'Return all cards';
     $('.card-m-drop', m).title = 'The writing on the side showing goes back on the board, where the card is now';
@@ -3378,7 +3551,8 @@
       // Turning over: it narrows to nothing and opens again, the other side up.
       const p = k.ft ? Math.min(1, (now() - k.ft) / 400) : 1;
       if (p < 1) dirty = true;
-      const back = p < 0.5 ? !k.flip : k.flip, P = back ? k.bpoly : k.poly;
+      const back = p < 0.5 ? !k.flip : k.flip;
+      let P = back ? k.bpoly : k.poly;
       c.save();
       c.translate(k.dx, k.dy);
       if (p < 1) {
@@ -3389,6 +3563,10 @@
         const mx = x0 + w / 2;
         c.translate(mx, 0); c.scale(Math.max(0.02, Math.abs(Math.cos(p * Math.PI))), 1); c.translate(-mx, 0);
         c.translate(x0, y0); c.scale(w / Math.max(1e-3, mine[2] - mine[0]), h / Math.max(1e-3, mine[3] - mine[1])); c.translate(-mine[0], -mine[1]);
+      }
+      if (p >= 1 && k.sz) {
+        const q = Math.min(1, (now() - k.sz.t0) / CARD_SZ_MS);
+        if (q < 1) { dirty = true; P = tweenPoly(k.sz.from, P, q); } else k.sz = null;
       }
       polyPath(c, P);
       c.shadowColor = 'rgba(29,27,46,.3)'; c.shadowBlur = 14 * (z > 0.2 ? dpr : 0.3); c.shadowOffsetY = 4 * (z > 0.2 ? dpr : 0.3);
@@ -3679,6 +3857,16 @@
     if (skillPend && skillPend.pg === page.cur) drawSnipShape(c, skillPend.a, true);
     for (const a of [act, rm.act]) {
       if (a && a.kind === 'snip') drawSnipShape(c, a);
+      if (a && a.kind === 'fbox' && Math.abs(a.b[0] - a.a[0]) * cam.z >= 4 && Math.abs(a.b[1] - a.a[1]) * cam.z >= 4) {
+        // The fill-in box being dragged out, with "Aa" as big as its words will be.
+        const x0 = Math.min(a.a[0], a.b[0]), y0 = Math.min(a.a[1], a.b[1]), w = Math.abs(a.b[0] - a.a[0]), h = Math.abs(a.b[1] - a.a[1]);
+        c.save();
+        c.setLineDash([6 / cam.z, 4 / cam.z]); c.lineWidth = 1.5 / cam.z; c.strokeStyle = 'rgba(49,59,136,.7)';
+        c.strokeRect(x0, y0, w, h);
+        c.font = `${h * FILL_K}px ${TEXT_FONT}`; c.textBaseline = 'middle'; c.fillStyle = 'rgba(49,59,136,.3)';
+        c.fillText('Aa', x0 + h * FILL_PAD, y0 + h / 2);
+        c.restore();
+      }
       if (a && a.kind === 'tbox' && Math.abs(a.b[0] - a.a[0]) * cam.z >= 4) {
         // The text box being dragged out: its width, and a line's height.
         const x0 = Math.min(a.a[0], a.b[0]), y0 = Math.min(a.a[1], a.b[1]), w = Math.abs(a.b[0] - a.a[0]);
@@ -3708,7 +3896,7 @@
   function shapeHandles(s) {
     if (s.kind === 'text') {
       const [w, h] = textDims(s);
-      const hd = { h: 'bw', x: s.x + w, y: s.y + h / 2 };
+      const hd = { h: 'bw', x: s.x + w, y: s.y + (s.fill ? h : h / 2) };       // a fill-in box: its corner
       if (s.rot) [hd.x, hd.y] = rotP(hd.x, hd.y, s.x, s.y, s.rot);
       return [hd];
     }
@@ -3800,7 +3988,10 @@
       else if (s.kind === 'poly') s.pts = o.pts.map((v, i) => r2(v + (i % 2 ? my : mx)));
       else { s.ox = r2(o.ox + mx); s.oy = r2(o.oy + my); }
     } else if (s.kind === 'text') {
-      if (a.h === 'bw') { const [lx] = rotP(x, y, o.x, o.y, -(o.rot || 0)); s.bw = r2(Math.max(o.fs * 2, lx - o.x)); }
+      if (a.h === 'bw' && o.fill) {
+        const [lx, ly] = rotP(x, y, o.x, o.y, -(o.rot || 0));
+        s.bw = r2(Math.max(16, lx - o.x)); s.bh = r2(Math.max(10, ly - o.y)); s.fs = r2(s.bh * FILL_K);
+      } else if (a.h === 'bw') { const [lx] = rotP(x, y, o.x, o.y, -(o.rot || 0)); s.bw = r2(Math.max(o.fs * 2, lx - o.x)); }
     } else if (s.kind === 'circle') {
       if (a.h === 'c') { s.cx = sn(o.cx + dx); s.cy = sn(o.cy + dy); }
       else s.r = Math.max(g || 4, sn(Math.hypot(x - s.cx, y - s.cy)));
@@ -4467,7 +4658,7 @@
     pop.addEventListener('pointerdown', e => e.stopPropagation());
   }
   function closePops(keepStyle) {
-    for (const p of $$('.pop')) if (!(keepStyle && (p.id === 'style-pop' || p.id === 'sel-pop'))) p.hidden = true;
+    for (const p of $$('.pop')) if (!(keepStyle && (p.id === 'style-pop' || p.id === 'sel-pop' || p.id === 'card-pop'))) p.hidden = true;
     for (const b of $$('[aria-haspopup]')) if (!(keepStyle && b.id === 'style-btn')) b.setAttribute('aria-expanded', 'false');
   }
   // Tapping elsewhere closes menus, but the colours stay open until their button is pressed again.
@@ -4475,7 +4666,7 @@
 
   function setTool(t) {
     if (!canChooseTools()) return;
-    if ((t === 'win' || t === 'skill') && !role.host) t = 'select';
+    if ((t === 'win' || t === 'skill' || t === 'card' || t === 'fill') && !role.host) t = 'select';
     if (t === 'skill' && !skillHook) return;
     if (capture && t !== 'snip') { const cap = capture; capture = null; cap.resolve(null); }
     if (t !== 'skill') skillDrop();
@@ -4489,6 +4680,7 @@
     if (t !== was || (t !== 'select' && t !== 'win')) clearSel();
     if (!(t === 'pen' || t === 'hl')) closeStyle();
     if (t !== 'select') $('#sel-pop').hidden = true;
+    if (t !== 'card') $('#card-pop').hidden = true;
     toolChanged();
   }
   // Pressing the pen or highlighter opens its colours; they stay open until that tool's button is pressed again.
@@ -4496,6 +4688,17 @@
   // Which ink the open colours are for: 'pen', 'hl', or null when they're closed.
   function styleFor() { const p = $('#style-pop'); return !p.hidden && (p.dataset.for === 'pen' || p.dataset.for === 'hl') ? p.dataset.for : null; }
   function toolButton(t) {
+    if (t === 'card' && role.host) {
+      // Box or Free form, open until the Cards button is pressed again; the tool stays on until another is picked.
+      const pop = $('#card-pop'), same = tgt().tool === t;
+      if (same && !pop.hidden) { pop.hidden = true; return; }
+      if (!same) { regionTool('card'); cardHow(); }
+      for (const p of $$('.pop')) if (p !== pop) p.hidden = true;
+      markRegion();
+      pop.hidden = false;
+      positionPop(pop, $('#tool-buttons [data-tool="card"]'));
+      return;
+    }
     if (t === 'select' && canChooseTools()) {
       // Like the colours: Rectangle or Free form, open until the select button is pressed again.
       const pop = $('#sel-pop'), same = tgt().tool === t;
@@ -4657,9 +4860,9 @@
     const pen = role.host && rm.enabled;
     const mark = (b, on) => b.toggleAttribute('data-rm', !!(pen && on));
     for (const b of $$('#tool-buttons [data-tool]')) { b.setAttribute('aria-pressed', String(b.dataset.tool === me.tool)); mark(b, b.dataset.tool === rmT.tool); }
-    $('#tools-btn').setAttribute('aria-pressed', String(['shape', 'text', 'snip', 'cover', 'card'].includes(me.tool)));
-    mark($('#tools-btn'), ['shape', 'text', 'snip', 'cover', 'card'].includes(rmT.tool));
-    for (const [id, t] of [['#text-add', 'text'], ['#snip-add', 'snip'], ['#cover-add', 'cover'], ['#card-add', 'card']]) { const b = $(id); if (b) { b.setAttribute('aria-pressed', String(me.tool === t)); mark(b, rmT.tool === t); } }
+    $('#tools-btn').setAttribute('aria-pressed', String(['shape', 'text', 'fill', 'snip', 'cover'].includes(me.tool)));
+    mark($('#tools-btn'), ['shape', 'text', 'fill', 'snip', 'cover'].includes(rmT.tool));
+    for (const [id, t] of [['#text-add', 'text'], ['#fill-add', 'fill'], ['#snip-add', 'snip'], ['#cover-add', 'cover']]) { const b = $(id); if (b) { b.setAttribute('aria-pressed', String(me.tool === t)); mark(b, rmT.tool === t); } }
     for (const b of $$('#tools-pop [data-shape]')) { b.setAttribute('aria-pressed', String(me.tool === 'shape' && me.shape === b.dataset.shape)); mark(b, rmT.tool === 'shape' && rmT.shape === b.dataset.shape); }
     $('[data-tool="hand"]').hidden = viewLocked();
     for (const d of $$('.style-dot')) {
@@ -4802,7 +5005,11 @@
       inkOps(list.filter(s => !s.n));
       function shapeOps(sh) {
         ops.push('q', `${rgb(sh.color)} RG ${rgb(sh.color)} rg`, `${f(sh.w)} w`);
-        if (sh.kind === 'text') {
+        if (sh.kind === 'text' && sh.fill) {
+          const co = Math.cos(sh.rot || 0), si = Math.sin(sh.rot || 0), fs = fillFs(sh), pad = sh.bh * FILL_PAD;
+          ops.push(`${f(co)} ${f(si)} ${f(-si)} ${f(co)} ${f(sh.x)} ${f(sh.y)} cm`, '0.56 0.58 0.76 RG 1 w', `0 0 ${f(sh.bw)} ${f(sh.bh)} re S`);
+          if (sh.t) ops.push(`BT /F3 ${f(fs)} Tf 1 0 0 -1 ${f(pad)} ${f(sh.bh / 2 + fs * 0.33)} Tm (${pdfText(sh.t)}) Tj ET`);
+        } else if (sh.kind === 'text') {
           const co = Math.cos(sh.rot || 0), si = Math.sin(sh.rot || 0);
           textLines(sh).forEach((l, i) => {
             const ly = (i * 1.2 + 0.9) * sh.fs;
@@ -6157,6 +6364,15 @@
         const del = (Array.isArray(m.del) ? m.del : []).map(String).map(id => side.find(o => o.id === id)).filter(o => o && o.by === st.sid);
         for (const o of add) delete o.ly;
         cardInk(c.id, add, del, back);
+        break;
+      }
+      case 'filltext': {
+        const s = shapes.get(String(m.id || ''));
+        if (!isFill(s)) break;
+        if (st.settings.paused || (fillEdit && fillEdit.id === s.id)) { hostSendTo(st, { t: 'shape', s }); break; }   // paused, or the teacher is typing in it
+        s.t = String(m.text == null ? '' : m.text).replace(/[\r\n]+/g, ' ').slice(0, 300);
+        hostBroadcast({ t: 'shape', s }, st);
+        dirty = true; save();
         break;
       }
       case 'cardflip': {
@@ -7817,7 +8033,10 @@
       }
       case 'cardpoly': {
         const c = cards.get(String(m.id || '')), p = cleanPoly(m.poly), bp = cleanPoly(m.bpoly);
-        if (c && p && bp) { c.poly = p; c.bpoly = bp; }
+        if (c && p && bp) {
+          if (m.anim) c.sz = { from: sidePoly(c).slice(), t0: now() };     // the teacher dropping it: it goes back to size first
+          c.poly = p; c.bpoly = bp;
+        }
         break;
       }
       case 'carddel': for (const id of m.ids || []) cards.delete(String(id)); break;
@@ -8053,6 +8272,7 @@
         <button type="button" data-tool="laser" aria-label="Laser pointer" title="Laser pointer (L)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg></button>
         <button type="button" data-tool="select" aria-label="Select writing" title="Select writing and math (S): drag a box (or draw a loop) around it, then drag, turn or resize it"><svg viewBox="0 0 24 24"><rect x="2.5" y="3" width="13" height="10.5" rx="1" stroke-dasharray="2.2 2.4"/><path d="M14.6 13.6l3.5 1.3 4.2 4.2a1.5 1.5 0 01-2.1 2.1l-4.2-4.2z"/><path d="M18.1 14.9l-2.1 2.1"/></svg></button>
         <button type="button" data-tool="win" class="host-only" aria-label="Move windows" title="Move, size and crop pictures, PDFs and shared tabs (W)"><svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="15" height="12" rx="1.5"/><path d="M3 8.5h15"/><path d="M14.5 14.5l6 6M20.5 16.5v4h-4"/></svg></button>
+        <button type="button" data-tool="card" class="host-only" aria-label="Cards" title="Cards: box writing to make a card you can both drag. Tap a card for its choices, or the page for all of them"><svg viewBox="0 0 24 24"><rect x="7" y="3.6" width="13.4" height="10.4" rx="2"/><path d="M4 8.2v9.6a2 2 0 002 2h11.2"/></svg></button>
         <button type="button" data-tool="skill" class="host-only" aria-label="Skill check" title="Skill check: mark the problem, then each step" hidden><svg viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/></svg></button>
         <button type="button" data-tool="hand" aria-label="Move the board" title="Move the board (V, or hold Space)"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/></svg></button>
       </div>
@@ -8086,6 +8306,12 @@
       <div id="sizes" class="sizes" aria-label="Thickness"></div>
     </div>
 
+    <div id="card-pop" class="pop sel-pop host-only" hidden>
+      <div class="region-pick" role="group" aria-label="Make cards with">
+        <button type="button" data-region="box">Box</button><button type="button" data-region="free">Free form</button>
+      </div>
+    </div>
+
     <div id="sel-pop" class="pop sel-pop" hidden>
       <div class="region-pick" role="group" aria-label="Select with">
         <button type="button" data-selby="rect" aria-pressed="true">Rectangle</button><button type="button" data-selby="free" aria-pressed="false">Free form</button>
@@ -8100,14 +8326,14 @@
       <button type="button" id="tt-add" title="0 to 12"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.8" y="5.5" width="18.4" height="13" rx="2.6"/><path d="M9.6 9.6l4.8 4.8M14.4 9.6l-4.8 4.8"/></svg>Times-table cards</button>
       <div class="pop-title menu-sep">On the board</div>
       <button type="button" id="text-add" title="Times New Roman"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7V4.5h14V7M12 4.5v15M9 19.5h6"/></svg>Text</button>
+      <button type="button" id="fill-add" title="A box your student types in"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.8" y="6.5" width="18.4" height="11" rx="2.2"/><path d="M6.6 9.6v4.8"/><path d="M10 15h7" opacity=".55"/></svg>Fill-in box</button>
       <button type="button" id="snip-add" title="Copy part of the board"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6.5" cy="7" r="2.6"/><circle cx="6.5" cy="17" r="2.6"/><path d="M8.7 8.4L20 16.5M8.7 15.6L20 7.5"/></svg>Snip</button>
       <button type="button" id="live-btn" title="Live, in a window"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.8" y="4.5" width="18.4" height="15" rx="2.2"/><path d="M2.8 8.6h18.4"/><path d="M10.2 11.6l4.6 2.7-4.6 2.7z"/></svg>Share a browser tab</button>
-      <div class="pop-title menu-sep">Hide and cards</div>
+      <div class="pop-title menu-sep">Hide</div>
       <div class="region-pick" role="group" aria-label="Mark out with">
         <button type="button" data-region="box">Box</button><button type="button" data-region="free">Free form</button>
       </div>
       <button type="button" id="cover-add" title="Reveal it later"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.6 12S6 5.8 12 5.8 21.4 12 21.4 12 18 18.2 12 18.2 2.6 12 2.6 12z"/><circle cx="12" cy="12" r="2.7"/><path d="M4.5 19.5l15-15"/></svg>Hide writing</button>
-      <button type="button" id="card-add" title="Writing you can both drag"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3.6" width="13.4" height="10.4" rx="2"/><path d="M4 8.2v9.6a2 2 0 002 2h11.2"/></svg>Cards</button>
     </div>
     <div id="cover-btns" class="cover-btns host-only"></div>
     <dialog id="tt-dlg" class="tt-dlg host-only" aria-labelledby="tt-h">

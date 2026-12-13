@@ -221,6 +221,16 @@ a.canvas-card{color:inherit;text-decoration:none}
   .pv-main{flex-direction:column}
   .pv-tags{width:auto;height:42%;border-left:0;border-top:1px solid var(--line)}
 }
+/* On a whiteboard: docked over the right-hand panels, two panels wide, with the board free beside it */
+.preview.docked{position:fixed;inset:auto;top:calc(max(10px,env(safe-area-inset-top)) + 50px + var(--tb-x,0px));right:12px;bottom:max(12px,env(safe-area-inset-bottom));z-index:18;width:var(--pv-w,650px);height:auto;max-height:none;margin:0;border:1px solid var(--line);border-radius:16px;box-shadow:0 14px 40px rgba(29,27,46,.22)}
+.preview.docked .pv-head{flex-wrap:wrap;padding:10px 10px 10px 14px}
+.preview.docked .pv-title h2{font-size:18px}
+.preview.docked .pv-main{flex-direction:column}
+.preview.docked .pv-tags{width:auto;height:40%;border-left:0;border-top:1px solid var(--line);overflow:auto}
+.preview.docked.qmode{width:var(--pv-w,650px);height:auto}
+.preview.docked.qmode .pv-tags{flex-direction:column;width:auto;height:50%;overflow:auto}
+.preview.docked.qmode #pv-q-pages{position:static;transform:none}
+.preview.docked .pv-tagpane{width:auto;border-left:0;border-top:1px solid var(--line)}
 
 /* Opening a canvas: a line being drawn, over and over, until the board is ready. */
 .cv-loading{position:fixed;inset:0;z-index:60;display:grid;place-items:center;background:rgba(245,246,251,.94);transition:opacity .25s}
