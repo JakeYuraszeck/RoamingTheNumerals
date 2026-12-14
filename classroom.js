@@ -10,7 +10,7 @@
 
   // Browsers keep each file of the site for a while, so right after an update a page can arrive older than this
   // script. If the page doesn't match, load it again, fresh (once).
-  const BUILD = '40';
+  const BUILD = '41';
   const pageBuild = document.querySelector('meta[name="rtn-build"]');
   if (!pageBuild || pageBuild.content !== BUILD) {
     const u = new URL(location.href);
@@ -33,8 +33,8 @@
   const SIZE_NAMES = ['Thin', 'Medium', 'Thick'];
   const BOX_COLORS = ['#c2185b', '#2a9d55', '#cd6e14', '#7b3fb5', '#0089b8', '#d62839'];
   const TOOL_NAMES = { pen: 'pen', hl: 'highlighter', eraser: 'eraser', laser: 'laser pointer', select: 'select tool', win: 'window tool', hand: 'move tool', text: 'text tool', snip: 'snip tool', skill: 'skill check', cover: 'hide tool', card: 'card tool' };
-  const STUDENT_TOOLS = ['pen', 'hl', 'eraser', 'laser', 'select', 'hand'];
-  const STUDENT_TOOL_NAMES = { pen: 'Pen', hl: 'Highlight', eraser: 'Eraser', laser: 'Laser', select: 'Select', hand: 'Move' };
+  const STUDENT_TOOLS = ['pen', 'hl', 'eraser', 'laser', 'select', 'win', 'hand'];
+  const STUDENT_TOOL_NAMES = { pen: 'Pen', hl: 'Highlight', eraser: 'Eraser', laser: 'Laser', select: 'Select', win: 'Window', hand: 'Move' };
   // Paper for each page. Spacing is in board units (a page is PAGE_W by PAGE_H).
   const PAPER = {
     blank: { name: 'Blank' },
@@ -159,7 +159,12 @@
   // ---------- strokes ----------
   // Writing that starts on a picture belongs to the page of the picture showing there. It is kept in that page's own
   // units (the page is 1000 wide), so it moves, grows and scrolls with the page, and hides while another page shows.
-  // s.n holds those numbers; s.pts, s.w and s.ws are where they land on the board right now.
+  // Writing that starts on a graph's grid is kept in the graph's own numbers, so it pans and zooms with the grid, and
+  // only shows inside the grid (s.g; s.clip). Writing that starts on one of its equations (under the grid, or in their
+  // own window) is kept with that line: it scrolls and moves with it, shows only inside the list, and hides while the
+  // list is in the teacher's panel (where the teacher still sees it).
+  // s.n holds those numbers; s.pts, s.w and s.ws are where they land on the board right now: x = s.ox + n * s.L,
+  // y = s.oy + n * s.Ly, widths times s.Lw.
   const cleanKey = v => (typeof v === 'string' ? v.replace(/[^\w:.-]/g, '').slice(0, 60) : '');
   function mkStroke(o) {
     const s = {
@@ -190,10 +195,10 @@
         if (n.ws) n.ws.push(ws && ws.length > i / 2 ? clamp(ws[i / 2], 0.01, 5000) : n.w);
       }
       if (s.hid) return;
-      const L = s.L, q = [], qw = n.ws ? [] : null;
+      const L = s.L, Ly = s.Ly, q = [], qw = n.ws ? [] : null;
       for (let i = 0; i + 1 < p.length; i += 2) {
-        q.push(s.ox + p[i] * L, s.oy + p[i + 1] * L);
-        if (qw) qw.push(n.ws[n.ws.length - p.length / 2 + i / 2] * L);
+        q.push(s.ox + p[i] * L, s.oy + p[i + 1] * Ly);
+        if (qw) qw.push(n.ws[n.ws.length - p.length / 2 + i / 2] * s.Lw);
       }
       addWorld(s, q, qw);
       return;
@@ -227,8 +232,10 @@
     addPts(s, p, ws);
   }
   // A board point (or width) in the stroke's own units.
-  const nat = (s, x, y) => (s.n ? [r2((x - s.ox) / s.L), r2((y - s.oy) / s.L)] : [r2(x), r2(y)]);
-  const natW = (s, w) => (s.n ? r2(w / s.L) : w);
+  // Graph numbers can be tiny or huge: they keep 7 figures rather than 2 places.
+  const r7 = v => +(+v).toPrecision(7);
+  const nat = (s, x, y) => (s.n ? (s.g ? [r7((x - s.ox) / s.L), r7((y - s.oy) / s.Ly)] : [r2((x - s.ox) / s.L), r2((y - s.oy) / s.Ly)]) : [r2(x), r2(y)]);
+  const natW = (s, w) => (s.n ? r2(w / s.Lw) : w);
   const plain = s => {
     if (s.n) {
       const o = { id: s.id, by: s.by, pg: s.pg, tool: s.tool, color: s.color, on: s.on, ok: s.ok, w: s.n.w, pts: s.n.pts.slice() };
@@ -263,7 +270,17 @@
     srcKeys.set(src, k);
     return k;
   }
-  const holdsKey = (im, k) => (im.live ? srcKey(pageSrc(im)) === k : im.srcs.some(v => srcKey(v) === k));
+  const gridKey = im => srcKey('wgg:' + im.id);
+  const lineKey = (gid, eid) => srcKey('wgl:' + gid + ':' + eid);
+  // A graph's lines' keys: key -> the line's id.
+  const lineKeys = new Map();
+  function listKeys(im) {
+    const sig = im.wg.st.ex.map(e => e.id).join();
+    let c = lineKeys.get(im.id);
+    if (!c || c.sig !== sig) { c = { sig, m: new Map(im.wg.st.ex.map(e => [lineKey(im.id, e.id), e.id])) }; lineKeys.set(im.id, c); }
+    return c.m;
+  }
+  const holdsKey = (im, k) => (im.live || im.wg ? srcKey(pageSrc(im)) === k || (isGraph(im) && (gridKey(im) === k || listKeys(im).has(k))) : im.srcs.some(v => srcKey(v) === k));
   // The picture holding the stroke's page: its own picture, or one the page has moved to (stacked, or taken out).
   function anchorImg(s) {
     const a = images.get(s.on);
@@ -271,37 +288,79 @@
     for (const im of images.values()) if (im.pg === s.pg && holdsKey(im, s.ok)) return im;
     return null;
   }
+  // How a picture's page, or a graph's grid, lands on the board: { ox, oy, L, Ly, Lw, clip, g }.
+  let frames = null;                    // while placing them all: one look at each graph
+  function frameOf(im, key) {
+    if (isGraph(im) && listKeys(im).has(key)) {
+      // One of its lines: where that line's row is now (nowhere while the list isn't on the board, or the line is in
+      // a closed folder).
+      let lg = frames ? frames.get('L:' + im.id) : undefined;
+      if (lg === undefined) { lg = wgBoardList(im); if (frames) frames.set('L:' + im.id, lg); }
+      if (!lg) return null;
+      const eid = listKeys(im).get(key), i = im.wg.st.ex.findIndex(e => e.id === eid), row = lg.rows.find(r => r.i === i);
+      if (!row) return null;
+      return { ox: lg.rect[0], oy: row.y, L: lg.k, Ly: lg.k, Lw: lg.k, clip: lg.rect.slice(), g: false };
+    }
+    if (isGraph(im) && key === gridKey(im)) {
+      let f = frames && frames.get(im.id);
+      if (!f) {
+        const q = WGG().frame(im, wgEd(im), wgO());
+        f = { ox: q.ox, oy: q.oy, L: q.Lx, Ly: q.Ly, Lw: im.wg.k, clip: q.clip, g: true };
+        if (frames) frames.set(im.id, f);
+      }
+      return f;
+    }
+    if (srcKey(pageSrc(im)) !== key) return null;
+    const cr = contentRect(im), L = cr.w / 1000;
+    return { ox: cr.x, oy: cr.y, L, Ly: L, Lw: L, clip: null, g: false };
+  }
   function place(s) {
     const im = anchorImg(s);
     s.pts = []; s.bb = [Infinity, Infinity, -Infinity, -Infinity];
     if (s.ws) s.ws = [];
-    if (!im || srcKey(pageSrc(im)) !== s.ok) { s.hid = true; s.im = null; return; }
-    const cr = contentRect(im), L = cr.w / 1000;
-    s.hid = false; s.im = im.id; s.ox = cr.x; s.oy = cr.y; s.L = L;
-    s.w = s.n.w * L;
+    const f = im && frameOf(im, s.ok);
+    if (!f) { s.hid = true; s.im = null; return; }
+    s.hid = false; s.im = im.id; s.ox = f.ox; s.oy = f.oy; s.L = f.L; s.Ly = f.Ly; s.Lw = f.Lw; s.g = f.g; s.clip = f.clip;
+    s.w = s.n.w * f.Lw;
     const p = s.n.pts, q = new Array(p.length);
-    for (let i = 0; i + 1 < p.length; i += 2) { q[i] = cr.x + p[i] * L; q[i + 1] = cr.y + p[i + 1] * L; }
-    addWorld(s, q, s.n.ws ? s.n.ws.map(w => w * L) : null);
+    for (let i = 0; i + 1 < p.length; i += 2) { q[i] = f.ox + p[i] * f.L; q[i + 1] = f.oy + p[i + 1] * f.Ly; }
+    addWorld(s, q, s.n.ws ? s.n.ws.map(w => w * f.Lw) : null);
   }
   let anchorsDirty = true;
   function imgsChanged() { anchorsDirty = true; dirty = true; }
   function placed() {
     if (!anchorsDirty) return;
     anchorsDirty = false;
+    frames = new Map();
     for (const s of strokes.values()) if (s.n) place(s);
+    frames = null;
+    wgPanelDirty = true;                 // writing on the equations shows in the panel too
   }
-  // A stroke starting at board point (x, y) on this page is written on the picture showing there, if any.
+  // A stroke starting at board point (x, y) on this page is written on the picture showing there, if any (or on a
+  // graph's grid).
   function anchorFor(x, y) {
+    // On a graph's list (under its grid, or its own window): kept with the line there (or the last one, below them).
+    const w = window.RTNWidgets && wgAt(x, y), gim = w && (isEqs(w) ? images.get(w.wg.of) : w);
+    if (isGraph(gim)) {
+      const G = WGG(), lg = isEqs(w) ? G.eqsGeom(w, gim, wgEd(gim), wgO()).list : G.locOf(gim) === 'dock' ? G.geom(gim, wgEd(gim), wgO()).list : null;
+      const R = lg && lg.rect;
+      if (R && x >= R[0] && x <= R[0] + R[2] && y >= R[1] && y <= R[1] + R[3] && lg.rows.length) {
+        const row = lg.rows.find(r => y >= r.y && y < r.y + r.h) || (y >= lg.rows[lg.rows.length - 1].y ? lg.rows[lg.rows.length - 1] : null);
+        if (row) { const key = lineKey(gim.id, gim.wg.st.ex[row.i].id); return { im: gim, key, f: frameOf(gim, key) }; }
+      }
+    }
     const im = imageAt(x, y);
-    return im ? { im, cr: contentRect(im), key: srcKey(pageSrc(im)) } : null;
+    if (!im) return null;
+    const key = isGraph(im) && WGG().onGrid(im, x, y, wgEd(im), wgO()) ? gridKey(im) : srcKey(pageSrc(im));
+    return { im, key, f: frameOf(im, key) };
   }
   // A stroke description in board units, tied to the picture under its first point (if it starts on one).
   function anchorPlain(o) {
     const a = o.pts.length >= 2 && anchorFor(o.pts[0], o.pts[1]);
-    if (!a) return o;
-    const L = a.cr.w / 1000;
-    const out = { ...o, on: a.im.id, ok: a.key, w: r2(o.w / L), pts: o.pts.map((v, i) => r2((v - (i % 2 ? a.cr.y : a.cr.x)) / L)) };
-    if (o.ws) out.ws = o.ws.map(w => r2(w / L));
+    if (!a || !a.f) return o;
+    const f = a.f, rd = f.g ? r7 : r2;
+    const out = { ...o, on: a.im.id, ok: a.key, w: r2(o.w / f.Lw), pts: o.pts.map((v, i) => rd(i % 2 ? (v - f.oy) / f.Ly : (v - f.ox) / f.L)) };
+    if (o.ws) out.ws = o.ws.map(w => r2(w / f.Lw));
     return out;
   }
 
@@ -361,9 +420,11 @@
     if (rm.act && rm.act.out && rm.act.out.length) flushOut(rm.act);
     const t = now();
     if (lasers.size) { pruneLasers(t); dirty = true; }
+    if (wgPanel && wgPanelDirty) drawWgPanel();
     if (!dirty) return;
     dirty = false;
     placed();
+    if (wgPanel) wgCurCheck();
     onKraft = kraft();
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -399,6 +460,7 @@
     if (role.host) { placeCoverBtns(); placeTTCtl(); }
     if (textEdit) placeText();
     if (fillEdit) placeFill();
+    if (wgEdit) placeWgEdit();
     onKraft = false;                     // pictures and PDFs made from the board stay on white paper
   }
   // Dark mode, on the teacher's own screen only: the page is brown paper (like Numberphile's), the ink keeps its
@@ -718,19 +780,23 @@
     const ink = inkOf(), n = lyCount();
     for (let L = 0; L < n; L++) {
       if (only !== null && L !== only) continue;
-      const one = n === 1;
+      const one = n === 1, onLists = [];
       for (const im of images.values()) {
         if (im.pg !== page.cur || (!one && lyOf(im) !== L)) continue;
-        if (v && (im.x > v[2] || im.y > v[3] || im.x + im.w < v[0] || im.y + im.h < v[1])) continue;
+        // Writing on a graph's equations goes on top of everything in this layer (its list may hang below the
+        // graph, or sit in a window of its own); it cuts itself off at the list.
+        if (isGraph(im)) { const keys = listKeys(im), l = ink.on.get(im.id); if (l) for (const s of l) if (keys.has(s.ok)) onLists.push(s); }
+        if (v) { const q = im.wg ? imReach(im) : [im.x, im.y, im.x + im.w, im.y + im.h]; if (q[0] > v[2] || q[1] > v[3] || q[2] < v[0] || q[3] < v[1]) continue; }
         drawImage(c, im);
-        const list = ink.on.get(im.id);
-        if (list) {
+        const list = isGraph(im) ? (ink.on.get(im.id) || []).filter(s => !listKeys(im).has(s.ok)) : ink.on.get(im.id);
+        if (list && list.length) {
           c.save();
           c.beginPath(); c.rect(im.x, im.y, im.w, im.h); c.clip();
           drawStrokes(c, v, list, minW);
           c.restore();
         }
       }
+      if (onLists.length) drawStrokes(c, v, onLists, minW);
       for (const s of shapes.values()) if (s.pg === page.cur && (one || lyOf(s) === L)) drawShape(c, s);
       drawStrokes(c, v, one ? ink.loose : ink.loose.filter(s => lyOf(s) === L), minW);
     }
@@ -762,7 +828,10 @@
         if (s.tool !== pass) continue;
         const p = s.w;
         if (v && (s.bb[2] + p < v[0] || s.bb[0] - p > v[2] || s.bb[3] + p < v[1] || s.bb[1] - p > v[3])) continue;
+        // Writing on a graph's grid shows only inside the grid.
+        if (s.clip) { c.save(); c.beginPath(); c.rect(...s.clip); c.clip(); }
         if (minW) drawRough(c, s, minW); else drawStroke(c, s);
+        if (s.clip) c.restore();
       }
     }
     c.globalAlpha = 1;
@@ -889,7 +958,7 @@
     cv.addEventListener('pointermove', onMove);
     cv.addEventListener('pointerup', onUp);
     cv.addEventListener('pointercancel', onUp);
-    cv.addEventListener('pointerleave', e => { if (e.pointerType !== 'touch') { hover = null; dirty = true; if (!role.host) sendPtr(null); } });
+    cv.addEventListener('pointerleave', e => { if (e.pointerType !== 'touch') { hover = null; dirty = true; wgPoiHover(NaN, NaN); if (!role.host) sendPtr(null); } });
     cv.addEventListener('contextmenu', e => e.preventDefault());
     cv.addEventListener('wheel', onWheel, { passive: false });
     document.addEventListener('gesturestart', e => e.preventDefault());   // stop Safari's page zoom
@@ -955,7 +1024,7 @@
     }
     if (me.tool === 'text' && role.host) e.preventDefault();
     const [x, y] = toWorld(p.x, p.y);
-    act = toolDown(MOUSE, x, y, p, { pid: e.pointerId, free: e.altKey });
+    act = toolDown(MOUSE, x, y, p, { pid: e.pointerId, free: e.altKey, shift: e.shiftKey });
     if (touch) act.touch = true;
     // A student's tap on a fill-in box opens it for typing, whatever their tool (the pen's tap is seen when it lifts).
     if (!role.host && act.kind !== 'draw' && shapes.size) { const fb = fillAt(x, y); if (fb) act.fillTap = { id: fb.id, sx: p.x, sy: p.y }; }
@@ -984,7 +1053,7 @@
     }
     if (draft && draft.st !== rmT && e.pointerType !== 'touch') { const [x, y] = toWorld(evX(e), evY(e)); draft.hover = snapPt(x, y, e.altKey); dirty = true; }
     if (!act) {
-      if (e.pointerType !== 'touch') updateCursor(role.host ? hitBox(hover) : null);
+      if (e.pointerType !== 'touch') { wgPoiHover(...toWorld(hover.x, hover.y)); updateCursor(role.host ? hitBox(hover) : null); }
       return;
     }
     if (act.kind === 'pinch') { movePinch(); return; }
@@ -1015,6 +1084,8 @@
     e.preventDefault();
     const mouseWheel = e.deltaMode === 1 || (e.deltaX === 0 && Number.isInteger(e.deltaY) && Math.abs(e.deltaY) >= 40);
     if (role.host && imgCrop && wheelPicture(e, mouseWheel)) return;
+    if (!(e.ctrlKey || e.metaKey) && wgListWheel(e)) return;      // a list of equations too long for its place
+    if (me.tool === 'win' && wgWheel(e, mouseWheel)) return;
     if (viewLocked()) return;
     if (e.ctrlKey || e.metaKey) zoomAt(evX(e), evY(e), cam.z * Math.exp(-e.deltaY * 0.01));   // trackpad pinch
     else if (mouseWheel) zoomAt(evX(e), evY(e), cam.z * Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0015)));
@@ -1041,7 +1112,7 @@
     }
     if ((e.key === 'Delete' || e.key === 'Backspace') && (sel.ids.size || imgSel || shSel)) { e.preventDefault(); deleteSel(); return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    const t = { p: 'pen', h: 'hl', e: 'eraser', l: 'laser', s: 'select', w: role.host ? 'win' : null, v: 'hand' }[e.key.toLowerCase()];
+    const t = { p: 'pen', h: 'hl', e: 'eraser', l: 'laser', s: 'select', w: 'win', v: 'hand' }[e.key.toLowerCase()];
     if (t) setTool(t);
   }
 
@@ -1112,6 +1183,8 @@
   }
   function strokeNear(s, a, b, pad) {
     const p = s.pts;
+    // Writing on a graph that's off the grid can't be seen, so it isn't erased.
+    if (s.clip && (b[0] < s.clip[0] - pad || b[0] > s.clip[0] + s.clip[2] + pad || b[1] < s.clip[1] - pad || b[1] > s.clip[1] + s.clip[3] + pad)) return false;
     for (let i = 0; i + 1 < p.length; i += 2) {
       if (segDist(p[i], p[i + 1], a[0], a[1], b[0], b[1]) <= pad) return true;
       if (i + 3 < p.length && segDist(b[0], b[1], p[i], p[i + 1], p[i + 2], p[i + 3]) <= pad) return true;
@@ -1434,10 +1507,10 @@
     for (const s of list) {
       if (s.n) {
         if (s.hid || !s.L) continue;
-        const L = s.L, nox = (ox - s.ox) / L, noy = (oy - s.oy) / L, ndx = dx / L, ndy = dy / L, p = s.n.pts;
+        const L = s.L, Ly = s.Ly, rd = s.g ? r7 : r2, nox = (ox - s.ox) / L, noy = (oy - s.oy) / Ly, ndx = dx / L, ndy = dy / Ly, p = s.n.pts;
         for (let i = 0; i + 1 < p.length; i += 2) {
-          p[i] = r2(k === 1 ? p[i] + ndx : nox + (p[i] - nox) * k + ndx);
-          p[i + 1] = r2(k === 1 ? p[i + 1] + ndy : noy + (p[i + 1] - noy) * k + ndy);
+          p[i] = rd(k === 1 ? p[i] + ndx : nox + (p[i] - nox) * k + ndx);
+          p[i + 1] = rd(k === 1 ? p[i + 1] + ndy : noy + (p[i + 1] - noy) * k + ndy);
         }
         if (k !== 1) { s.n.w = clamp(r4(s.n.w * k), 0.01, 5000); if (s.n.ws) s.n.ws = s.n.ws.map(w => clamp(r4(w * k), 0.01, 5000)); }
         place(s);
@@ -1476,7 +1549,7 @@
     let list = selList();
     if (im && !list.length) list = [...strokes.values()].filter(s => s.n && s.im === im.id && !s.hid);
     if (!im && !shs.length && !list.length) return false;
-    clip = { strokes: list.map(plainLoose), img: im ? { ...im, srcs: im.live && liveFrames.get(im.id) ? [liveFrames.get(im.id).src] : im.srcs.slice(), view: im.view && { ...im.view }, live: im.live && { ...im.live, on: false } } : null, shapes: shs.map(shCopy), n: 0 };
+    clip = { strokes: list.map(plainLoose), img: im ? { ...im, srcs: im.live && liveFrames.get(im.id) ? [liveFrames.get(im.id).src] : im.srcs.slice(), view: im.view && { ...im.view }, live: im.live && { ...im.live, on: false }, wg: wgCopy(im.wg) } : null, shapes: shs.map(shCopy), n: 0 };
     return true;
   }
   function copyBtn() {
@@ -1511,7 +1584,8 @@
     let picId = null;
     if (clip.img && role.host && !shareSid) {
       const o = clip.img;
-      const im = { ...o, id: 'T:' + randCode(8), pg: page.cur, ly: curLayer() || undefined, x: r2(o.x + dx), y: r2(o.y + dy), srcs: o.srcs.slice(), view: o.view && { ...o.view }, live: o.live && { ...o.live, on: false } };
+      const im = { ...o, id: 'T:' + randCode(8), pg: page.cur, ly: curLayer() || undefined, x: r2(o.x + dx), y: r2(o.y + dy), srcs: o.srcs.slice(), view: o.view && { ...o.view }, live: o.live && { ...o.live, on: false }, wg: wgCopy(o.wg) };
+      if (!im.wg) delete im.wg;
       images.set(im.id, im);
       imgNet.put(im);
       imgsChanged();
@@ -1581,10 +1655,12 @@
   }
   function deleteSel() {
     if (imgSel && role.host && !shareSid) {
-      // The writing on a picture goes with it, rather than moving onto another copy of the same page.
+      // The writing on a picture goes with it, rather than moving onto another copy of the same page. A graph's
+      // equations window goes with the graph.
       placed();
-      const id = imgSel, before = [imgSnap(id)], after = [{ id, im: null }];
-      const on = [...strokes.values()].filter(s => s.n && s.im === id);
+      const id = imgSel, ids = [id, ...(isGraph(images.get(id)) ? eqsOf(id).map(q => q.id) : [])];
+      const before = ids.map(imgSnap), after = ids.map(i => ({ id: i, im: null }));
+      const on = [...strokes.values()].filter(s => s.n && ids.includes(s.im));
       imgApply(after);
       const parts = [{ type: 'imgs', before, after }];
       if (on.length) parts.push(removeStrokes(on));
@@ -1734,6 +1810,12 @@
   const sameSrcs = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
   function mkImage(o) {
     if (!o) return null;
+    if (o.wg) {
+      const wg = window.RTNWidgets && window.RTNWidgets.clean(o.wg);
+      return wg && { id: String(o.id), by: 'T', pg: clamp(Math.round(num(o.pg)), 0, MAX_PAGES - 1), x: num(o.x), y: num(o.y),
+        w: clamp(num(o.w, 600), 40, 1e5), h: clamp(num(o.h, 400), 40, 1e5), srcs: [], cur: 0, view: null, wg,
+        bc: typeof o.bc === 'string' && /^#[0-9a-f]{6}$/i.test(o.bc) ? o.bc : undefined, ly: o.ly ? cleanLy(o.ly) : undefined };
+    }
     if (o.live) {
       const live = cleanLive(o.live);
       const srcs = (Array.isArray(o.srcs) ? o.srcs : []).filter(v => typeof v === 'string' && SRC_RE.test(v)).slice(0, 1);
@@ -1812,6 +1894,7 @@
   function dropEls(id) { for (const k of [...imgEls.keys()]) if (k.startsWith(id + '#')) imgEls.delete(k); }
   // Where the picture's current page sits on the board (it may reach past the window, which hides the rest).
   function contentRect(im) {
+    if (im.wg) return { x: im.x, y: im.y, w: 1000 * im.wg.k, h: im.h };
     const e = im.live ? null : imgEl(im), a = im.live ? im.live.ch / im.live.cw : e.naturalWidth ? e.naturalHeight / e.naturalWidth : im.h / im.w;
     if (!im.view) {
       const w = Math.min(im.w, im.h / a), h = w * a;
@@ -1828,6 +1911,7 @@
   }
   function drawImage(c, im) {
     if (im.live) { drawLive(c, im); return; }
+    if (im.wg) { drawWidget(c, im); return; }
     const e = imgEl(im);
     c.save();
     c.beginPath(); c.rect(im.x, im.y, im.w, im.h); c.clip();
@@ -1859,12 +1943,13 @@
   function stackTarget(x, y, except) {
     let hit = null;
     for (const im of images.values()) {
-      if (im.id === except || im.pg !== page.cur || im.live || !onLayer(im)) continue;
+      if (im.id === except || im.pg !== page.cur || im.live || im.wg || !onLayer(im)) continue;
       if (x >= im.x + im.w * 0.2 && x <= im.x + im.w * 0.8 && y >= im.y + im.h * 0.2 && y <= im.y + im.h * 0.8) hit = im;
     }
     return hit;
   }
-  const imgSnap = id => ({ id, im: images.has(id) ? { ...images.get(id) } : null });
+  const wgCopy = wg => (wg ? JSON.parse(JSON.stringify(wg)) : wg);
+  const imgSnap = id => ({ id, im: images.has(id) ? { ...images.get(id), ...(images.get(id).wg ? { wg: wgCopy(images.get(id).wg) } : {}) } : null });
   const geomKey = im => JSON.stringify([im.x, im.y, im.w, im.h, im.view, im.cur]);
   const CROP_MODES = ['crop', 'pan', 'sbx', 'sby', 'vp'];
   // On the selected picture, a corner resizes it and anywhere else inside moves it.
@@ -1906,7 +1991,14 @@
     const r = a.r0, dx = x - a.sx, dy = y - a.sy, c = a.corner;
     if (a.mode === 'move') {
       im.x = r2(r.x + dx); im.y = r2(r.y + dy);
-      a.target = im.live ? null : stackTarget(x, y, im.id);
+      a.target = im.live || im.wg ? null : stackTarget(x, y, im.id);
+    } else if (a.mode === 'resize' && im.wg) {
+      const [mw, mh] = window.RTNWidgets.graph.minSize(im.wg);
+      const ax = c === 0 || c === 3 ? r.x + r.w : r.x, ay = c === 0 || c === 1 ? r.y + r.h : r.y;
+      const w = Math.max(mw, Math.abs(x - ax)), h = Math.max(mh, Math.abs(y - ay));
+      im.w = r2(w); im.h = r2(h);
+      im.x = r2(c === 0 || c === 3 ? ax - w : ax);
+      im.y = r2(c === 0 || c === 1 ? ay - h : ay);
     } else if (a.mode === 'resize' && im.live && im.live.blank) {
       // A blank window, waiting for a tab: any shape (the tab will fill it).
       const ax = c === 0 || c === 3 ? r.x + r.w : r.x, ay = c === 0 || c === 1 ? r.y + r.h : r.y;
@@ -1984,8 +2076,10 @@
         continue;
       }
       const o = { ...im };
+      // Undo moves and sizes a widget; what's typed and drawn in it stays as it is now.
+      if (o.wg) o.wg = cur && cur.wg ? cur.wg : wgCopy(o.wg);
       images.set(id, o);
-      if (cur && sameSrcs(cur.srcs, o.srcs) && JSON.stringify(cur.live) === JSON.stringify(o.live)) imgNet.geom(o); else imgNet.put(o);
+      if (cur && sameSrcs(cur.srcs, o.srcs) && JSON.stringify(cur.live) === JSON.stringify(o.live) && JSON.stringify(cur.wg) === JSON.stringify(o.wg)) imgNet.geom(o); else imgNet.put(o);
     }
     saveImages();
     imgsChanged();
@@ -2127,7 +2221,7 @@
     $('#pic-pages').hidden = !multi;
     $('#pic-more').hidden = !picMore;
     $('#pic-more-btn').setAttribute('aria-expanded', String(picMore));
-    $('#pic-crop').hidden = !!pic.live;
+    $('#pic-crop').hidden = !!pic.live || !!pic.wg;
     $('#pic-live').hidden = !pic.live;
     if (pic.live) $('#pic-live').textContent = pic.live.blank ? 'Share a tab' : pic.live.on || liveShares.has(pic.id) ? 'Shared tab…' : 'Share again…';
     $('#pic-live').classList.toggle('pic-go', !!(pic.live && pic.live.blank));
@@ -2141,7 +2235,7 @@
     $('#pic-zoom').hidden = !crop;
     $('#pic-toc').hidden = !pic.toc || crop;
     $('#pic-choose').hidden = !pic.pdf || crop;
-    $('#pic-files').hidden = !!pic.live || crop || !(hostOpts && hostOpts.upload);
+    $('#pic-files').hidden = !!pic.live || !!pic.wg || crop || !(hostOpts && hostOpts.upload);
     if (!pic.toc && !$('#toc-pop').hidden) closePops();
     const r = bar.getBoundingClientRect();
     bar.style.left = Math.round(clamp((pic.x - cam.x) * cam.z, 8, Math.max(8, W - r.width - 8))) + 'px';
@@ -2176,6 +2270,7 @@
     const st = inp.st, t = st.tool, k = inp.k, base = { pid: o.pid, inp };
     const none = () => ({ ...base, kind: 'none' });
     if (t === 'hand') return viewLocked() ? none() : { ...base, kind: 'pan', sx: sp.x, sy: sp.y, cx: cam.x, cy: cam.y };
+    if (t === 'win') { const w = wgDown(x, y, o); if (w) return { ...base, ...w }; }
     if (role.host) {
       const hit = hitBox(sp);                       // a student's box: drag its name tab to move it, a corner to zoom
       if (hit) return boxStart(hit, sp, base);
@@ -2266,6 +2361,7 @@
       case 'laser': laserWorld(x, y, a); break;
       case 'lasso': case 'scale': case 'rot': case 'move': selectMove(a, x, y, (a.inp && a.inp.pen ? 2 : 3) * k); return;
       case 'img': imgDrag(a, x, y); return;
+      case 'wg': wgMove(a, x, y); return;
       case 'shape':
         if (a.tap != null) { if (Math.hypot(x - a.sx, y - a.sy) < 4 * k) return; a.tap = null; }
         shapeDrag(a, x, y, !!o.free); return;
@@ -2311,6 +2407,7 @@
     switch (a.kind) {
       case 'lasso': case 'move': case 'scale': case 'rot': selectEnd(a); break;
       case 'img': imgDone(a); break;
+      case 'wg': wgUp(a); break;
       case 'shape': {
         const s = shapes.get(a.id);
         if (a.tap != null) { if (s) openText(0, 0, s, 0, a.tap); break; }
@@ -2499,6 +2596,7 @@
     else if (act && act.kind === 'scale') c = hCursor(act.h);
     else if (act && act.kind === 'rot') c = 'grabbing';
     else if (act && (act.kind === 'move' || act.kind === 'img')) c = act.mode === 'resize' || act.mode === 'crop' ? (act.corner % 2 ? 'nesw-resize' : 'nwse-resize') : 'grabbing';
+    else if (act && act.kind === 'wg') c = ['graph', 'axx', 'axy', 'list'].includes(act.h.r) ? 'grabbing' : 'pointer';
     else if (act && (act.kind === 'ttsize' || act.kind === 'cardsize')) c = 'nwse-resize';
     else if (role.host && me.tool === 'card' && cards.size && hover && cardGrip(...toWorld(hover.x, hover.y))) c = 'nwse-resize';
     else if (act && (act.kind === 'card' || act.kind === 'ttmove')) c = 'grabbing';
@@ -2506,6 +2604,8 @@
     else if (role.host && tt && hover && !['laser', 'skill', 'snip', 'cover', 'card', 'shape'].includes(me.tool) && ttIn(...toWorld(hover.x, hover.y))) c = 'grab';
     else if (spaceDown || me.tool === 'hand') c = viewLocked() ? 'default' : 'grab';
     else if (cards.size && hover && !(CARD_INK.includes(me.tool) && cardPen()) && (!role.host || !['laser', 'skill', 'snip', 'cover', 'shape'].includes(me.tool)) && cardAt(...toWorld(hover.x, hover.y))) c = 'grab';
+    else if (me.tool === 'win' && hover && wgHover(...toWorld(hover.x, hover.y))) c = wgHover(...toWorld(hover.x, hover.y));
+    else if (me.tool === 'win' && !role.host) c = 'default';
     else if (me.tool === 'win') {
       const [hx, hy] = hover ? toWorld(hover.x, hover.y) : [NaN, NaN];
       const g = hover && imgGrab(hx, hy, 12 / cam.z);
@@ -4149,6 +4249,681 @@
     return [b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad];
   }
 
+  // ---------- widgets: things to play with on the board (widgets.js knows each kind) ----------
+  // A widget sits on the board like a picture. With the window tool, its top bar moves it (the teacher's; a
+  // double-click on it renames a graph) and the corners of the picked one size it; everything else on it works it:
+  // drag the grid, the sliders and the labels, point at a curve for its points of interest and click one to keep it.
+  // Teacher and student both can; while the teacher has hold of something on it, the teacher's way wins. Where the
+  // list is on the board (under the grid, or its own window), the student can type in it and change it too, except
+  // what's in a folder the teacher has locked. A graph locked for the student can only be looked at.
+  // A graph's list (lines, sliders, folders) sits in the teacher's Widgets panel, hanging under its grid, or in a
+  // window of its own on the board (an 'eqs' widget). The Widgets panel is the teacher's control centre for the graph.
+  let wgEdit = null;               // the typing box: { id (the graph), eid (the line), inp, ed, where, at, s0 } or
+                                   // { id, i, range: lo | hi | tlo | thi | fname | title, inp, where, at }
+                                   // where: dock (under the grid), apart (its window, at), panel, board (its name)
+  let wgHeld = null;               // the teacher's: the widget the teacher is dragging something on
+  let wgDrag = null;               // a line or folder being moved in a list { id, i, where, at, drop }
+  let wgTopTap = null;             // the last press on a graph's top bar (a second one soon after renames it)
+  let wgPoi = null;                // the graph whose points of interest the pointer is showing
+  const wgTimers = new Map(), wgLast = new Map();
+  function WGG() { return window.RTNWidgets.graph; }
+  function isGraph(im) { return !!(im && im.wg && im.wg.type === 'graph'); }
+  function isEqs(im) { return !!(im && im.wg && im.wg.type === 'eqs'); }
+  // Who's working it: the teacher, or a student who may change things now (not while their pen is paused).
+  function wgO() { return { host: !!role.host, stu: !role.host && !(student.connected && locks.paused) }; }
+  const eqsOf = gid => [...images.values()].filter(q => isEqs(q) && q.wg.of === gid);
+  if (window.RTNWidgets) window.RTNWidgets.graph.hooks.apart = gid => { for (const q of images.values()) if (isEqs(q) && q.wg.of === gid) return true; return false; };
+  const wgIdx = () => { const im = wgEdit && images.get(wgEdit.id); return isGraph(im) ? im.wg.st.ex.findIndex(e => e.id === wgEdit.eid) : -1; };
+  // What the list draws as being typed: a line (with its editor), or a folder's name.
+  function wgEd(im) {
+    if (!wgEdit || wgEdit.id !== im.id) return null;
+    if (wgEdit.range === 'fname') return { i: -1, name: wgEdit.i, where: wgEdit.where, at: wgEdit.at };
+    return wgEdit.range ? null : { i: wgIdx(), ed: wgEdit.ed, where: wgEdit.where, at: wgEdit.at };
+  }
+  let wgHold = false;              // a press on the widget being typed in: typing carries on through it
+  // The teacher's: the graph the Widgets panel shows, and the panel's hooks { canvas, show(info), use(id) }.
+  let wgCur = null, wgPanel = null, wgPanelDirty = false, wgPanelAct = null;
+  // What a student can work on a graph (the list's parts only come back where they may change them).
+  const STU_OK = new Set(['graph', 'axx', 'axy', 'slider', 'lab', 'zin', 'zout', 'home', 'list', 'dockhdr', 'curve', 'poi',
+    'row', 'dot', 'fdot', 'del', 'add', 'addf', 'tlo', 'thi', 'slo', 'shi', 'labchk', 'fcaret', 'fname']);
+  // On a list, a drag scrolls it (an equations window) unless it starts on a slider or a line's dot.
+  const WG_LIST = new Set(['list', 'row', 'dot', 'del', 'add', 'addf', 'tlo', 'thi', 'slo', 'shi', 'labchk', 'fcaret', 'fdot', 'fname', 'flock', 'dockhdr']);
+  // The widget under a board point: the topmost one that covers it (a graph covers its list and its labels too).
+  function wgAt(x, y) {
+    const G = window.RTNWidgets && WGG();
+    let hit = null;
+    for (const im of images.values()) {
+      if (im.pg !== page.cur || !onLayer(im)) continue;
+      if (im.wg ? G && G.covers(im, x, y, isGraph(im) ? wgEd(im) : null, wgO()) : x >= im.x && x <= im.x + im.w && y >= im.y && y <= im.y + im.h) hit = im;
+    }
+    return hit && hit.wg ? hit : null;
+  }
+  // Where a picture reaches on the board (a graph: its list under it and its labels too).
+  function imReach(im) { return isGraph(im) ? WGG().extent(im, wgO()) : [im.x, im.y, im.x + im.w, im.y + im.h]; }
+  function drawWidget(c, im) {
+    const on = c === ctx, o = { ...wgO(), z: on ? cam.z : 1, border: on && imgSel === im.id ? borderOf(im) : undefined, main: on };
+    if (isEqs(im)) {
+      const g = images.get(im.wg.of), dr = on && wgDrag && wgDrag.where === 'apart' && wgDrag.at === im.id ? wgDrag : null;
+      WGG().drawEqs(c, im, isGraph(g) ? g : null, { ...o, edit: on && isGraph(g) ? wgEd(g) : null, drag: dr });
+      return;
+    }
+    const dr = on && wgDrag && wgDrag.id === im.id && wgDrag.where === 'dock' ? wgDrag : null;
+    WGG().draw(c, im, { ...o, edit: on ? wgEd(im) : null, drag: dr, naming: on && !!wgEdit && wgEdit.id === im.id && wgEdit.range === 'title' });
+  }
+  // A new widget from the Widgets panel, at the size it would be on screen now.
+  function wgAdd(type, at) {
+    if (!role.host || shareSid || !window.RTNWidgets || type !== 'graph') return;
+    closePops();
+    const va = visibleArea(), k = r2(1 / cam.z);
+    const w0 = clamp(va.w * 0.62, 540, 860), h0 = w0 * 0.66;
+    let w = w0 * k, h = h0 * k;
+    if (w > PAGE_W * 0.9) { const f = PAGE_W * 0.9 / w; w *= f; h *= f; }
+    const c = at || [cam.x + (va.x + va.w / 2) / cam.z, cam.y + H / 2 / cam.z];
+    const wg = WGG().make(k, w);
+    const im = { id: 'T:' + randCode(8), by: 'T', pg: page.cur, ly: curLayer() || undefined,
+      x: r2(clamp(c[0] - w / 2, 0, Math.max(0, PAGE_W - w))), y: r2(clamp(c[1] - h / 2, 0, Math.max(0, PAGE_H - h))), w: r2(w), h: r2(h),
+      srcs: [], cur: 0, view: null, wg, bc: nextBorder() };
+    images.set(im.id, im);
+    imgNet.put(im);
+    pushUndo({ type: 'imgs', before: [{ id: im.id, im: null }], after: [imgSnap(im.id)] });
+    saveImages();
+    imgsChanged();
+    setTool('win');
+    clearSel();
+    imgSel = im.id;
+    wgSetCur(im.id);
+    dirty = true;
+    toast('A graph. Grab its top bar to move it; type its equations in the Widgets panel.', 6000);
+  }
+  // A graph's list where it is on the board (under the grid, or its own window), or null.
+  function wgBoardList(im) {
+    const G = WGG(), O = wgO(), ed = wgEd(im), loc = G.locOf(im);
+    if (loc === 'dock') return G.geom(im, ed, O).list;
+    if (loc === 'apart') { const eim = eqsOf(im.id)[0]; return eim ? G.eqsGeom(eim, im, ed, O).list : null; }
+    return null;
+  }
+  // The list a hit was on, laid out where it is: under the grid, its own window, or the panel.
+  function wgLG(im, where, at) {
+    const G = WGG(), O = wgO(), ed = wgEd(im);
+    if (where === 'panel') return wgPanelGeom(im);
+    if (where === 'apart') { const eim = images.get(at); return isEqs(eim) ? G.eqsGeom(eim, im, ed, O).list : null; }
+    if (where === 'dock') return G.geom(im, ed, O).list;
+    return null;
+  }
+  // A change to the list by a student: undone (with a word why) if it would change what's in a locked folder.
+  // Returns true if it stands.
+  function wgStuDo(im, fn) {
+    if (role.host) { fn(); return true; }
+    const before = JSON.parse(JSON.stringify(im.wg.st));
+    fn();
+    if (WGG().listOk(before, im.wg.st)) return true;
+    im.wg.st = before;
+    dirty = true;
+    toast(`${TEACHER} has locked what's in that folder.`, 3000);
+    return false;
+  }
+  // The window tool presses on a widget. The top bar moves it (the teacher's: returns null, and the window tool does).
+  function wgDown(x, y, o) {
+    const im = wgAt(x, y);
+    if (!im) return null;
+    const G = WGG(), host = !!role.host, O = wgO();
+    // The teacher's selected widget: its corners still size it.
+    if (host && imgSel === im.id) {
+      const pad = 12 / cam.z;
+      for (const [cx, cy] of [[im.x, im.y], [im.x + im.w, im.y], [im.x + im.w, im.y + im.h], [im.x, im.y + im.h]]) if (Math.abs(x - cx) <= pad && Math.abs(y - cy) <= pad) return null;
+    }
+    let gim = im, h;
+    if (isEqs(im)) {
+      gim = images.get(im.wg.of);
+      if (!isGraph(gim)) return null;
+      h = G.hitEqs(im, gim, x, y, cam.z, wgEd(gim), O);
+    } else h = G.hit(im, x, y, cam.z, wgEd(im), O);
+    if (!h) return null;
+    if (h.r === 'top') {
+      if (!host) return { kind: 'none' };
+      // A double-click on a graph's top bar: rename it.
+      const t = performance.now(), dbl = isGraph(im) && wgTopTap && wgTopTap.id === im.id && t - wgTopTap.t < 450;
+      wgTopTap = dbl ? null : { id: im.id, t };
+      return dbl ? { kind: 'wg', id: im.id, h: { r: 'title' }, sx: x, sy: y, ly: y, moved: false } : null;
+    }
+    if (!host && (gim.wg.st.lock || !O.stu || !STU_OK.has(h.r))) return { kind: 'none' };
+    const a = { kind: 'wg', id: gim.id, eq: isEqs(im) ? im.id : undefined, h, sx: x, sy: y, ly: y, v0: { ...gim.wg.st.v }, moved: false };
+    if ((h.r === 'axx' || h.r === 'axy') && o.shift) a.ax = G.axisStart(gim, h.r === 'axx' ? 'x' : 'y', x, y, wgEd(gim), O);
+    if (h.r === 'lab') a.lab = [h.box.x + h.box.w / 2, h.box.y + h.box.h / 2];
+    if (h.r === 'dot' || h.r === 'fdot') a.grip = true;                     // drag a line by its dot to move it
+    if (wgEdit && wgEdit.id === gim.id) wgHold = true;
+    if (host && ['graph', 'curve', 'poi', 'axx', 'axy', 'slider', 'lab', 'dkgrip'].includes(h.r)) wgHeld = gim.id;
+    if (h.r === 'slider') {
+      const lg = wgLG(gim, h.where, h.at);
+      if (lg) { G.setSlider(gim, h.i, G.listSlFrac(lg, h.i, x)); a.moved = true; wgChanged(gim); }
+    }
+    if (host) wgSetCur(gim.id);
+    return a;
+  }
+  function wgMove(a, x, y) {
+    const im = images.get(a.id);
+    if (!isGraph(im)) return;
+    const G = WGG(), ed = wgEd(im), O = wgO(), r = a.h.r;
+    if (!a.moved && Math.hypot(x - a.sx, y - a.sy) * cam.z < 4) return;
+    if (r === 'slider') {
+      const lg = wgLG(im, a.h.where, a.h.at);
+      if (lg) G.setSlider(im, a.h.i, G.listSlFrac(lg, a.h.i, x));
+    } else if (a.grip) {
+      // Moving a line (or a folder) up or down its list.
+      const lg = wgLG(im, a.h.where, a.h.at);
+      if (lg) wgDrag = { id: im.id, i: a.h.i, where: a.h.where, at: a.h.at, drop: G.dropAt(lg, im, a.h.i, x, y) };
+      a.moved = true; dirty = true;
+      return;
+    } else if (WG_LIST.has(r)) {
+      // A drag on the list scrolls it (for both: the scroll is shared).
+      const eim = a.eq && images.get(a.eq);
+      const sc = eim ? G.scrollEqs(eim, im, -(y - a.ly) / eim.wg.k, ed, O) : a.h.where === 'dock' ? G.scrollDock(im, -(y - a.ly) / im.wg.k, ed, O) : false;
+      a.ly = y; a.moved = true; dirty = true;
+      if (sc) wgChanged(im);
+      return;
+    } else if (r === 'dkgrip') G.dockTo(im, y, ed, O);
+    else if (r === 'lab') G.moveLabel(im, a.h.i, a.lab[0] + x - a.sx, a.lab[1] + y - a.sy, ed, O);
+    else if (a.ax) G.axisDrag(im, a.ax, x, y, ed, O);
+    else if (r === 'graph' || r === 'curve' || r === 'poi' || r === 'axx' || r === 'axy') G.pan(im, a.v0, x - a.sx, y - a.sy);
+    else return;
+    a.moved = true;
+    wgChanged(im);
+  }
+  function wgUp(a) {
+    if (role.host && wgHeld === a.id) wgHeld = null;
+    wgHold = false;
+    const im = images.get(a.id);
+    const dr = wgDrag;
+    wgDrag = null;
+    if (!isGraph(im)) return;
+    const G = WGG(), h = a.h, ed = wgEd(im), O = wgO();
+    // Anything but typing on the line: typing stops.
+    const stop = () => { if (wgEdit && !wgEdit.range && document.activeElement !== wgEdit.inp) wgClose(); };
+    if (a.moved) {
+      if (dr && dr.id === im.id && dr.drop) {
+        if (wgEdit && wgEdit.id === im.id) wgClose();
+        wgStuDo(im, () => G.moveTo(im.wg.st, dr.i, dr.drop));
+        wgChanged(im, true);
+        return;
+      }
+      if (h.r === 'slider' && G.prunePins(im)) dirty = true;      // points the curve has moved off go
+      wgChanged(im, true);
+      stop();
+      return;
+    }
+    if (wgListAct(im, h, [a.sx, a.sy], h.where, h.at)) return;
+    const st = im.wg.st;
+    switch (h.r) {
+      case 'title': wgRange(im, -1, 'title', 'board'); return;
+      case 'zin': G.zoomMid(im, 1.5, ed, O); break;
+      case 'zout': G.zoomMid(im, 1 / 1.5, ed, O); break;
+      case 'home': G.home(im, ed, O); break;
+      // A tap on a curve shows its points (for a finger, which can't point first); on a point, keeps it showing.
+      case 'curve': G.focus(im, h.id); wgPoi = im.id; dirty = true; stop(); return;
+      case 'poi': G.togglePin(im, h.p); break;
+      case 'dkfold': if (!role.host) return; st.dk = st.dk ? 0 : 1; break;
+      case 'dkapart': wgLoc(im, 'apart'); return;
+      case 'dkpanel': wgLoc(im, 'panel'); return;
+      case 'dkdock': wgLoc(im, 'dock'); return;
+      default: stop(); return;
+    }
+    stop();
+    wgChanged(im, true);
+  }
+  // A tap on a list, wherever it is. Returns true if it was one.
+  function wgListAct(im, h, tap, where, at) {
+    const G = WGG(), st = im.wg.st, e = st.ex[h.i], O = wgO();
+    if (!O.host && (!O.stu || st.lock)) return h.r === 'list';
+    switch (h.r) {
+      case 'row': if (e) wgOpen(im, e.id, tap, where, at); return true;
+      case 'add': case 'addf': {
+        if (wgEdit) wgClose();
+        const t0 = G.listTotal(im);
+        if (h.r === 'addf') { const i = G.addFolder(st); G.grow(im, t0); wgChanged(im, true); wgRange(im, i, 'fname', where, at); return true; }
+        const i = G.addLine(st, st.ex.length - 1, '', true);
+        G.grow(im, t0);
+        wgChanged(im, true);
+        wgOpen(im, st.ex[i].id, null, where, at);
+        return true;
+      }
+      case 'dot': case 'fdot': if (e) e.h = !e.h; wgChanged(im, true); return true;
+      case 'labchk': if (e) e.lab = !e.lab; wgChanged(im, true); return true;
+      case 'flock': if (role.host && e && e.fd) { e.lk = !e.lk; if (!e.lk) delete e.lk; wgChanged(im, true); } return true;
+      case 'fcaret': if (wgEdit && wgEdit.id === im.id) wgClose(); if (e) e.cl = !e.cl; wgChanged(im, true); return true;
+      case 'fname': wgRange(im, h.i, 'fname', where, at); return true;
+      case 'del': {
+        if (wgEdit && wgEdit.id === im.id) wgClose();
+        const j = st.ex.indexOf(e);
+        if (j >= 0) wgStuDo(im, () => { G.delLine(im.wg.st, j); G.pruneSliders(im); G.addSliders(im); });   // a slider still in use comes back (at 1)
+        wgChanged(im, true);
+        return true;
+      }
+      case 'tlo': case 'thi': wgRange(im, h.i, h.r, where, at); return true;
+      case 'slo': case 'shi': wgRange(im, h.i, h.r === 'slo' ? 'lo' : 'hi', where, at); return true;
+      case 'list': if (wgEdit && !wgEdit.range && document.activeElement !== wgEdit.inp) wgClose(); return true;
+      default: return false;
+    }
+  }
+  // The wheel over a graph's list (under the grid, or its own window) that is longer than its place scrolls it, for
+  // either of us and with any tool: the scroll is shared.
+  function wgListWheel(e) {
+    if (!window.RTNWidgets) return false;
+    const [x, y] = toWorld(evX(e), evY(e)), im = wgAt(x, y);
+    if (!im) return false;
+    const G = WGG(), O = wgO(), dy = e.deltaY * (e.deltaMode === 1 ? 20 : 1) / cam.z;
+    const gim = isEqs(im) ? images.get(im.wg.of) : im;
+    if (!isGraph(gim)) return false;
+    const ed = wgEd(gim), may = role.host || (O.stu && !gim.wg.st.lock);
+    if (isEqs(im)) {
+      const h = G.hitEqs(im, gim, x, y, cam.z, ed, O), lg = G.eqsGeom(im, gim, ed, O).list;
+      if (!h || h.r === 'top' || h.r.startsWith('dk') || !(lg.total > lg.rect[3] + 1)) return false;
+      if (may && G.scrollEqs(im, gim, dy / im.wg.k, ed, O)) wgChanged(gim);
+      return true;
+    }
+    const h = G.hit(im, x, y, cam.z, ed, O);
+    if (!h || (h.where !== 'dock' && h.r !== 'dkgrip') || !G.dockScrolls(im, ed, O)) return false;
+    if (may && G.scrollDock(im, dy / im.wg.k, ed, O)) wgChanged(im);
+    return true;
+  }
+  // The wheel over a widget with the window tool: zooms the graph; over an equations window, nothing more.
+  function wgWheel(e, mouseWheel) {
+    const [x, y] = toWorld(evX(e), evY(e)), im = wgAt(x, y);
+    if (!im) return false;
+    const G = WGG(), O = wgO();
+    if (isEqs(im)) return isGraph(images.get(im.wg.of)) && !!G.hitEqs(im, images.get(im.wg.of), x, y, cam.z, wgEd(images.get(im.wg.of)), O);
+    const ed = wgEd(im), h = G.hit(im, x, y, cam.z, ed, O);
+    if (!h || h.where === 'dock' || h.r === 'dockhdr' || h.r.startsWith('dk')) return false;
+    if (h.r === 'top') return true;
+    if (!role.host && (im.wg.st.lock || !O.stu)) return true;
+    const sp = e.ctrlKey || e.metaKey ? 0.01 : mouseWheel ? (e.deltaMode === 1 ? 0.05 : 0.0015) : 0.004;
+    G.zoom(im, x, y, Math.exp(-e.deltaY * sp), ed, O);
+    wgChanged(im);
+    return true;
+  }
+  function wgHover(x, y) {
+    const im = wgAt(x, y);
+    if (!im) return null;
+    const G = WGG(), O = wgO();
+    let h, gim = im;
+    if (isEqs(im)) { gim = images.get(im.wg.of); h = isGraph(gim) ? G.hitEqs(im, gim, x, y, cam.z, wgEd(gim), O) : null; }
+    else h = G.hit(im, x, y, cam.z, wgEd(im), O);
+    if (!h) return null;
+    if (h.r === 'top') return role.host ? 'move' : 'default';
+    if (h.r === 'dkgrip') return 'ns-resize';
+    if (!role.host && (!STU_OK.has(h.r) || !O.stu || (isGraph(gim) && gim.wg.st.lock))) return 'default';
+    if (h.r === 'graph' || h.r === 'curve' || h.r === 'axx' || h.r === 'axy') return 'grab';
+    if (h.r === 'lab') return 'move';
+    if (h.r === 'list' || h.r === 'dockhdr') return 'default';
+    if (h.r === 'row' || h.r === 'fname') return 'text';
+    if (h.r === 'dot' || h.r === 'fdot') return 'grab';
+    return 'pointer';
+  }
+  // The pointer moved (with the window tool), or left the board (x is NaN): the curve under it shows its points of
+  // interest, on whichever graph it's over.
+  function wgPoiHover(x, y) {
+    if (!window.RTNWidgets) return;
+    const G = WGG(), on = Number.isFinite(x) && me.tool === 'win' ? wgAt(x, y) : null, im = isGraph(on) ? on : null;
+    if (wgPoi && (!im || im.id !== wgPoi)) { const q = images.get(wgPoi); if (isGraph(q) && G.hoverAt(q, NaN, NaN, cam.z)) dirty = true; wgPoi = null; }
+    if (im) { if (G.hoverAt(im, x, y, cam.z)) dirty = true; wgPoi = im.id; }
+  }
+  // Something on a widget changed: everyone sees it (a few times a second while dragging).
+  function wgChanged(im, final) {
+    dirty = true;
+    anchorsDirty = true;                 // writing on the grid moves with it
+    wgPanelDirty = true;
+    const id = im.id;
+    if (id === wgCur) wgNotify();
+    clearTimeout(wgTimers.get(id));
+    const go = () => {
+      wgTimers.delete(id); wgLast.set(id, Date.now());
+      const cur = images.get(id);
+      if (!cur || !cur.wg) return;
+      const m = { t: 'wg', id, wg: cur.wg };
+      if (role.host) { hostBroadcast(m); save(); } else if (student.connected) send(m);
+    };
+    if (final || Date.now() - (wgLast.get(id) || 0) > 50) go(); else wgTimers.set(id, setTimeout(go, 60));
+  }
+  // The other person's change arrives. A line being typed in here keeps what's typed.
+  function wgTake(im, wg) {
+    const f = wgEdit;
+    if (f && f.id === im.id && !f.range) {
+      const e = wg.st.ex.find(q => q.id === f.eid);
+      if (e) e.s = wgText(f);
+      else { wgEdit = null; f.inp.remove(); }
+    }
+    im.wg = wg;
+    dirty = true;
+    anchorsDirty = true;
+    wgPanelDirty = true;
+    if (im.id === wgCur) wgNotify();
+  }
+  const wgText = f => (f.ed ? f.ed.text() : f.inp.value).replace(/[\r\n]+/g, ' ').slice(0, 300);
+  // Where a graph's list is being typed in when it's opened without saying.
+  function wgWhere(im) {
+    const loc = WGG().locOf(im);
+    if (loc === 'apart') { const q = eqsOf(im.id)[0]; return q ? ['apart', q.id] : ['panel']; }
+    return [loc];
+  }
+  // May this person change entry i of the list here? (The student: not in the panel, nor what's in a locked folder.)
+  function wgMay(im, i, where) {
+    if (role.host) return true;
+    return where !== 'panel' && WGG().mayEdit(im, i, wgO());
+  }
+  // Typing in a line: the maths editor (mathedit.js) builds it as it's typed, drawn right in the line. A hidden
+  // input gives it the keyboard. tap: where the line was tapped, for the cursor.
+  function wgOpen(im, eid, tap, where, at) {
+    if (!where) [where, at] = wgWhere(im);
+    const idx = im.wg.st.ex.findIndex(q => q.id === eid);
+    if (!wgMay(im, idx, where)) return;
+    if (wgEdit && wgEdit.id === im.id && wgEdit.eid === eid && !wgEdit.range && wgEdit.where === where) {
+      if (tap) wgEdit.ed.tap = tap;
+      wgEdit.inp.focus();
+      dirty = true; wgPanelDirty = true;
+      return;
+    }
+    wgClose();
+    if (textEdit) closeText();
+    if (fillEdit) fillClose();
+    const e = im.wg.st.ex.find(q => q.id === eid);
+    if (!e || e.fd) return;
+    const inp = el('input', { class: 'wg-keys', type: 'text', spellcheck: 'false', autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off', 'aria-label': 'Type maths here' });
+    const ed = new window.MathKit.Editor(e.s);
+    if (tap) ed.tap = tap;
+    wgEdit = { id: im.id, eid, inp, ed, reveal: true, where, at, s0: e.s };
+    $('#app').append(inp);
+    ed.attach(inp, {
+      change() {
+        const f = wgEdit, im2 = f && f.ed === ed && images.get(f.id), e2 = isGraph(im2) && im2.wg.st.ex.find(q => q.id === f.eid);
+        if (!e2) return;
+        e2.s = wgText(f);
+        if (e2.s !== f.s0) { WGG().dropPins(im2.wg.st, e2.id); f.s0 = e2.s; }    // its equation changed: its kept points go
+        f.reveal = true;
+        wgChanged(im2);
+      },
+      redraw() { dirty = true; wgPanelDirty = true; },
+      // Keys the editor leaves: Enter (a new line), Esc, ↑ ↓ (other lines), Backspace on an empty line (it goes).
+      key(ev) {
+        if (ev.key === 'Enter') wgNext(1, true);
+        else if (ev.key === 'Escape') wgClose();
+        else if (ev.key === 'ArrowDown') wgNext(1);
+        else if (ev.key === 'ArrowUp') wgNext(-1);
+        else if (ev.key === 'Backspace' && ed.empty()) wgNext(-1, false, true);
+        else return false;
+        return true;
+      },
+    });
+    inp.addEventListener('blur', () => setTimeout(() => { if (!wgHold && wgEdit && wgEdit.inp === inp && document.activeElement !== inp) wgClose(); }, 0));
+    wgSetCur(im.id);
+    placeWgEdit();
+    inp.focus();
+    setTimeout(() => { if (wgEdit && wgEdit.inp === inp) inp.focus(); }, 0);
+    dirty = true; wgPanelDirty = true;
+  }
+  // A box to type in over something: a slider's ends (lo, hi), t's range (tlo, thi), a folder's name (fname), or the
+  // graph's name (title, the teacher's).
+  const WG_NAMES = { lo: 'Smallest value', hi: 'Biggest value', tlo: 'Where t starts', thi: 'Where t ends', fname: 'Folder name', title: 'Name of the graph' };
+  function wgRange(im, i, which, where, at) {
+    if (which === 'title' ? !role.host : !wgMay(im, i, where)) return;
+    wgClose();
+    const text = which === 'fname' || which === 'title';
+    let val;
+    if (which === 'fname') { const e = im.wg.st.ex[i]; if (!e || !e.fd) return; val = e.s; }
+    else if (which === 'title') val = im.wg.st.name || 'Graph';
+    else {
+      const rg = WGG().rangeOf(im, i, which);
+      if (!rg) return;
+      val = window.MathKit.fmt(which === 'hi' || which === 'thi' ? rg[1] : rg[0]).replace('−', '-');
+    }
+    const inp = el('input', { class: 'wg-edit ' + (text ? 'wg-name' : 'wg-num') + (where === 'panel' ? ' in-panel' : ''), type: 'text', inputmode: text ? 'text' : 'decimal', spellcheck: 'false', autocomplete: 'off', maxlength: '40', 'aria-label': WG_NAMES[which] });
+    inp.value = val;
+    wgEdit = { id: im.id, i, range: which, inp, where: where || 'board', at };
+    $('#app').append(inp);
+    inp.addEventListener('pointerdown', ev => ev.stopPropagation());
+    inp.addEventListener('keydown', ev => { ev.stopPropagation(); if (ev.key === 'Enter' || ev.key === 'Escape') { ev.preventDefault(); wgClose(); } });
+    inp.addEventListener('blur', () => setTimeout(() => { if (wgEdit && wgEdit.inp === inp && document.activeElement !== inp) wgClose(); }, 0));
+    placeWgEdit();
+    dirty = true; wgPanelDirty = true;
+    setTimeout(() => { inp.focus(); inp.select(); }, 0);
+  }
+  // Done typing: letters with no value yet get sliders, and sliders no line uses any more go. Returns how many were added.
+  function wgClose() {
+    const f = wgEdit;
+    if (!f) return 0;
+    wgEdit = null;
+    f.inp.remove();
+    dirty = true; wgPanelDirty = true;
+    const im = images.get(f.id);
+    if (!isGraph(im)) return 0;
+    const G = WGG(), st = im.wg.st;
+    if (f.range === 'fname') {
+      const e = st.ex[f.i];
+      if (e && e.fd) e.s = f.inp.value.replace(/[\r\n]+/g, ' ').trim().slice(0, 40) || 'Folder';
+      wgChanged(im, true);
+      return 0;
+    }
+    if (f.range === 'title') {
+      const t = f.inp.value.replace(/[\r\n]+/g, ' ').trim().slice(0, 40);
+      st.name = t === 'Graph' ? '' : t;
+      wgChanged(im, true);
+      wgNotify();
+      return 0;
+    }
+    if (f.range) {
+      const L = window.MathKit.analyze([f.inp.value]).lines[0];
+      if (L && L.kind === 'value') G.setRange(im, f.i, f.range, L.value);
+      wgChanged(im, true);
+      return 0;
+    }
+    const i = st.ex.findIndex(q => q.id === f.eid);
+    let n = 0;
+    if (i >= 0) {
+      st.ex[i].s = wgText(f);
+      if (st.ex[i].s !== f.s0) G.dropPins(st, f.eid);
+      const t0 = G.listTotal(im);
+      n = G.addSliders(im); G.pruneSliders(im);
+      G.grow(im, t0);
+    }
+    wgChanged(im, true);
+    return n;
+  }
+  // Enter: a new line under this one. ↑ ↓: the line above or below. Backspace on an empty line: it goes.
+  function wgNext(d, enter, drop) {
+    const f = wgEdit, im = f && images.get(f.id);
+    if (!isGraph(im) || f.range) return;
+    const G = WGG(), st = im.wg.st, eid = f.eid, where = f.where, at = f.at, empty = !wgText(f).trim(), ro = !role.host;
+    wgClose();
+    const i = st.ex.findIndex(q => q.id === eid);
+    if (i < 0) return;
+    if (enter) {
+      if (empty) return;
+      const t0 = G.listTotal(im), j = G.addLine(st, i);
+      G.grow(im, t0);
+      wgChanged(im, true);
+      wgOpen(im, st.ex[j].id, null, where, at);
+      return;
+    }
+    if (drop) {
+      const p = G.nextShown(im, i, -1, ro);
+      if (p < 0) return;
+      const pid = st.ex[p].id;
+      G.delLine(st, i);
+      wgChanged(im, true);
+      wgOpen(im, pid, null, where, at);
+      return;
+    }
+    const j = G.nextShown(im, i, d, ro);
+    if (j >= 0) wgOpen(im, st.ex[j].id, null, where, at);
+  }
+  function placeWgEdit() {
+    const f = wgEdit, im = f && images.get(f.id);
+    if (!isGraph(im)) { wgClose(); return; }
+    const G = WGG(), O = wgO(), ed = wgEd(im), i = f.range ? -1 : wgIdx();
+    let r = null;
+    if (f.where === 'board') {
+      if (im.pg !== page.cur) { wgClose(); return; }
+      r = G.titleRect(im, O);
+    } else {
+      if (f.where !== 'panel' && im.pg !== page.cur) { wgClose(); return; }
+      const lg = wgLG(im, f.where, f.at);
+      if (!lg) { wgClose(); return; }
+      if (!f.range && i >= 0 && f.reveal) {
+        f.reveal = false;
+        if (f.where === 'panel') wgPanelReveal(lg, i);
+        else if (f.where === 'apart') { if (G.revealEqs(images.get(f.at), im, i, ed, O)) wgChanged(im); placeWgEdit(); return; }
+        else if (f.where === 'dock' && G.revealDock(im, i, ed, O)) { wgChanged(im); placeWgEdit(); return; }
+      }
+      r = f.range ? G.listBoxRect(lg, f.i, f.range) : G.listEditRect(lg, i);
+    }
+    if (!r) { wgClose(); return; }
+    if (f.where === 'panel') {
+      const cv = wgPanel.canvas, cr = cv.getBoundingClientRect(), sc = (cv.closest('.panel') || cv).getBoundingClientRect();
+      const top = cr.top + r.y, out = top < sc.top || top + r.h > sc.bottom;
+      Object.assign(f.inp.style, { left: cr.left + r.x + 'px', top: top + 'px', width: r.w + 'px', height: r.h + 'px', fontSize: r.fs + 'px', visibility: out ? 'hidden' : '' });
+      return;
+    }
+    const z = cam.z;
+    Object.assign(f.inp.style, { left: cvL + (r.x - cam.x) * z + 'px', top: cvT + (r.y - cam.y) * z + 'px', width: r.w * z + 'px', height: r.h * z + 'px', fontSize: r.fs * z + 'px' });
+    // Scrolled out of the list: out of sight too.
+    f.inp.style.visibility = r.clip && (r.y < r.clip[1] - 1 || r.y + r.h > r.clip[1] + r.clip[3] + 1) ? 'hidden' : '';
+  }
+  // ---- the teacher's Widgets panel: the graph picked, its settings, and its list when it lives there ----
+  // The panel follows the widget the teacher picked with the window tool (or last worked).
+  function wgCurCheck() {
+    const s = imgSel && images.get(imgSel);
+    if (s && s.wg) wgSetCur(isEqs(s) ? s.wg.of : s.id);
+    if (wgCur && !isGraph(images.get(wgCur))) { wgCur = null; wgNotify(); }
+  }
+  function wgSetCur(id) {
+    if (!role.host || wgCur === id) return;
+    wgCur = id;
+    wgPanelDirty = true;
+    wgNotify();
+    if (id && wgPanel && wgPanel.use) wgPanel.use(id);
+  }
+  let wgNotifyT = 0;
+  function wgNotify() {
+    if (!wgPanel || wgNotifyT) return;
+    wgNotifyT = requestAnimationFrame(() => {
+      wgNotifyT = 0;
+      const im = wgCur && images.get(wgCur);
+      if (!isGraph(im)) { wgPanel.show(null); return; }
+      const st = im.wg.st;
+      wgPanel.show({ id: im.id, name: st.name || 'Graph', loc: WGG().locOf(im), st: { deg: st.deg, grid: st.grid, nums: st.nums, lock: st.lock, ax: st.ax.slice(),
+        lw: st.lw || 2.6, lfs: st.lfs || 24, nfs: st.nfs || 12, efs: st.efs || 21, xs: st.xs || '', ys: st.ys || '' } });
+      wgPanelDirty = true;
+    });
+  }
+  // The list in the panel, in the panel canvas's own points.
+  function wgPanelGeom(im) {
+    const cv = wgPanel && wgPanel.canvas;
+    if (!isGraph(im) || im.id !== wgCur || WGG().locOf(im) !== 'panel' || !cv || !cv.isConnected || !cv.offsetParent) return null;
+    const ed = wgEdit && wgEdit.where === 'panel' ? wgEd(im) : null;
+    return WGG().listGeom(im, [0, 0, cv.clientWidth || 280, 1e6], 1, 0, ed, true, false);
+  }
+  function wgPanelReveal(lg, i) {
+    const row = lg.rows.find(q => q.i === i), cv = wgPanel.canvas, sc = cv.closest('.panel') || cv.parentElement;
+    if (!row || !sc) return;
+    const cr = cv.getBoundingClientRect(), sr = sc.getBoundingClientRect();
+    const top = cr.top + row.y, bot = top + row.h;
+    if (top < sr.top + 8) sc.scrollTop -= sr.top + 8 - top;
+    else if (bot > sr.bottom - 8) sc.scrollTop += bot - (sr.bottom - 8);
+  }
+  function drawWgPanel() {
+    wgPanelDirty = false;
+    const im = wgCur && images.get(wgCur), lg = wgPanelGeom(im);
+    if (!lg) return;
+    const cv = wgPanel.canvas, d = window.devicePixelRatio || 1, w = lg.rect[2], h = Math.max(56, Math.ceil(lg.total));
+    lg.rect[3] = h;
+    if (cv.width !== Math.round(w * d) || cv.height !== Math.round(h * d)) { cv.width = Math.round(w * d); cv.height = Math.round(h * d); cv.style.height = h + 'px'; }
+    const c = cv.getContext('2d');
+    c.setTransform(d, 0, 0, d, 0, 0);
+    c.clearRect(0, 0, w, h);
+    WGG().drawList(c, im, lg, { z: 1, drag: wgDrag && wgDrag.where === 'panel' && wgDrag.id === im.id ? wgDrag : null });
+    // Writing on the equations, beside its line here too.
+    const keys = listKeys(im), ink = [];
+    for (const s of strokes.values()) {
+      if (!s.n || s.on !== im.id || !keys.has(s.ok)) continue;
+      const eid = keys.get(s.ok), i = im.wg.st.ex.findIndex(e => e.id === eid), row = lg.rows.find(r => r.i === i);
+      if (!row) continue;
+      const pts = s.n.pts.map((v, j) => (j % 2 ? row.y + v : v)), bb = [Infinity, Infinity, -Infinity, -Infinity];
+      for (let j = 0; j + 1 < pts.length; j += 2) { bb[0] = Math.min(bb[0], pts[j]); bb[1] = Math.min(bb[1], pts[j + 1]); bb[2] = Math.max(bb[2], pts[j]); bb[3] = Math.max(bb[3], pts[j + 1]); }
+      ink.push({ tool: s.tool, color: s.color, w: s.n.w, pts, ws: s.n.ws ? s.n.ws.slice() : undefined, bb });
+    }
+    if (ink.length) { c.save(); c.beginPath(); c.rect(0, 0, w, h); c.clip(); drawStrokes(c, null, ink); c.restore(); }
+  }
+  // The panel's list: tap to type, drag a slider, drag a line by its dot to move it.
+  function wirePanelCanvas(cv) {
+    const at = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+    cv.addEventListener('mousedown', e => e.preventDefault());       // typing keeps going through a tap here
+    cv.addEventListener('pointerdown', e => {
+      const im = wgCur && images.get(wgCur), lg = wgPanelGeom(im);
+      if (!lg) return;
+      const [x, y] = at(e), h = WGG().hitList(lg, x, y);
+      if (!h) return;
+      if (wgEdit && wgEdit.id === im.id) wgHold = true;
+      wgPanelAct = { h, x, y, id: im.id, moved: false };
+      if (h.r === 'slider' || h.r === 'dot' || h.r === 'fdot') { try { cv.setPointerCapture(e.pointerId); } catch { /* fine */ } }
+      if (h.r === 'slider') { WGG().setSlider(im, h.i, WGG().listSlFrac(lg, h.i, x)); wgPanelAct.moved = true; wgChanged(im); }
+    });
+    cv.addEventListener('pointermove', e => {
+      const a = wgPanelAct, im = a && images.get(a.id);
+      if (!isGraph(im)) return;
+      const [x, y] = at(e), lg = wgPanelGeom(im);
+      if (!lg) return;
+      if (a.h.r === 'slider') { WGG().setSlider(im, a.h.i, WGG().listSlFrac(lg, a.h.i, x)); wgChanged(im); return; }
+      if ((a.h.r === 'dot' || a.h.r === 'fdot') && (a.moved || Math.hypot(x - a.x, y - a.y) > 6)) {
+        a.moved = true;
+        wgDrag = { id: im.id, i: a.h.i, where: 'panel', drop: WGG().dropAt(lg, im, a.h.i, x, y) };
+        wgPanelDirty = true;
+      }
+    });
+    const up = e => {
+      const a = wgPanelAct, dr = wgDrag;
+      wgPanelAct = null;
+      wgHold = false;
+      if (dr && dr.where === 'panel') { wgDrag = null; wgPanelDirty = true; }
+      const im = a && images.get(a.id);
+      if (!isGraph(im) || e.type === 'pointercancel') return;
+      if (a.h.r === 'slider') { WGG().prunePins(im); wgChanged(im, true); return; }
+      if (dr && dr.where === 'panel' && dr.drop) { if (wgEdit && wgEdit.id === im.id) wgClose(); WGG().moveTo(im.wg.st, dr.i, dr.drop); wgChanged(im, true); return; }
+      const [x, y] = at(e);
+      if (a.moved || Math.hypot(x - a.x, y - a.y) > 8) return;
+      wgListAct(im, a.h, [x, y], 'panel');
+    };
+    cv.addEventListener('pointerup', up);
+    cv.addEventListener('pointercancel', up);
+    const sc = cv.closest('.panel');
+    if (sc) sc.addEventListener('scroll', () => { if (wgEdit && wgEdit.where === 'panel') placeWgEdit(); }, { passive: true });
+  }
+  // Where the graph's list goes: the panel, hanging under the grid, or a window of its own beside it.
+  function wgLoc(im, loc) {
+    if (!role.host || !isGraph(im) || !['panel', 'dock', 'apart'].includes(loc)) return;
+    if (wgEdit && wgEdit.id === im.id) wgClose();
+    const old = eqsOf(im.id), k = im.wg.k;
+    if (loc === 'apart') {
+      if (!old.length) {
+        const w = 340 * k, h = Math.max(im.h, 240 * k);
+        let x = im.x + im.w + 24 * k, y = im.y;
+        if (x + w > PAGE_W) { x = im.x - w - 24 * k; }
+        if (x < 0) { x = clamp(im.x, 0, Math.max(0, PAGE_W - w)); y = im.y + im.h + 24 * k; }
+        const eim = { id: 'T:' + randCode(8), by: 'T', pg: im.pg, ly: im.ly, x: r2(x), y: r2(clamp(y, 0, Math.max(0, PAGE_H - h))), w: r2(w), h: r2(h),
+          srcs: [], cur: 0, view: null, wg: { type: 'eqs', of: im.id, k }, bc: nextBorder() };
+        images.set(eim.id, eim);
+        imgNet.put(eim);
+      }
+    } else if (old.length) {
+      for (const q of old) { images.delete(q.id); WGG().forget(q.id); }
+      imgNet.del(old.map(q => q.id));
+      if (old.some(q => q.id === imgSel)) imgSel = null;
+    }
+    im.wg.st.loc = loc;
+    if (loc === 'dock') im.wg.st.dk = 1;
+    saveImages();
+    imgsChanged();
+    wgChanged(im, true);
+    wgNotify();
+  }
+
   // ---------- a browser tab, shared live in a window on the board ----------
   // The teacher shares a tab (any site, signed in or not) and picks, in the Shared tab panel, the part of it the
   // students see. Every 2 seconds, if that part has changed, a sharp picture of it goes to everyone and shows in the
@@ -4157,7 +4932,7 @@
   // The newest picture is kept apart from im.srcs (which is saved): it goes into im.srcs every few minutes, and when
   // the sharing stops, so a lesson's worth of pictures doesn't pile up in the canvas's folder.
   const LIVE_MS = 2000, LIVE_KEEP_MS = 5 * 60000, LIVE_MAX = 1920;
-  const pageSrc = im => (im.live ? 'live:' + im.id : im.srcs[im.cur]);
+  const pageSrc = im => (im.live ? 'live:' + im.id : im.wg ? 'wg:' + im.id : im.srcs[im.cur]);
   const liveFrames = new Map();      // window id -> { src, el }: the newest picture (everyone)
   const liveMsgs = new Map();        // window id -> the message that sent it, for students who join later (teacher)
   const liveShares = new Map();      // window id -> the sharing behind it (teacher)
@@ -4666,7 +5441,7 @@
 
   function setTool(t) {
     if (!canChooseTools()) return;
-    if ((t === 'win' || t === 'skill' || t === 'card' || t === 'fill') && !role.host) t = 'select';
+    if ((t === 'skill' || t === 'card' || t === 'fill') && !role.host) t = 'select';
     if (t === 'skill' && !skillHook) return;
     if (capture && t !== 'snip') { const cap = capture; capture = null; cap.resolve(null); }
     if (t !== 'skill') skillDrop();
@@ -5101,7 +5876,7 @@
   // ---------- a picture with its writing, as a PDF in the classroom's files ----------
   // Every page of the picture (a PDF's pages, or a stack of photos), with what was written on each page drawn in.
   async function savePictureToFiles(im) {
-    if (im.live || !hostOpts || !hostOpts.upload) return;
+    if (im.live || im.wg || !hostOpts || !hostOpts.upload) return;
     toast('Making the PDF…', 2000);
     try {
       placed();
@@ -6373,6 +7148,21 @@
         s.t = String(m.text == null ? '' : m.text).replace(/[\r\n]+/g, ' ').slice(0, 300);
         hostBroadcast({ t: 'shape', s }, st);
         dirty = true; save();
+        break;
+      }
+      case 'wg': {
+        const im = images.get(String(m.id || ''));
+        if (!isGraph(im)) break;
+        // Paused, locked, or the teacher has hold of it: the teacher's wins.
+        if (st.settings.paused || wgHeld === im.id || im.wg.st.lock) { hostSendTo(st, { t: 'wg', id: im.id, wg: im.wg }); break; }
+        const wg = window.RTNWidgets.clean(m.wg);
+        if (!wg || wg.type !== 'graph') break;
+        // The student moves the view, the sliders, the labels and the kept points, and changes the list (not what's
+        // in a locked folder); the teacher's settings stay the teacher's.
+        wgTake(im, WGG().fromStudent(im.wg, wg));
+        hostBroadcast({ t: 'wg', id: im.id, wg: im.wg }, st);
+        if (JSON.stringify(im.wg.st.ex) !== JSON.stringify(wg.st.ex)) hostSendTo(st, { t: 'wg', id: im.id, wg: im.wg });
+        save();
         break;
       }
       case 'cardflip': {
@@ -8056,6 +8846,7 @@
       }
       case 'lvf': { const im = images.get(m.id); if (im && im.live && typeof m.src === 'string' && SRC_RE.test(m.src)) setLiveFrame(m.id, m.src); break; }
       case 'imgdel': for (const id of m.ids || []) { images.delete(id); dropEls(id); liveFrames.delete(id); } imgsChanged(); break;
+      case 'wg': { const im = images.get(String(m.id || '')), wg = window.RTNWidgets && window.RTNWidgets.clean(m.wg); if (im && im.wg && wg) wgTake(im, wg); break; }
       case 'lymerge': lyMerge(clamp(Math.round(num(m.pg)), 0, page.count - 1), Math.round(num(m.from)), Math.round(num(m.to))); break;
       case 'page': {
         const was = page.cur;
@@ -8271,7 +9062,7 @@
         <button type="button" data-tool="eraser" aria-label="Eraser" title="Eraser (E)"><svg viewBox="0 0 24 24"><path d="M8 20h12"/><path d="M4.5 15.5l9-9a2 2 0 012.8 0l2.2 2.2a2 2 0 010 2.8L11 19H8z"/><path d="M9.5 10.5l5 5"/></svg></button>
         <button type="button" data-tool="laser" aria-label="Laser pointer" title="Laser pointer (L)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg></button>
         <button type="button" data-tool="select" aria-label="Select writing" title="Select writing and math (S): drag a box (or draw a loop) around it, then drag, turn or resize it"><svg viewBox="0 0 24 24"><rect x="2.5" y="3" width="13" height="10.5" rx="1" stroke-dasharray="2.2 2.4"/><path d="M14.6 13.6l3.5 1.3 4.2 4.2a1.5 1.5 0 01-2.1 2.1l-4.2-4.2z"/><path d="M18.1 14.9l-2.1 2.1"/></svg></button>
-        <button type="button" data-tool="win" class="host-only" aria-label="Move windows" title="Move, size and crop pictures, PDFs and shared tabs (W)"><svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="15" height="12" rx="1.5"/><path d="M3 8.5h15"/><path d="M14.5 14.5l6 6M20.5 16.5v4h-4"/></svg></button>
+        <button type="button" data-tool="win" aria-label="Window tool" title="Move, size and crop pictures, PDFs and shared tabs, and use widgets (W)"><svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="15" height="12" rx="1.5"/><path d="M3 8.5h15"/><path d="M14.5 14.5l6 6M20.5 16.5v4h-4"/></svg></button>
         <button type="button" data-tool="card" class="host-only" aria-label="Cards" title="Cards: box writing to make a card you can both drag. Tap a card for its choices, or the page for all of them"><svg viewBox="0 0 24 24"><rect x="7" y="3.6" width="13.4" height="10.4" rx="2"/><path d="M4 8.2v9.6a2 2 0 002 2h11.2"/></svg></button>
         <button type="button" data-tool="skill" class="host-only" aria-label="Skill check" title="Skill check: mark the problem, then each step" hidden><svg viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/></svg></button>
         <button type="button" data-tool="hand" aria-label="Move the board" title="Move the board (V, or hold Space)"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/></svg></button>
@@ -8638,8 +9429,30 @@
       // Add pictures or PDFs to the board: where they were dropped (screen position), or in view.
       insert(files, clientX, clientY, opts = {}) { insertFiles(files, clientX == null ? null : toWorld(clientX - cvL, clientY - cvT), false, typeof opts === 'boolean' ? { stack: opts } : opts); },
       // A panel opened or closed: the board's free area changed.
-      layout() { rmFit(); syncFollowers(); placeToolbar(); dirty = true; },
+      layout() { rmFit(); syncFollowers(); placeToolbar(); dirty = true; wgPanelDirty = true; },
       pdfCover, pdfPage, imagesPdf,
+      // A widget from the Widgets panel: where it was dropped (screen position), or in the middle of the view.
+      addWidget(type, clientX, clientY) { wgAdd(type, clientX == null ? null : toWorld(clientX - cvL, clientY - cvT)); },
+      widgets: () => (window.RTNWidgets ? window.RTNWidgets.list : []),
+      // The Widgets panel: hooks { canvas (where the graph's equations are drawn when they're in the panel),
+      // show(info: the graph it's for, or null), use(id: a graph was flipped to Use, or its equations came to the panel) }.
+      wgPanel(h) { wgPanel = h || null; if (h && h.canvas) wirePanelCanvas(h.canvas); wgNotify(); wgPanelDirty = true; },
+      // A setting from the panel: { deg, grid, nums, lock, ax: [x name, y name], lw, lfs, nfs, efs (sizes), xs, ys
+      // (the grid's steps, as typed; '' is automatic) }.
+      wgSet(id, patch) {
+        const im = images.get(id);
+        if (!isGraph(im) || !patch) return;
+        const st = im.wg.st;
+        for (const k of ['deg', 'grid', 'nums', 'lock']) if (k in patch) st[k] = !!patch[k];
+        const R = { lw: [0.5, 12], lfs: [10, 72], nfs: [8, 32], efs: [12, 44] };
+        for (const k in R) if (k in patch && Number.isFinite(+patch[k])) st[k] = clamp(+patch[k], R[k][0], R[k][1]);
+        for (const k of ['xs', 'ys']) if (k in patch) { const t = String(patch[k] || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 16); if (t) st[k] = t; else delete st[k]; }
+        if (Array.isArray(patch.ax)) st.ax = patch.ax.slice(0, 2).map(t => String(t || '').replace(/[\r\n]+/g, ' ').slice(0, 24));
+        wgChanged(im, true);
+      },
+      wgLoc(id, loc) { wgLoc(images.get(id), loc); },
+      // The panel was shown or hidden, or got wider: its list is drawn again.
+      wgRedraw() { wgPanelDirty = true; if (wgEdit && wgEdit.where === 'panel') placeWgEdit(); },
       // A picture of part of the board: the teacher drags a box (or, free, a loop). Resolves { blob, w, h, pg }, or
       // null if another tool was picked instead.
       capture: startCapture,

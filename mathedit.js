@@ -1,0 +1,613 @@
+/* Roaming the Numerals: the maths editor, typing that builds the maths as you go (shared by the board's widgets).
+ *
+ * Typing works the way it does in Desmos:
+ *   /      a fraction: what was just typed goes on top, and the cursor goes to the bottom
+ *   ^  _   a power or a small number below (the cursor goes up into it; → comes back out)
+ *   ( [    a pair of brackets; )  steps out of them        |  absolute value bars
+ *   sqrt   a square root sign   cbrt  a cube root   nthroot  a root with a box for which root
+ *   pi theta tau   π θ τ        *  ·        <=  ≤        >=  ≥
+ *   ← → move through it all; ↑ ↓ between the top and bottom of a fraction; Shift+← → selects; Ctrl+Z undoes
+ *
+ * What's typed is kept as plain text (MathKit reads it): fractions as {(top)/(bottom)}, powers as ^2 or ^(…),
+ * roots as sqrt(…) and nthroot(n, …), bars as abs(…). Text typed in by hand, or pasted, is read into the same shapes.
+ *
+ *   const ed = new MathKit.Editor('y = 2x + 1');
+ *   ed.attach(input, { change() {...}, redraw() {...}, key(e) {...} });  // a hidden input gives it the keyboard
+ *   ed.draw(c, x, baseline, fontSize); ed.drawCaret(c);                   // on a canvas, where the line is
+ *   MathKit.mathBox(text, c, fs)    // a line drawn the same way, not being typed in: { w, a, d, draw(c, x, y) }
+ */
+(() => {
+  'use strict';
+  const MK = window.MathKit;
+  const { FN, WORDS, textBox } = MK._;
+  const FNSET = new Set(FN);
+  const OPS = new Set(['+', '-', '=', '<', '>', '≤', '≥', '·', ',']);
+  const BIN = new Set(['+', '-', '=', '<', '>', '≤', '≥', '·']);
+  const isL = v => typeof v === 'string' && /^[A-Za-z]$/.test(v);
+  const isD = v => typeof v === 'string' && /^[0-9.]$/.test(v);
+  const GREEK = { pi: 'π', theta: 'θ', tau: 'τ' };
+  const TYPEABLE = /^[A-Za-z0-9.+\-·=<>,!'πθτ≤≥]$/;
+
+  // ---------- the shape of what's typed ----------
+  // A box (block) holds a row of items: a character { t: 'c', v } or a structure { t, blocks, parent }:
+  // frac [top, bottom], sup [power], sub [small below], sqrt [inside] or [which root, inside], paren [inside], abs [inside].
+  const ch = v => ({ t: 'c', v });
+  function node(t, lists) {
+    const n = { t, blocks: [], parent: null };
+    for (const list of lists) {
+      const b = { items: list, node: n };
+      for (const x of list) if (x.t !== 'c') x.parent = b;
+      n.blocks.push(b);
+    }
+    return n;
+  }
+  const root = list => { const b = { items: list || [], node: null }; for (const x of b.items) if (x.t !== 'c') x.parent = b; return b; };
+
+  // A run of letters, split into words the way MathKit reads it: "xsinx" is x, sin, x.
+  function words(run) {
+    const out = [];
+    let p = 0;
+    while (p < run.length) {
+      const w = WORDS.find(q => run.startsWith(q, p));
+      if (w) { out.push({ s: w, p, fn: FNSET.has(w) }); p += w.length; } else { out.push({ s: run[p], p, fn: false }); p++; }
+    }
+    return out;
+  }
+  // Where the term just before position `end` starts: back to a + − = < > , or a function's name (so sin x/2 is
+  // sin of x/2, and 2x+3/4 puts only the 3 on top).
+  function termStart(items, end) {
+    let j = end;
+    while (j > 0) {
+      const x = items[j - 1];
+      if (x.t === 'c' && OPS.has(x.v)) break;
+      if (x.t === 'c' && isL(x.v)) {
+        let r0 = j - 1;
+        while (r0 > 0 && items[r0 - 1].t === 'c' && isL(items[r0 - 1].v)) r0--;
+        let cut = -1;
+        for (const w of words(items.slice(r0, j).map(q => q.v).join(''))) if (w.fn) cut = r0 + w.p + w.s.length;
+        if (cut >= 0) return cut;
+        j = r0;
+        continue;
+      }
+      j--;
+    }
+    return j;
+  }
+
+  // ---------- plain text into shapes ----------
+  function fromText(src) {
+    const s = String(src == null ? '' : src).replace(/[\r\n]+/g, ' ')
+      .replace(/[−–—]/g, '-').replace(/\*\*/g, '^').replace(/[×⋅∙*]/g, '·').replace(/÷/g, '/')
+      .replace(/<=|=</g, '≤').replace(/>=|=>/g, '≥').replace(/²/g, '^2').replace(/³/g, '^3')
+      .replace(/√/g, 'sqrt').replace(/∛/g, 'cbrt');
+    let i = 0;
+    const out = [];
+    seq(out, '');
+    return root(out);
+
+    // Read into `list` until `close` (or the end).
+    function seq(list, close) {
+      while (i < s.length) {
+        const c = s[i];
+        if (close && (c === close || (close === ')' && c === ']'))) { i++; return; }
+        item(list);
+      }
+    }
+    function group(c) { i++; const g = []; seq(g, c === '{' ? '}' : c === '|' ? '|' : ')'); return g; }
+    function item(list) {
+      const c = s[i];
+      if (/\s/.test(c)) { i++; return; }
+      if (c === '{') { const g = group(c); list.push(g.length === 1 && g[0].t === 'frac' ? g[0] : node('paren', [g])); return; }
+      if (c === '(' || c === '[') { list.push(node('paren', [group(c)])); return; }
+      if (c === '|') { list.push(node('abs', [group(c)])); return; }
+      if (c === '^' || c === '_') { i++; list.push(node(c === '^' ? 'sup' : 'sub', [operand(c === '_')])); return; }
+      if (c === '/') {
+        i++;
+        const st = termStart(list, list.length);
+        let top = list.splice(st);
+        if (top.length === 1 && top[0].t === 'paren') top = top[0].blocks[0].items;
+        list.push(node('frac', [top, operand(false)]));
+        return;
+      }
+      if (isL(c)) { letters(list); return; }
+      if (')]}'.includes(c)) { i++; return; }        // a bracket that never opened
+      list.push(ch(c)); i++;
+    }
+    function letters(list) {
+      let j = i;
+      while (j < s.length && isL(s[j])) j++;
+      const ws = words(s.slice(i, j));
+      ws.forEach((w, k) => {
+        i += w.s.length;
+        if (GREEK[w.s]) list.push(ch(GREEK[w.s]));
+        else if (k === ws.length - 1 && ['sqrt', 'cbrt', 'nthroot', 'abs'].includes(w.s) && i < s.length && !/[+\-=<>≤≥,)\]}]/.test(s[i])) list.push(rootNode(w.s));
+        else for (const q of w.s) list.push(ch(q));
+      });
+    }
+    // What a ^, _, / or sqrt takes: a bracket's insides, a number, or a letter (a function name takes its own too).
+    function operand(sub) {
+      while (s[i] === ' ') i++;
+      const c = s[i];
+      if (c === undefined) return [];
+      if (c === '(' || c === '[' || c === '{') return group(c);
+      if (sub && /[A-Za-z0-9]/.test(c)) { const m = /^[A-Za-z0-9]+/.exec(s.slice(i)); i += m[0].length; return [...m[0]].map(ch); }
+      if (c === '-' && /[0-9.]/.test(s[i + 1] || '')) { i++; return [ch('-'), ...num()]; }
+      if (/[0-9.]/.test(c)) return num();
+      if (c === '|') { const g = []; item(g); return g; }
+      if ('πθτ'.includes(c)) { i++; return [ch(c)]; }
+      if (isL(c)) {
+        let j = i;
+        while (j < s.length && isL(s[j])) j++;
+        const w = words(s.slice(i, j))[0];
+        i += w.s.length;
+        if (GREEK[w.s]) return [ch(GREEK[w.s])];
+        if (['sqrt', 'cbrt', 'nthroot', 'abs'].includes(w.s)) return [rootNode(w.s)];
+        if (w.fn) return [...[...w.s].map(ch), ...operand(false)];
+        return [ch(w.s)];
+      }
+      return [];
+    }
+    function num() { const m = /^[0-9]*\.?[0-9]*/.exec(s.slice(i)); i += m[0].length; return [...m[0]].map(ch); }
+    function rootNode(name) {
+      const inside = operand(false);
+      if (name === 'sqrt') return node('sqrt', [inside]);
+      if (name === 'cbrt') return node('sqrt', [[ch('3')], inside]);
+      if (name === 'abs') return node('abs', [inside]);
+      const k = inside.findIndex(x => x.t === 'c' && x.v === ',');
+      return node('sqrt', k < 0 ? [[], inside] : [inside.slice(0, k), inside.slice(k + 1)]);
+    }
+  }
+
+  // ---------- shapes into plain text ----------
+  function txt(items) {
+    let out = '';
+    items.forEach((x, k) => {
+      const prev = items[k - 1], next = items[k + 1];
+      if (x.t === 'c') { out += x.v === '·' ? '*' : x.v; return; }
+      const t0 = n => txt(x.blocks[n].items);
+      switch (x.t) {
+        case 'frac': out += `{(${t0(0)})/(${t0(1)})}`; break;
+        case 'sup': {
+          const t = t0(0), bare = /^-?(\d+\.?\d*|\.\d+)$/.test(t) ? !(next && next.t === 'c' && isD(next.v)) : /^[A-Za-z]$/.test(t);
+          out += bare ? '^' + t : `^(${t})`;
+          break;
+        }
+        case 'sub': out += `_{${t0(0)}}`; break;
+        case 'sqrt': case 'abs': {
+          // A space keeps the name apart from letters before it ("co sqrt", not "cosqrt").
+          if (prev && prev.t === 'c' && isL(prev.v)) out += ' ';
+          out += x.t === 'abs' ? `abs(${t0(0)})` : x.blocks.length === 2 ? `nthroot(${t0(0)},${t0(1)})` : `sqrt(${t0(0)})`;
+          break;
+        }
+        case 'paren': out += `(${t0(0)})`; break;
+        default: break;
+      }
+    });
+    return out;
+  }
+
+  // ---------- drawing ----------
+  // Boxes as in MathKit ({ w, a, d, draw }) whose draw(c, x, y, rec) also notes where the cursor can go.
+  const pad = (b, l, r) => ({ w: b.w + l + r, a: b.a, d: b.d, draw(c, x, y, rec) { b.draw(c, x + l, y, rec); } });
+  function styles(items, fs) {
+    const out = items.map(() => ({}));
+    for (let k = 0; k < items.length; k++) {
+      const x = items[k];
+      if (x.t !== 'c') continue;
+      if (isL(x.v)) {
+        let e = k;
+        while (e < items.length && items[e].t === 'c' && isL(items[e].v)) e++;
+        for (const w of words(items.slice(k, e).map(q => q.v).join(''))) {
+          const name = w.s.length > 1;
+          for (let q = 0; q < w.s.length; q++) out[k + w.p + q] = { it: !name };
+          if (name) {
+            // sin x: a little space after a function's name, unless a bracket or power follows.
+            const nx = items[k + w.p + w.s.length];
+            if (nx && !['paren', 'sup', 'sub'].includes(nx.t) && !(nx.t === 'c' && OPS.has(nx.v))) out[k + w.p + w.s.length - 1].gap = fs * 0.16;
+          }
+        }
+        k = e - 1;
+        continue;
+      }
+      if (BIN.has(x.v)) {
+        const pv = items[k - 1];
+        out[k] = { op: !((x.v === '-' || x.v === '+') && (!pv || (pv.t === 'c' && OPS.has(pv.v)))) };
+      }
+    }
+    return out;
+  }
+  const GLYPH = { '-': '−', "'": '′' };
+  function lay(b, c, fs) {
+    const items = b.items, st = styles(items, fs), sp = fs * 0.2, boxes = [];
+    let prev = null;
+    items.forEach((x, k) => {
+      let bx;
+      if (x.t === 'c') {
+        bx = textBox(c, GLYPH[x.v] || x.v, fs, !!st[k].it);
+        if (st[k].op) bx = pad(bx, sp, sp);
+        else if (x.v === ',') bx = pad(bx, 0, sp);
+        if (st[k].gap) bx = pad(bx, 0, st[k].gap);
+      } else bx = layNode(x, c, fs, prev);
+      boxes.push(bx);
+      prev = bx;
+    });
+    const ph = !items.length && b.node ? { w: fs * 0.62, a: fs * 0.64, d: fs * 0.06 } : null;
+    let w = ph ? ph.w : 0, a = fs * 0.7, d = fs * 0.2;
+    for (const bx of boxes) { w += bx.w; a = Math.max(a, bx.a); d = Math.max(d, bx.d); }
+    return {
+      w, a, d,
+      draw(c2, x0, y, rec) {
+        if (ph) {
+          c2.save(); c2.fillStyle = 'rgba(110,104,150,0.16)';
+          c2.fillRect(x0 + fs * 0.08, y - ph.a, ph.w - fs * 0.16, ph.a + ph.d);
+          c2.restore();
+        }
+        if (rec) rec.push({ b, i: 0, x: ph ? x0 + ph.w / 2 : x0, top: y - a, bot: y + d });
+        let p = x0;
+        boxes.forEach((bx, k) => {
+          bx.draw(c2, p, y, rec);
+          p += bx.w;
+          if (rec) rec.push({ b, i: k + 1, x: p, top: y - a, bot: y + d });
+        });
+      },
+    };
+  }
+  // Brackets that grow with what they hold.
+  function wrap(c, inner, fs, bar) {
+    const tall = inner.a + inner.d > fs * 1.25;
+    if (!tall) {
+      const L = textBox(c, bar ? '|' : '(', fs), R = textBox(c, bar ? '|' : ')', fs);
+      return { w: L.w + inner.w + R.w, a: Math.max(L.a, inner.a), d: Math.max(L.d, inner.d),
+        draw(c2, x, y, rec) { L.draw(c2, x, y); inner.draw(c2, x + L.w, y, rec); R.draw(c2, x + L.w + inner.w, y); } };
+    }
+    const a = inner.a + fs * 0.08, d = inner.d + fs * 0.08, bw = fs * 0.32;
+    const side = (c2, x, y, left) => {
+      c2.save(); c2.lineWidth = Math.max(1, fs * 0.06); c2.lineCap = 'round'; c2.beginPath();
+      const top = y - a, bot = y + d, mid = (top + bot) / 2;
+      if (bar) { c2.moveTo(x + bw / 2, top); c2.lineTo(x + bw / 2, bot); }
+      else if (left) { c2.moveTo(x + bw * 0.8, top); c2.quadraticCurveTo(x + bw * 0.05, mid, x + bw * 0.8, bot); }
+      else { c2.moveTo(x + bw * 0.2, top); c2.quadraticCurveTo(x + bw * 0.95, mid, x + bw * 0.2, bot); }
+      c2.strokeStyle = c2.fillStyle; c2.stroke(); c2.restore();
+    };
+    return { w: bw * 2 + inner.w, a, d, draw(c2, x, y, rec) { side(c2, x, y, true); inner.draw(c2, x + bw, y, rec); side(c2, x + bw + inner.w, y, false); } };
+  }
+  function layNode(n, c, fs, prev) {
+    const B = (k, f) => lay(n.blocks[k], c, f);
+    switch (n.t) {
+      case 'frac': {
+        const f = Math.max(fs * 0.86, 9), top = B(0, f), bot = B(1, f);
+        const w = Math.max(top.w, bot.w) + fs * 0.32, axis = fs * 0.3, th = Math.max(1, fs * 0.05);
+        return {
+          w, a: axis + th + top.d + top.a + fs * 0.06, d: -axis + th + bot.a + bot.d + fs * 0.06,
+          draw(c2, x, y, rec) {
+            const ly = y - axis;
+            top.draw(c2, x + (w - top.w) / 2, ly - th - top.d - fs * 0.04, rec);
+            bot.draw(c2, x + (w - bot.w) / 2, ly + th + bot.a + fs * 0.04, rec);
+            c2.fillRect(x + fs * 0.06, ly - th / 2, w - fs * 0.12, th);
+          },
+        };
+      }
+      case 'sup': {
+        const e = B(0, Math.max(fs * 0.68, 8)), rise = Math.max((prev ? prev.a : fs * 0.7) * 0.55, fs * 0.38);
+        return { w: e.w + fs * 0.05, a: rise + e.a, d: Math.max(0, e.d - rise), draw(c2, x, y, rec) { e.draw(c2, x + fs * 0.04, y - rise, rec); } };
+      }
+      case 'sub': {
+        const e = B(0, Math.max(fs * 0.65, 8)), drop = fs * 0.25;
+        return { w: e.w + fs * 0.04, a: Math.max(0, e.a - drop), d: drop + e.d, draw(c2, x, y, rec) { e.draw(c2, x + fs * 0.02, y + drop, rec); } };
+      }
+      case 'sqrt': {
+        const two = n.blocks.length === 2, body = B(two ? 1 : 0, fs), idx = two ? B(0, Math.max(fs * 0.55, 8)) : null;
+        const hook = fs * 0.55, a = body.a + fs * 0.18, d = body.d + fs * 0.04, iw = idx ? Math.max(0, idx.w - hook * 0.45) : 0;
+        return {
+          w: iw + hook + body.w + fs * 0.14, a: Math.max(a, idx ? fs * 0.38 + idx.a : 0), d,
+          draw(c2, x, y, rec) {
+            const x0 = x + iw;
+            c2.save(); c2.lineWidth = Math.max(1, fs * 0.055); c2.lineJoin = 'round'; c2.strokeStyle = c2.fillStyle; c2.beginPath();
+            c2.moveTo(x0, y - fs * 0.25); c2.lineTo(x0 + hook * 0.25, y - fs * 0.32); c2.lineTo(x0 + hook * 0.55, y + d - fs * 0.04);
+            c2.lineTo(x0 + hook * 0.92, y - a + fs * 0.03); c2.lineTo(x0 + hook + body.w + fs * 0.1, y - a + fs * 0.03);
+            c2.stroke(); c2.restore();
+            if (idx) idx.draw(c2, x, y - fs * 0.38, rec);
+            body.draw(c2, x0 + hook, y, rec);
+          },
+        };
+      }
+      case 'paren': return wrap(c, B(0, fs), fs, false);
+      case 'abs': return wrap(c, B(0, fs), fs, true);
+      default: return textBox(c, '?', fs);
+    }
+  }
+  // A line drawn neatly (not being typed in). Kept, so each line is worked out once.
+  const boxes = new Map();
+  function mathBox(text, c, fs) {
+    const key = fs.toFixed(3) + '|' + text;
+    let b = boxes.get(key);
+    if (!b) {
+      b = lay(fromText(text), c, fs);
+      if (boxes.size > 400) boxes.delete(boxes.keys().next().value);
+      boxes.set(key, b);
+    }
+    return b;
+  }
+
+  // ---------- the editor ----------
+  class Editor {
+    constructor(text) {
+      this.root = fromText(text);
+      this.cur = { b: this.root, i: this.root.items.length };
+      this.sel = null;                      // { b, a }: from a to the cursor, in the cursor's box
+      this.rects = [];                      // where the cursor can go, from the last draw
+      this.undo = []; this.redo = [];
+      this.ox = 0;                          // how far a long line is scrolled sideways
+    }
+    text() { return txt(this.root.items); }
+    setText(t) { this.root = fromText(t); this.cur = { b: this.root, i: this.root.items.length }; this.sel = null; }
+    empty() { return !this.root.items.length; }
+    keep() { this.undo.push(this.text()); if (this.undo.length > 200) this.undo.shift(); this.redo.length = 0; }
+    range() { const a = this.sel.a, i = this.cur.i; return [Math.min(a, i), Math.max(a, i)]; }
+    put(list) {
+      const { b, i } = this.cur;
+      b.items.splice(i, 0, ...list);
+      for (const x of list) if (x.t !== 'c') x.parent = b;
+      this.cur.i += list.length;
+    }
+    cutSel() {
+      if (!this.sel) return null;
+      const [s0, s1] = this.range(), b = this.sel.b;
+      this.sel = null;
+      this.cur = { b, i: s0 };
+      return b.items.splice(s0, s1 - s0);
+    }
+    into(n, k, end) { const b = n.blocks[k]; this.cur = { b, i: end ? b.items.length : 0 }; }
+    after(n) { const b = n.parent; this.cur = { b, i: b.items.indexOf(n) + 1 }; }
+    before(n) { const b = n.parent; this.cur = { b, i: b.items.indexOf(n) }; }
+
+    // One character typed. Returns true if anything changed.
+    type(c) {
+      if (c === ' ' || c === '{' || c === '}') return false;
+      if (c === '−') c = '-';
+      if (c === '*' || c === '×') c = '·';
+      if (c === '÷') c = '/';
+      if (!TYPEABLE.test(c) && !'/^_()[]|'.includes(c)) return false;
+      this.keep();
+      if (c === '/') {
+        let top = this.cutSel();
+        if (!top) {
+          const { b, i } = this.cur, s0 = termStart(b.items, i);
+          top = b.items.splice(s0, i - s0);
+          this.cur.i = s0;
+          if (top.length === 1 && top[0].t === 'paren') top = top[0].blocks[0].items;
+        }
+        const n = node('frac', [top, []]);
+        this.put([n]);
+        this.into(n, top.length ? 1 : 0, false);
+        return true;
+      }
+      if (c === '^' || c === '_') {
+        const n = node(c === '^' ? 'sup' : 'sub', [this.cutSel() || []]);
+        this.put([n]); this.into(n, 0, true);
+        return true;
+      }
+      if (c === '(' || c === '[' || c === '|') {
+        const { b, i } = this.cur;
+        if (c === '|' && !this.sel && b.node && b.node.t === 'abs' && i === b.items.length) { this.after(b.node); return true; }
+        const inside = this.cutSel(), n = node(c === '|' ? 'abs' : 'paren', [inside || []]);
+        this.put([n]);
+        if (inside) this.after(n); else this.into(n, 0, false);
+        return true;
+      }
+      if (c === ')' || c === ']') {
+        const inside = this.cutSel();
+        if (inside) { const n = node('paren', [inside]); this.put([n]); return true; }
+        const { b, i } = this.cur;
+        if (b.node && b.node.t === 'paren') {
+          // Close here: what's after the cursor moves out past the bracket.
+          const rest = b.items.splice(i), n = b.node, pb = n.parent, at = pb.items.indexOf(n);
+          pb.items.splice(at + 1, 0, ...rest);
+          for (const x of rest) if (x.t !== 'c') x.parent = pb;
+          this.cur = { b: pb, i: at + 1 };
+          return true;
+        }
+        // No bracket open: everything before the cursor goes inside one.
+        if (!i) { this.undo.pop(); return false; }
+        const inner = b.items.splice(0, i), n = node('paren', [inner]);
+        b.items.splice(0, 0, n); n.parent = b;
+        this.cur = { b, i: 1 };
+        return true;
+      }
+      this.cutSel();
+      const { b, i } = this.cur, pv = b.items[i - 1];
+      if (c === '=' && pv && pv.t === 'c' && (pv.v === '<' || pv.v === '>')) { pv.v = pv.v === '<' ? '≤' : '≥'; return true; }
+      this.put([ch(c)]);
+      if (isL(c)) this.word();
+      return true;
+    }
+    // A word just finished: sqrt, cbrt and nthroot become root signs, pi theta tau become π θ τ.
+    word() {
+      const { b, i } = this.cur;
+      let r0 = i;
+      while (r0 > 0 && b.items[r0 - 1].t === 'c' && isL(b.items[r0 - 1].v)) r0--;
+      const run = b.items.slice(r0, i).map(x => x.v).join('');
+      const w = ['nthroot', 'sqrt', 'cbrt', 'theta', 'pi', 'tau'].find(q => run.endsWith(q));
+      if (!w) return;
+      b.items.splice(i - w.length, w.length);
+      this.cur.i = i - w.length;
+      if (GREEK[w]) { this.put([ch(GREEK[w])]); return; }
+      const n = w === 'sqrt' ? node('sqrt', [[]]) : node('sqrt', [w === 'cbrt' ? [ch('3')] : [], []]);
+      this.put([n]);
+      this.into(n, w === 'nthroot' ? 0 : n.blocks.length - 1, false);
+    }
+    back() {
+      if (this.sel) { this.keep(); this.cutSel(); return true; }
+      const { b, i } = this.cur;
+      if (i > 0) {
+        const x = b.items[i - 1];
+        this.keep();
+        if (x.t === 'c' || x.blocks.every(q => !q.items.length)) { b.items.splice(i - 1, 1); this.cur.i--; return true; }
+        // Into a structure from its end: the bottom of a fraction, a power...
+        this.undo.pop();
+        this.into(x, x.blocks.length - 1, true);
+        return 'moved';
+      }
+      if (!b.node) return false;
+      this.keep();
+      this.unwrap(b, true);
+      return true;
+    }
+    del() {
+      if (this.sel) { this.keep(); this.cutSel(); return true; }
+      const { b, i } = this.cur;
+      if (i < b.items.length) {
+        const x = b.items[i];
+        if (x.t === 'c' || x.blocks.every(q => !q.items.length)) { this.keep(); b.items.splice(i, 1); return true; }
+        this.into(x, 0, false);
+        return 'moved';
+      }
+      if (!b.node) return false;
+      this.keep();
+      this.unwrap(b, false);
+      return true;
+    }
+    // Take a structure apart, keeping what's in it in the line.
+    unwrap(b, atStart) {
+      const n = b.node, pb = n.parent, at = pb.items.indexOf(n), flat = [];
+      let caret = 0;
+      n.blocks.forEach(q => { if (q === b) caret = flat.length + (atStart ? 0 : q.items.length); flat.push(...q.items); });
+      pb.items.splice(at, 1, ...flat);
+      for (const x of flat) if (x.t !== 'c') x.parent = pb;
+      this.cur = { b: pb, i: at + caret };
+    }
+    move(d, shift) {
+      if (shift) return this.extend(d);
+      if (this.sel) { const r = this.range(); this.cur.i = d < 0 ? r[0] : r[1]; this.sel = null; return true; }
+      const { b, i } = this.cur;
+      if (d > 0) {
+        if (i < b.items.length) { const x = b.items[i]; if (x.t === 'c') this.cur.i++; else this.into(x, 0, false); return true; }
+      } else if (i > 0) { const x = b.items[i - 1]; if (x.t === 'c') this.cur.i--; else this.into(x, x.blocks.length - 1, true); return true; }
+      const n = b.node;
+      if (!n) return false;
+      const k = n.blocks.indexOf(b);
+      if (d > 0) { if (k < n.blocks.length - 1) this.into(n, k + 1, false); else this.after(n); }
+      else if (k > 0) this.into(n, k - 1, true); else this.before(n);
+      return true;
+    }
+    extend(d) {
+      const { b, i } = this.cur;
+      if (!this.sel) this.sel = { b, a: i };
+      if (d > 0 && i < b.items.length) { this.cur.i++; return true; }
+      if (d < 0 && i > 0) { this.cur.i--; return true; }
+      // At the edge of a box: the selection grows to the whole structure.
+      const n = b.node;
+      if (!n) return true;
+      const pb = n.parent, at = pb.items.indexOf(n);
+      this.sel = { b: pb, a: d > 0 ? at : at + 1 };
+      this.cur = { b: pb, i: d > 0 ? at + 1 : at };
+      return true;
+    }
+    // ↑ ↓: between the top and bottom of a fraction, or out of a power. False when there's nowhere to go.
+    vert(d) {
+      let b = this.cur.b;
+      while (b.node) {
+        const n = b.node, k = n.blocks.indexOf(b);
+        if (n.t === 'frac' && ((d < 0 && k === 1) || (d > 0 && k === 0))) { this.toBox(n.blocks[1 - k]); return true; }
+        if ((n.t === 'sup' && d > 0) || (n.t === 'sub' && d < 0)) { this.sel = null; this.after(n); return true; }
+        b = n.parent;
+      }
+      return false;
+    }
+    caretX() { const r = this.rects.find(q => q.b === this.cur.b && q.i === this.cur.i); return r ? r.x : 0; }
+    toBox(b) {
+      const cx = this.caretX();
+      let best = null;
+      for (const r of this.rects) if (r.b === b && (!best || Math.abs(r.x - cx) < best.d)) best = { d: Math.abs(r.x - cx), i: r.i };
+      this.sel = null;
+      this.cur = { b, i: best ? best.i : b.items.length };
+    }
+    // Put the cursor nearest a point (from the last draw).
+    hit(x, y) {
+      let best = null;
+      for (const r of this.rects) {
+        const dy = y < r.top ? r.top - y : y > r.bot ? y - r.bot : 0, sc = Math.abs(r.x - x) + dy * 2 + Math.abs(y - (r.top + r.bot) / 2) * 0.35;
+        if (!best || sc < best.sc) best = { sc, r };
+      }
+      if (best) { this.cur = { b: best.r.b, i: best.r.i }; this.sel = null; }
+    }
+    all() { this.sel = { b: this.root, a: 0 }; this.cur = { b: this.root, i: this.root.items.length }; }
+    copyText() { if (!this.sel) return this.text(); const [s0, s1] = this.range(); return txt(this.sel.b.items.slice(s0, s1)); }
+    paste(t) {
+      const list = fromText(t).items;
+      if (!list.length) return false;
+      this.keep(); this.cutSel(); this.put(list);
+      return true;
+    }
+    cut() { if (!this.sel) return false; this.keep(); this.cutSel(); return true; }
+    back2(list, other) { if (!list.length) return false; other.push(this.text()); this.setText(list.pop()); return true; }
+    // A key pressed: 'change' (what's typed changed), 'moved' (only the cursor), or false (not the editor's: Enter, Esc...).
+    key(e) {
+      const mod = e.ctrlKey || e.metaKey, k = e.key;
+      if (mod && !e.altKey) {
+        const lk = k.toLowerCase();
+        if (lk === 'a') { this.all(); return 'moved'; }
+        if (lk === 'z' && !e.shiftKey) return this.back2(this.undo, this.redo) ? 'change' : 'moved';
+        if (lk === 'y' || (lk === 'z' && e.shiftKey)) return this.back2(this.redo, this.undo) ? 'change' : 'moved';
+        return false;
+      }
+      switch (k) {
+        case 'ArrowLeft': case 'ArrowRight': this.move(k === 'ArrowLeft' ? -1 : 1, e.shiftKey); return 'moved';
+        case 'ArrowUp': case 'ArrowDown': return this.vert(k === 'ArrowUp' ? -1 : 1) ? 'moved' : false;
+        case 'Home': this.cur = { b: this.root, i: 0 }; this.sel = null; return 'moved';
+        case 'End': this.cur = { b: this.root, i: this.root.items.length }; this.sel = null; return 'moved';
+        case 'Backspace': { const r = this.back(); return r === true ? 'change' : r; }
+        case 'Delete': { const r = this.del(); return r === true ? 'change' : r || 'moved'; }
+        default: break;
+      }
+      if (k.length === 1 && !e.altKey) return this.type(k) ? 'change' : 'moved';
+      return false;
+    }
+    // Give it the keyboard through an input (kept out of sight). h: { change(), redraw(), key(e) -> true if used }
+    attach(inp, h) {
+      const done = r => { if (r === 'change' && h.change) h.change(); if (h.redraw) h.redraw(); };
+      inp.addEventListener('keydown', e => {
+        e.stopPropagation();
+        if (e.isComposing || e.key === 'Unidentified' || e.key === 'Process') return;
+        const r = this.key(e);
+        if (r) { e.preventDefault(); done(r); return; }
+        if (h.key && h.key(e)) e.preventDefault();
+      });
+      // Phones and tablets type through input events.
+      inp.addEventListener('input', () => {
+        const v = inp.value;
+        inp.value = '';
+        let any = false;
+        for (const c of v) if (this.type(c)) any = true;
+        if (any) done('change');
+      });
+      inp.addEventListener('paste', e => { e.preventDefault(); if (this.paste(e.clipboardData.getData('text'))) done('change'); });
+      inp.addEventListener('copy', e => { e.preventDefault(); e.clipboardData.setData('text/plain', this.copyText()); });
+      inp.addEventListener('cut', e => { e.preventDefault(); e.clipboardData.setData('text/plain', this.copyText()); if (this.cut()) done('change'); });
+    }
+    box(c, fs) { return lay(this.root, c, fs); }
+    // Draw it with its baseline at y; then drawCaret draws the cursor (and the selection) where it now is.
+    draw(c, x, y, fs, bx) {
+      const b = bx || this.box(c, fs), rec = [];
+      b.draw(c, x, y, rec);
+      this.rects = rec;
+      this.fs = fs;
+      return b;
+    }
+    drawCaret(c, color) {
+      const r = this.rects.find(q => q.b === this.cur.b && q.i === this.cur.i);
+      if (!r) return null;
+      c.save();
+      if (this.sel) {
+        const [s0, s1] = this.range(), a = this.rects.find(q => q.b === this.sel.b && q.i === s0), z = this.rects.find(q => q.b === this.sel.b && q.i === s1);
+        if (a && z) { c.globalAlpha = 0.25; c.fillStyle = '#4a6cf7'; c.fillRect(a.x, a.top, z.x - a.x, a.bot - a.top); c.globalAlpha = 1; }
+      }
+      c.fillStyle = color || '#1d1b2e';
+      c.fillRect(r.x - this.fs * 0.03, r.top, Math.max(1, this.fs * 0.06), r.bot - r.top);
+      c.restore();
+      return r;
+    }
+  }
+
+  Object.assign(MK, { Editor, mathBox, fromText: t => fromText(t), toText: b => txt(b.items) });
+})();

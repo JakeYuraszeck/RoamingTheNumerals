@@ -842,7 +842,7 @@
   // Students (the board's own), Notes, Resources, Files and the skill check all sit on the right, side by side,
   // Students outermost.
   // On a small screen they come up from the bottom, so only one at a time.
-  const PANELS = ['panel', 'notes-panel', 'lib-panel', 'skill-panel'];
+  const PANELS = ['panel', 'notes-panel', 'lib-panel', 'wg-panel', 'skill-panel'];
   // Close a panel the way its own button would.
   function closePanel(id) {
     if (id === 'panel') $('#panel-close').click();
@@ -907,11 +907,12 @@
     const stu = $('#panel');
     for (const p of [stu]) if (p) new MutationObserver(layoutPanels).observe(p, { attributes: true, attributeFilter: ['hidden'] });
     $('#panel-btn').addEventListener('click', () => {
-      if (narrow() && !stu.hidden) for (const id of ['notes-panel', 'lib-panel', 'skill-panel']) if ($('#' + id) && !$('#' + id).hidden) closePanel(id);
+      if (narrow() && !stu.hidden) for (const id of ['notes-panel', 'lib-panel', 'wg-panel', 'skill-panel']) if ($('#' + id) && !$('#' + id).hidden) closePanel(id);
     });
     addEventListener('resize', layoutPanels);
     buildNotesPanel(c);
     buildLibrary(L);
+    buildWidgetsPanel(c);
     const sk = buildSkillPanel(c);
     // The Skill check window has a button of its own, beside Notes, Resources and Files.
     const skBtn = el('button', { id: 'skill-panel-btn', type: 'button', class: 'chip', 'aria-expanded': 'false', 'aria-controls': 'skill-panel', title: 'Skill checks for this classroom' }, 'Skill check');
@@ -923,6 +924,138 @@
     $('#panel-btn').before(gear);
     wireBoardDrop();
     layoutPanels();
+  }
+
+  // ---------- widgets: drag one onto the board (or tap it to put it in the middle) ----------
+  const WG_TYPE = 'application/x-rtn-widget';
+  const WG_ICONS = {
+    graph: '<svg viewBox="0 0 48 36" aria-hidden="true"><rect x="1" y="1" width="46" height="34" rx="5" fill="#fff" stroke="#cfcbe0"/><path d="M6 18h36M24 5v26" stroke="#3a3850" stroke-width="1.4"/><path d="M8 30C15 30 18 6 24 6s9 24 16 24" fill="none" stroke="#c2185b" stroke-width="2.2" stroke-linecap="round"/><path d="M7 27L41 9" stroke="#313b88" stroke-width="2.2" stroke-linecap="round"/></svg>',
+  };
+  // Two views: New widgets (drag one onto the board) and Widget settings, the control centre of the graph picked on
+  // the board. Its settings come in pages, picked just under the two views: Equations and Graph settings.
+  function buildWidgetsPanel(c) {
+    const { panel, setOpen } = sidePanel(c, 'wg-panel', 'Widgets', 'Widgets to drag onto the board, and the settings of the one picked', `
+      <div class="wg-views" role="tablist" aria-label="Widgets">
+        <button type="button" class="seg" role="tab" data-v="new" aria-selected="true">New widgets</button>
+        <button type="button" class="seg" role="tab" data-v="set" aria-selected="false">Widget settings</button>
+      </div>
+      <div class="wg-view" data-v="new">
+        <p class="muted wg-help">Drag one onto the board, or tap it to put it in the middle. Grab its top bar to move it; double-click its name to rename it.</p>
+        <div class="wg-tiles"></div>
+      </div>
+      <div class="wg-view" data-v="set" hidden>
+        <p class="muted wg-none">Tap a graph on the board, and its settings show here.</p>
+        <div class="wg-ctl" hidden>
+          <div class="wg-pages" role="tablist" aria-label="Settings pages">
+            <button type="button" class="pg" role="tab" data-p="eqs" aria-selected="true">Equations</button>
+            <button type="button" class="pg" role="tab" data-p="graph" aria-selected="false">Graph settings</button>
+          </div>
+          <div class="wg-page" data-p="eqs">
+            <p class="muted wg-where"></p>
+            <div class="wg-eqs"><canvas class="wg-eq-canvas" aria-label="The graph's equations: tap one to type, drag a dot to move a line"></canvas></div>
+          </div>
+          <div class="wg-page" data-p="graph" hidden>
+            <div class="wg-row"><span>Where the equations go</span><div class="wg-seg" data-k="loc">
+              <button type="button" class="seg" data-val="panel">Panel</button><button type="button" class="seg" data-val="dock">Under the grid</button><button type="button" class="seg" data-val="apart">Own window</button>
+            </div></div>
+            <div class="wg-row"><span>Angles</span><div class="wg-seg" data-k="deg">
+              <button type="button" class="seg" data-val="0">Radians</button><button type="button" class="seg" data-val="1">Degrees</button>
+            </div></div>
+            <label class="wg-check"><input type="checkbox" data-k="grid"> Grid lines</label>
+            <label class="wg-check"><input type="checkbox" data-k="nums"> Numbers on the axes</label>
+            <div class="wg-row wg-axes"><span>Axis names</span>
+              <input type="text" maxlength="24" data-ax="0" placeholder="x-axis" aria-label="Name of the x-axis">
+              <input type="text" maxlength="24" data-ax="1" placeholder="y-axis" aria-label="Name of the y-axis">
+            </div>
+            <div class="wg-row wg-axes wg-steps"><span>Grid steps <small class="muted">(blank: automatic; pi/2 counts in π)</small></span>
+              <input type="text" maxlength="16" data-step="xs" placeholder="x: auto" aria-label="Step along the x-axis, like 1 or pi/2">
+              <input type="text" maxlength="16" data-step="ys" placeholder="y: auto" aria-label="Step along the y-axis, like 1 or 0.5">
+            </div>
+            <div class="wg-sizes">
+              <label class="wg-size"><span>Line thickness</span><input type="range" data-n="lw" min="0.5" max="10" step="0.5"><output></output></label>
+              <label class="wg-size"><span>Label size</span><input type="range" data-n="lfs" min="12" max="60" step="1"><output></output></label>
+              <label class="wg-size"><span>Number size</span><input type="range" data-n="nfs" min="8" max="28" step="1"><output></output></label>
+              <label class="wg-size"><span>Equation size</span><input type="range" data-n="efs" min="14" max="40" step="1"><output></output></label>
+            </div>
+            <label class="wg-check"><input type="checkbox" data-k="lock"> Lock for the student <small class="muted">(they can look, not change)</small></label>
+          </div>
+        </div>
+      </div>`);
+    $('.sp-class', panel).remove();               // the classroom's name isn't needed here
+    const box = $('.wg-tiles', panel);
+    for (const w of B.widgets()) {
+      const t = el('button', { type: 'button', class: 'wg-tile', draggable: 'true', title: `Add a ${w.name.toLowerCase()} to the board` });
+      t.innerHTML = `${WG_ICONS[w.type] || ''}<span><b></b><small></small></span>`;
+      $('b', t).textContent = w.name;
+      $('small', t).textContent = w.note;
+      t.addEventListener('dragstart', e => { e.dataTransfer.setData(WG_TYPE, w.type); e.dataTransfer.effectAllowed = 'copy'; });
+      t.addEventListener('click', () => { B.addWidget(w.type); if (narrow()) closePanel('wg-panel'); });
+      box.append(t);
+    }
+    const view = v => {
+      for (const b of $$('.wg-views .seg', panel)) b.setAttribute('aria-selected', String(b.dataset.v === v));
+      for (const d of $$('.wg-view', panel)) d.hidden = d.dataset.v !== v;
+      B.wgRedraw();
+    };
+    for (const b of $$('.wg-views .seg', panel)) b.addEventListener('click', () => view(b.dataset.v));
+    const page = p => {
+      for (const b of $$('.wg-pages .pg', panel)) b.setAttribute('aria-selected', String(b.dataset.p === p));
+      for (const d of $$('.wg-page', panel)) d.hidden = d.dataset.p !== p;
+      B.wgRedraw();
+    };
+    for (const b of $$('.wg-pages .pg', panel)) b.addEventListener('click', () => page(b.dataset.p));
+    // The graph the settings are for, and what it says now.
+    let info = null;
+    const set = patch => { if (info) B.wgSet(info.id, patch); };
+    for (const g of $$('.wg-seg', panel)) {
+      for (const b of $$('.seg', g)) b.addEventListener('click', () => {
+        if (!info) return;
+        if (g.dataset.k === 'loc') B.wgLoc(info.id, b.dataset.val);
+        else set({ deg: b.dataset.val === '1' });
+      });
+    }
+    for (const cb of $$('.wg-check input', panel)) cb.addEventListener('change', () => set({ [cb.dataset.k]: cb.checked }));
+    const axes = $$('.wg-axes input[data-ax]', panel);
+    for (const inp of axes) inp.addEventListener('input', () => set({ ax: axes.map(q => q.value) }));
+    // The grid's steps: taken when typed (a blank one is automatic); one that isn't a number turns red.
+    const steps = $$('.wg-steps input', panel);
+    for (const inp of steps) {
+      const go = () => {
+        const t = inp.value.trim(), L = t && window.MathKit ? window.MathKit.analyze([t]).lines[0] : null;
+        const ok = !t || (L && L.kind === 'value' && L.value > 0);
+        inp.classList.toggle('bad', !ok);
+        if (ok) set({ [inp.dataset.step]: t });
+      };
+      inp.addEventListener('input', go);
+    }
+    // Sizes: they change as the slider moves.
+    const sizes = $$('.wg-size input', panel);
+    const shown = inp => { $('output', inp.parentElement).textContent = inp.dataset.n === 'lw' ? (+inp.value).toFixed(1) : inp.value + ' pt'; };
+    for (const inp of sizes) inp.addEventListener('input', () => { shown(inp); set({ [inp.dataset.n]: +inp.value }); });
+    new MutationObserver(() => B.wgRedraw()).observe(panel, { attributes: true, attributeFilter: ['hidden', 'style'] });
+    B.wgPanel({
+      canvas: $('.wg-eq-canvas', panel),
+      show(o) {
+        info = o;
+        $('.wg-none', panel).hidden = !!o;
+        $('.wg-ctl', panel).hidden = !o;
+        if (!o) return;
+        $('.wg-eqs', panel).hidden = o.loc !== 'panel';
+        const where = $('.wg-where', panel);
+        where.textContent = o.loc === 'dock' ? 'They hang under the grid, on the board. Drag the bottom of the list to make it taller or shorter. (Where they go is in Graph settings.)' : o.loc === 'apart' ? 'They are in a window of their own, on the board. (Where they go is in Graph settings.)' : '';
+        where.hidden = o.loc === 'panel';
+        const on = (g, val) => { for (const b of $$('.seg', g)) b.setAttribute('aria-pressed', String(b.dataset.val === val)); };
+        on($('.wg-seg[data-k="loc"]', panel), o.loc);
+        on($('.wg-seg[data-k="deg"]', panel), o.st.deg ? '1' : '0');
+        for (const cb of $$('.wg-check input', panel)) cb.checked = !!o.st[cb.dataset.k];
+        axes.forEach((inp, i) => { if (document.activeElement !== inp) inp.value = o.st.ax[i] || ''; });
+        for (const inp of steps) if (document.activeElement !== inp) { inp.value = o.st[inp.dataset.step] || ''; inp.classList.remove('bad'); }
+        for (const inp of sizes) if (document.activeElement !== inp) { inp.value = o.st[inp.dataset.n]; shown(inp); }
+      },
+      // A graph was picked on the board: its settings show (the panel stays shut if it was).
+      use() { view('set'); },
+    });
+    void setOpen;
   }
 
   // The classroom's notes and to-dos.
@@ -1153,16 +1286,17 @@
   // A file dragged from a panel onto the board. Caught first (capture), so the board's own file dropping leaves it alone.
   function wireBoardDrop() {
     addEventListener('dragover', e => {
-      if (!e.dataTransfer || ![...e.dataTransfer.types].includes(RES_TYPE)) return;
+      if (!e.dataTransfer || ![...e.dataTransfer.types].some(t => t === RES_TYPE || t === WG_TYPE)) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       e.dataTransfer.dropEffect = e.target.closest && e.target.closest('.panel') ? 'none' : 'copy';
     }, true);
     addEventListener('drop', async e => {
-      if (!e.dataTransfer || ![...e.dataTransfer.types].includes(RES_TYPE)) return;
+      if (!e.dataTransfer || ![...e.dataTransfer.types].some(t => t === RES_TYPE || t === WG_TYPE)) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       if (e.target.closest && e.target.closest('.panel')) return;
+      if ([...e.dataTransfer.types].includes(WG_TYPE)) { B.addWidget(String(e.dataTransfer.getData(WG_TYPE)), e.clientX, e.clientY); return; }
       const [key, id] = String(e.dataTransfer.getData(RES_TYPE)).split('#'), L = libByKey(key), it = L && L.byId(id);
       if (it) libInsert(L, it, e.clientX, e.clientY);
     }, true);
@@ -2320,7 +2454,7 @@
         const src = await read.get(f);
         if (src) srcs.push(src);
       }
-      if (srcs.length || im.live) images.push({ ...im, srcs, files: undefined });
+      if (srcs.length || im.live || im.wg) images.push({ ...im, srcs, files: undefined });
     }
     return { ...board, images };
   }
@@ -2722,7 +2856,11 @@
       $('#pv-prev').onclick = () => openPreview(L, it, at - 1);
       $('#pv-next').onclick = () => openPreview(L, it, at + 1);
     }
-    if (!pvBase || pvBase.it !== it) { pvSel = null; pvQ = false; }
+    // On a whiteboard (not on a phone-sized window) it docks over the right-hand panels, two panels wide, and the
+    // board stays free to see and write on; there it is only a viewer, with no tagging. Elsewhere it is the big
+    // preview in front of everything.
+    const dock = pvDockable();
+    if (!pvBase || pvBase.it !== it || dock) { pvSel = null; pvQ = false; }
     const samePart = pvBase && pvBase.it === it && pvBase.at === at;
     pvBase = { L, it, at, f, url, pdf, name: part.name, page: samePart ? pvBase.page : 0 };
     drawBody();
@@ -2741,14 +2879,12 @@
     if (fresh) $('#pv-tag-q').value = '';
     qSide();
     renderTagBar();
-    // On a whiteboard (not on a phone-sized window) it docks over the right-hand panels, two panels wide, and the
-    // board stays free to see and write on. Elsewhere it is the big preview in front of everything.
-    const d = $('#preview'), dock = pvDockable();
+    const d = $('#preview');
     if (d.open && d.classList.contains('docked') !== dock) d.close();      // reopened the other way just below
     d.classList.toggle('docked', dock);
     if (!d.open) { if (dock) d.show(); else d.showModal(); }
     layoutPanels();
-    if (fresh) $('#pv-tag-q').focus();
+    if (fresh && !dock) $('#pv-tag-q').focus();
   }
   const pvDockable = () => !!(boardCanvas && $('#dash').hidden) && !narrow();
   // ---------- a question out of a file ----------

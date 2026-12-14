@@ -567,3 +567,9 @@ body.pv-outer .pv-tag.pv-side{left:12px;top:12px;transform:none;white-space:norm
 .tt-ctl .tt-miss{background:#c0392b;border-color:#c0392b;color:#fff}
 .tt-count{margin-left:4px;padding:3px 10px;border-radius:999px;background:rgba(29,27,46,.7);color:#fff;font-size:12.5px}
 #lp-open:disabled{opacity:.55;cursor:default;color:var(--muted)}
+.wg-edit{position:fixed;z-index:9;box-sizing:border-box;margin:0;padding:0 .35em;border:0;border-radius:6px;outline:2px solid rgba(152,4,83,.55);outline-offset:0;background:#fff;color:#1d1b2e;font-family:"Cambria Math","Cambria","Times New Roman",serif;line-height:normal;color-scheme:light}
+.wg-edit::placeholder{color:#b9b6c8}
+.wg-edit.wg-num{text-align:center;font-family:"Segoe UI",system-ui,sans-serif;padding:0 .2em}
+.wg-edit.in-panel{z-index:16}
+.wg-edit.wg-name{font-family:"Segoe UI",system-ui,sans-serif;font-weight:700;color:#232b6b;padding:0 .4em}
+.wg-keys{position:fixed;z-index:9;box-sizing:border-box;margin:0;padding:0;border:0;outline:0;opacity:0;pointer-events:none;background:transparent;color:transparent;caret-color:transparent;font-size:16px!important;resize:none}
