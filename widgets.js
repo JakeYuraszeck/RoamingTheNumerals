@@ -12,6 +12,9 @@
  * interest show (highest and lowest points, where it meets the axes and other curves); click one to keep its
  * coordinates showing.
  *
+ * The calculator: a window holding just a list, like the graph's equations in their own window but standing alone.
+ * It is a graph underneath (st.calc), so its list types, scrolls, shares and locks the same way; it draws no grid.
+ *
  * window.RTNWidgets = { list, graph, clean }
  */
 (() => {
@@ -41,12 +44,16 @@
   //   list under the grid, in points; none: as tall as the list), lw (curves' thickness), xs, ys (the grid's steps, as
   //   typed: '' is automatic, pi/2 counts in π), lfs (labels' size), nfs (the axes' numbers' size), efs (the
   //   equations' size) } }
+  //   A calculator has calc: true (its list is always in it: loc 'dock').
   // An equations window: { type: 'eqs', of (the graph's id), k }.
-  function make(k, gw) {
+  function make(k, gw, kind) {
     const s = clamp(gw / 20, 1e-3, 1e6);
-    return { type: 'graph', k, st: { name: '', ex: [{ id: 'e1', s: '', c: COLORS[0] }], v: { cx: 0, cy: 0, sx: s, sy: s }, deg: false, sl: {}, n: 1,
+    const wg = { type: 'graph', k, st: { name: '', ex: [{ id: 'e1', s: '', c: COLORS[0] }], v: { cx: 0, cy: 0, sx: s, sy: s }, deg: false, sl: {}, n: 1,
       loc: 'panel', dk: 1, grid: true, nums: true, ax: ['', ''], lock: false, pins: [] } };
+    if (kind === 'calc') { wg.st.calc = true; wg.st.loc = 'dock'; }
+    return wg;
   }
+  const NAME = st => st.name || (st.calc ? 'Calculator' : 'Graph');
   const ID_RE = /^[A-Za-z0-9]{1,12}$/;
   const pair = (r, lo, hi) => (Array.isArray(r) && r.length === 2 && Number.isFinite(+r[0]) && Number.isFinite(+r[1]) ? [clamp(+r[0], lo, hi), clamp(+r[1], lo, hi)] : null);
   const oneLine = (t, n) => String(t == null ? '' : t).replace(/[\r\n]+/g, ' ').slice(0, n);
@@ -102,13 +109,18 @@
     };
     const S = out.st, opt = (q, lo, hi) => { if (st[q] != null && st[q] !== '' && Number.isFinite(+st[q])) S[q] = clamp(+st[q], lo, hi); };
     S.sc = clamp(fin(st.sc, 0), 0, 1e6);
-    opt('dh', 40, 5000); opt('lw', 0.5, 12); opt('lfs', 10, 72); opt('nfs', 8, 32); opt('efs', 12, 44);
+    opt('dh', 40, 5000); opt('lw', 0.5, 12); opt('lfs', 10, 72); opt('pfs', 8, 40); opt('es', 0.6, 3); opt('nfs', 8, 32); opt('efs', 12, 44);
     for (const q of ['xs', 'ys']) if (typeof st[q] === 'string' && st[q].trim()) S[q] = oneLine(st[q], 16).trim();
+    if (st.calc) { S.calc = true; S.loc = 'dock'; S.dk = 1; delete S.dh; }
     tidy(S);
     return out;
   }
   // The settings, or what they are when not set.
-  const LW = st => st.lw || 2.6, LFS = st => st.lfs || 24, NFS = st => st.nfs || 12, EFS = st => st.efs || 21;
+  // The sizes a graph starts with (the teacher's choice): controls 100%, lines 2, coordinates 10pt, numbers 14pt, equations 18pt.
+  const DEF = { es: 1, lw: 2, pfs: 10, nfs: 14, efs: 18 };
+  // Label size sets the coordinates at points, and the equations on the curves grow with it (24pt at the usual 10pt).
+  const LW = st => st.lw || DEF.lw, PFS = st => st.pfs || DEF.pfs, LFS = st => PFS(st) * 2.4;
+  const ES = st => st.es || DEF.es, NFS = st => st.nfs || DEF.nfs, EFS = st => st.efs || DEF.efs;
   // Everything in a folder comes straight after it, and folders go three deep: anything marked for a folder
   // anywhere else leaves it.
   function tidy(st) {
@@ -166,7 +178,7 @@
   function forget(id) { rts.delete(id); }
   // Is the graph's own window of equations on the board? (classroom.js answers; without it, the list is in the panel.)
   const hooks = { apart: () => false };
-  const locOf = im => (im.wg.st.loc === 'apart' && !hooks.apart(im.id) ? 'panel' : im.wg.st.loc);
+  const locOf = im => (im.wg.st.calc ? 'dock' : im.wg.st.loc === 'apart' && !hooks.apart(im.id) ? 'panel' : im.wg.st.loc);
   // o: { host (the teacher), stu (a student who may change things now) }. Who can change the list here, and whether
   // locked folders hold (they hold for the student).
   const canOf = (im, o) => !!o.host || (!!o.stu && !im.wg.st.lock);
@@ -179,8 +191,11 @@
   // rect: where the list goes; k: board units per point there (1 in the panel); scroll: in points; edit: what's being
   // typed here, { i, ed } (a line) or { name: i } (a folder's name); can: lines can be typed, added, moved and taken
   // away here; ro: locked folders hold (the student's).
+  // The Label tick box: at the right of the equation's line, just left of its ×.
+  const LCW = 58;
+  const labBox = (lx, lw, y, m, k, del) => [lx + lw - (del ? 40 : 14) * k - LCW * k, y + m / 2 - 8 * k, LCW * k, 16 * k];
   function listGeom(gim, rect, k, scroll, edit, can, ro) {
-    const r = rt(gim), st = gim.wg.st, W = walk(st), [lx, ly, lw] = rect, ef = EFS(st), fsz = ef * k, rh = Math.max(RH, ef * 2.4);
+    const r = rt(gim), st = gim.wg.st, W = walk(st), [lx, ly, lw] = rect, ef = EFS(st), fsz = ef * k, rh = RH * ef / 21;   // rows as tall as their equations' size
     const rows = [];
     let y = ly - scroll * k;
     st.ex.forEach((e, i) => {
@@ -196,7 +211,7 @@
       }
       const L = r.an.lines[i] || {}, mx = lx + ind + 44 * k;
       const bx = edit && edit.i === i && edit.ed ? edit.ed.box(MC, fsz) : M.mathBox(e.s, MC, fsz);
-      const m = Math.max(rh * k, Math.min(bx.a + bx.d + 18 * k, ef * 10.5 * k));
+      const m = Math.max(rh * k, Math.min(bx.a + bx.d + 18 * k * ef / 21, ef * 10.5 * k));
       let hh = m / k;
       const row = { i, y, m, bx, L, d: w.d, ind, ro: lock };
       const sub = y + m + 4 * k;
@@ -212,16 +227,17 @@
         MC.font = `${fs}px ${UI}`;
         const a = M.fmt(lo), b = M.fmt(hi), mid = ' ≤ t ≤ ', wa = MC.measureText(a).width, wm = MC.measureText(mid).width, wb = MC.measureText(b).width;
         row.tr = { fs, y: sub + 9 * k, a, b, mid, lo: [mx - 4 * k, sub, wa + 8 * k, 18 * k], mx: mx + wa + 2 * k, hi: [mx + wa + wm, sub, wb + 8 * k, 18 * k] };
-        row.lc = [mx + wa + wm + wb + 30 * k, sub + 1 * k, 64 * k, 16 * k];
+        row.lc = labBox(lx, lw, y, m, k, can && !lock);
       } else if (L.kind === 'error' || L.kind === 'ineq' || ((L.kind === 'value' || L.kind === 'define') && Number.isFinite(L.value))) hh += SUB;
-      else if (labelable(L) && e.s.trim()) { hh += SUB + 2; row.lc = [mx - 2 * k, sub, 64 * k, 16 * k]; }
+      if (st.calc) delete row.lc;
+      else if (labelable(L) && e.s.trim() && !row.lc) row.lc = labBox(lx, lw, y, m, k, can && !lock);
       row.h = hh * k;
       rows.push(row);
       y += hh * k;
     });
-    const add = can ? [lx, y, lw, ADD * k] : null;
-    const total = y + (can ? ADD * k : 12 * k) - (ly - scroll * k);
-    return { k, rect, rows, add, total, scroll, can, ro: !!ro, edit, fs: fsz };
+    const u = k * ES(st), add = can ? [lx, y, lw, ADD * u] : null;
+    const total = y + (can ? ADD * u : 12 * k) - (ly - scroll * k);
+    return { k, u, rect, rows, add, total, scroll, can, ro: !!ro, edit, fs: fsz, calc: !!st.calc };
   }
   // o: { z, drag: { i, drop } (a line or folder being moved: where it would land) }
   function drawList(c, gim, lg, o = {}) {
@@ -239,8 +255,9 @@
       c.globalAlpha = 1;
     }
     if (lg.add) {
-      uiText(c, '+  Add a line', lg.add[0] + 16 * k, lg.add[1] + lg.add[3] / 2, 14 * k, NAVY, 600);
-      uiText(c, '+  Folder', lg.add[0] + lg.add[2] - 16 * k, lg.add[1] + lg.add[3] / 2, 14 * k, NAVY, 600, 'right');
+      const u = lg.u || k;
+      uiText(c, '+  Add a line', lg.add[0] + 16 * u, lg.add[1] + lg.add[3] / 2, 14 * u, NAVY, 600);
+      uiText(c, '+  Folder', lg.add[0] + lg.add[2] - 16 * u, lg.add[1] + lg.add[3] / 2, 14 * u, NAVY, 600, 'right');
     }
     if (!lg.rows.length && !lg.add) uiText(c, 'No equations yet', lx + 16 * k, ly + 22 * k, 13 * k, FAINT);
     if (lg.total > lh + k) {
@@ -302,12 +319,12 @@
     c.fillStyle = LINE; c.fillRect(lx + ind, top + row.h - px, lw - ind, px);
     // The colour dot: filled when it's drawn, a ring when it's hidden. Lines that draw nothing get a number.
     const cx = lx + ind + 22 * k, cy = top + row.m / 2;
-    if (draws(L)) {
+    if (draws(L) && !lg.calc) {
       c.beginPath(); c.arc(cx, cy, 8 * k, 0, Math.PI * 2);
       if (e.h) { c.lineWidth = 2 * k; c.strokeStyle = e.c; c.stroke(); } else { c.fillStyle = e.c; c.fill(); }
     } else uiText(c, String(row.i + 1), cx, cy, 11 * k, FAINT, 600, 'center');
     // The maths.
-    const mx = lx + ind + 44 * k, mw = lw - ind - (can ? 72 : 52) * k, fs = lg.fs, bx = row.bx, m = row.m;
+    const mx = lx + ind + 44 * k, mw = lw - ind - (can ? 72 : 52) * k - (row.lc ? (LCW + 6) * k : 0), fs = lg.fs, bx = row.bx, m = row.m;
     const base = top + (m - (bx.a + bx.d)) / 2 + bx.a;
     c.save();
     c.beginPath(); c.rect(mx - 4 * k, top, mw + 8 * k, row.h); c.clip();
@@ -387,20 +404,20 @@
       if (row.sl && inR(x, y, row.sl.lo, 2 * k)) return { r: 'slo', i: row.i };
       if (row.sl && inR(x, y, row.sl.hi, 2 * k)) return { r: 'shi', i: row.i };
       if (x > lx + lw - 38 * k && y < row.y + row.m) return { r: 'del', i: row.i };
-      if (x < x0 + 40 * k && y < row.y + row.m) return { r: 'dot', i: row.i };
+      if (x < x0 + 40 * k && y < row.y + row.m && !lg.calc) return { r: 'dot', i: row.i };
       if (row.tr && inR(x, y, row.tr.lo, 3 * k)) return { r: 'tlo', i: row.i };
       if (row.tr && inR(x, y, row.tr.hi, 3 * k)) return { r: 'thi', i: row.i };
       if (row.lc && inR(x, y, row.lc, 4 * k)) return { r: 'labchk', i: row.i };
       return { r: 'row', i: row.i };
     }
-    if (lg.add && inR(x, y, lg.add)) return { r: x > lg.add[0] + lg.add[2] - 120 * k ? 'addf' : 'add' };
+    if (lg.add && inR(x, y, lg.add)) return { r: x > lg.add[0] + lg.add[2] - 120 * (lg.u || k) ? 'addf' : 'add' };
     return { r: 'list' };
   }
   // Where the line being typed sits (for the typing box over it).
   function listEditRect(lg, i) {
     const k = lg.k, row = lg.rows.find(r => r.i === i);
     if (!row || row.fd) return null;
-    return { x: lg.rect[0] + row.ind + 40 * k, y: row.y + 4 * k, w: lg.rect[2] - row.ind - 70 * k, h: row.m - 8 * k, fs: 16 * k, clip: lg.rect };
+    return { x: lg.rect[0] + row.ind + 40 * k, y: row.y + 4 * k, w: lg.rect[2] - row.ind - 70 * k - (row.lc ? (LCW + 6) * k : 0), h: row.m - 8 * k, fs: 16 * k, clip: lg.rect };
   }
   // Where a number to type sits: a slider's ends (lo, hi), t's range (tlo, thi), or a folder's name (fname).
   function listBoxRect(lg, i, which) {
@@ -474,13 +491,24 @@
   // The graph's own rectangle is the top bar and the grid. The list, when it's under the grid, hangs below that,
   // as long as it needs to be.
   function geom(im, edit, o = {}) {
-    const k = im.wg.k, st = im.wg.st;
-    const w = im.w, h = im.h, tb = TB * k;
-    const g = { k, top: [im.x, im.y, w, tb], graph: [im.x, im.y + tb, w, h - tb] };
-    MC.font = `700 ${15 * k}px ${UI}`;
-    g.title = [im.x + 6 * k, im.y + 6 * k, clamp(MC.measureText(st.name || 'Graph').width + 18 * k, 120 * k, Math.max(120 * k, w - 200 * k)), tb - 12 * k];
+    // u: the size of the graph's own controls (its title, buttons, the list's header), which the teacher can change.
+    const k = im.wg.k, st = im.wg.st, u = k * ES(st);
+    const w = im.w, h = im.h, tb = Math.min(TB * u, h * 0.4);
+    const g = { k, u, top: [im.x, im.y, w, tb], graph: [im.x, im.y + tb, w, h - tb] };
+    MC.font = `700 ${15 * u}px ${UI}`;
+    g.title = [im.x + 6 * u, im.y + 6 * u, clamp(MC.measureText(NAME(st)).width + 18 * u, 120 * u, Math.max(120 * u, w - 200 * u)), tb - 12 * u];
+    if (st.calc) {
+      // A calculator: the top bar, and the list filling the rest (scrolling inside it).
+      const top = im.y + tb, hh = Math.max(0, h - tb), ed = edit && edit.where === 'dock' ? edit : null, can = canOf(im, o);
+      let lg = listGeom(im, [im.x, top, w, 1e9], k, st.sc || 0, ed, can, !o.host);
+      const max = Math.max(0, (lg.total - hh) / k);
+      if ((st.sc || 0) > max) lg = listGeom(im, [im.x, top, w, 1e9], k, max, ed, can, !o.host);
+      lg.rect[3] = hh;
+      g.calc = true; g.graph = [im.x, top, 0, 0]; g.list = lg; g.dock = [im.x, top, w, hh]; g.dkb = [];
+      return g;
+    }
     if (locOf(im) === 'dock') {
-      const top = im.y + h + DH * k, ed = edit && edit.where === 'dock' ? edit : null, can = canOf(im, o);
+      const top = im.y + h + DH * u, ed = edit && edit.where === 'dock' ? edit : null, can = canOf(im, o);
       let lg = null, vis = 0;
       if (st.dk) {
         lg = listGeom(im, [im.x, top, w, 1e9], k, st.sc || 0, ed, can, !o.host);
@@ -491,25 +519,22 @@
         // Its bottom edge (the teacher's): drag it to make the list taller or shorter.
         if (o.host) g.grip = [im.x, top + vis - 7 * k, w, 14 * k];
       }
-      g.dock = [im.x, im.y + h, w, DH * k + vis];
+      g.dock = [im.x, im.y + h, w, DH * u + vis];
       g.list = lg;
       // Its buttons (the teacher's), from the right.
       g.dkb = [];
       if (o.host) {
-        let x = im.x + w - 8 * k;
-        const by = g.dock[1] + 5 * k, bh = DH * k - 10 * k;
-        for (const [r2, t] of [['dkpanel', 'To panel'], ['dkapart', 'Own window'], ['dkfold', st.dk ? 'Hide' : 'Show']]) {
-          MC.font = `600 ${12 * k}px ${UI}`;
-          const bw = MC.measureText(t).width + 18 * k;
-          x -= bw;
-          g.dkb.push({ r: r2, t, rect: [x, by, bw, bh] });
-          x -= 6 * k;
-        }
+        const n = st.ex.filter(e => !e.fd && e.s.trim()).length;
+        MC.font = `700 ${13 * u}px ${UI}`;
+        const x0 = im.x + 14 * u + MC.measureText(`Equations${n ? ` (${n})` : ''}`).width + 10 * u;
+        g.dkb = barButtons([['dkpanel', 'To panel'], ['dkapart', 'Own window'], ['dkfold', st.dk ? 'Hide' : 'Show']], im.x + w - 8 * u, x0, g.dock[1] + 5 * u, DH * u - 10 * u, u);
       }
     }
     // Zoom buttons in the grid's top right.
-    const bs = 30 * k, bx = g.graph[0] + g.graph[2] - bs - 10 * k, by = g.graph[1] + 10 * k;
-    g.zin = [bx, by, bs, bs]; g.zout = [bx, by + bs + 6 * k, bs, bs]; g.home = [bx, by + 2 * (bs + 6 * k), bs, bs];
+    // Zoom buttons: as big as the controls, but never longer than the grid is tall.
+    const zu = g.zu = Math.max(k * 0.5, Math.min(u, g.graph[3] / 122));
+    const bs = 30 * zu, bx = g.graph[0] + g.graph[2] - bs - 10 * zu, by = g.graph[1] + 10 * zu;
+    g.zin = [bx, by, bs, bs]; g.zout = [bx, by + bs + 6 * zu, bs, bs]; g.home = [bx, by + 2 * (bs + 6 * zu), bs, bs];
     return g;
   }
   const inR = (x, y, r, pad = 0) => !!r && x >= r[0] - pad && x <= r[0] + r[2] + pad && y >= r[1] - pad && y <= r[1] + r[3] + pad;
@@ -603,7 +628,7 @@
     const a = Math.abs(v);
     if (a >= 1e6 || a < 1e-5) return v.toExponential(1).replace('-', '−').replace('e+', 'e');
     const d = Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
-    return v.toFixed(d).replace('-', '−');
+    return String(+v.toFixed(d)).replace('-', '−');      // 2, not 2.0, among 1.6 and 2.4
   }
 
   // ---------- curves ----------
@@ -855,18 +880,19 @@
       c.beginPath(); c.arc(X, Y, (hot ? 6 : 5) * k, 0, Math.PI * 2);
       if (d.pin || hot) { c.fillStyle = GREY; c.fill(); }
       else { c.fillStyle = '#fff'; c.fill(); c.lineWidth = 2 * k; c.strokeStyle = '#8f8ca3'; c.stroke(); }
-      if (d.pin || hot) {
-        const t = poiText(d.p, V), fs = 13 * k;
-        c.font = `600 ${fs}px ${UI}`;
-        const tw = c.measureText(t).width + 12 * k, th = 22 * k;
-        let bx = X + 9 * k, by = Y - th - 7 * k;
-        if (bx + tw > g.graph[0] + g.graph[2] - 4 * k) bx = X - tw - 9 * k;
-        if (by < g.graph[1] + 4 * k) by = Y + 7 * k;
-        rr(c, bx, by, tw, th, 5 * k); c.fillStyle = 'rgba(255,255,255,0.95)'; c.fill();
-        c.lineWidth = k; c.strokeStyle = '#cfcbe0'; c.stroke();
-        uiText(c, t, bx + 6 * k, by + th / 2, fs, GREY, 600);
-      }
+      if (d.pin || hot) coordBox(c, g, k, X, Y, poiText(d.p, V), PFS(st) * k);
     }
+  }
+  // A point's coordinates in a small white box beside it (to its upper right, or wherever the graph has room).
+  function coordBox(c, g, k, X, Y, t, fs) {
+    c.font = `600 ${fs}px ${UI}`;
+    const pad = fs * 0.46, tw = c.measureText(t).width + 2 * pad, th = fs * 1.7, gap = 7 * k + fs * 0.15;
+    let bx = X + gap, by = Y - th - gap;
+    if (bx + tw > g.graph[0] + g.graph[2] - 4 * k) bx = X - tw - gap;
+    if (by < g.graph[1] + 4 * k) by = Y + gap;
+    rr(c, bx, by, tw, th, fs * 0.38); c.fillStyle = 'rgba(255,255,255,0.95)'; c.fill();
+    c.lineWidth = k; c.strokeStyle = '#cfcbe0'; c.stroke();
+    uiText(c, t, bx + pad, by + th / 2, fs, GREY, 600);
   }
   // The curve nearest a board point (within a few screen points), or null: its line's id.
   function nearCurve(im, x, y, z) {
@@ -895,11 +921,13 @@
     r.hot = null;
     if (Number.isFinite(x)) {
       const dot = dotAt(im, x, y, z);
-      if (dot) r.hot = dot.p;
-      else r.focus = nearCurve(im, x, y, z);
-    } else r.focus = null;
+      // A point just clicked off stays off until the pointer leaves it.
+      if (dot) { if (!(r.quiet && samePoi(r.quiet, dot.p))) { r.quiet = null; r.hot = dot.p; } }
+      else { r.quiet = null; r.focus = nearCurve(im, x, y, z); }
+    } else { r.focus = null; r.quiet = null; }
     return JSON.stringify([r.focus, r.hot]) !== was;
   }
+  const samePoi = (p, q) => p.a === q.a && (p.b || null) === (q.b || null) && p.x === q.x && p.y === q.y;
   function focus(im, id) { const r = rt(im), was = r.focus; r.focus = id || null; return was !== r.focus; }
   function dotAt(im, x, y, z) {
     const r = rt(im), lim = Math.max(9 / z, 7 * im.wg.k);
@@ -914,7 +942,7 @@
     const V = viewOf(g, st.v), tx = V.xr / 300, ty = V.yr / 300;
     st.pins = st.pins || [];
     const j = st.pins.findIndex(q => q.a === p.a && (q.b || null) === (p.b || null) && Math.abs(q.x - p.x) < tx && Math.abs(q.y - p.y) < ty);
-    if (j >= 0) st.pins.splice(j, 1);
+    if (j >= 0) { st.pins.splice(j, 1); r.hot = null; r.quiet = p; }      // its coordinates go now, not when the pointer moves off
     else { const q = { a: p.a, x: p.x, y: p.y }; if (p.b) q.b = p.b; st.pins.push(q); if (st.pins.length > 40) st.pins.shift(); }
   }
   // A line's equation changed (or it went): its kept points go.
@@ -1025,6 +1053,21 @@
     c.font = `${weight} ${fs}px ${UI}`; c.fillStyle = col; c.textAlign = align; c.textBaseline = 'middle'; c.fillText(s, x, y);
     c.textAlign = 'left'; c.textBaseline = 'alphabetic';
   }
+  // Buttons in a bar, from its right end; smaller where they'd run into the bar's title (which ends at x0).
+  function barButtons(list, x1, x0, y, h, u) {
+    MC.font = `600 ${12 * u}px ${UI}`;
+    const need = list.reduce((a, [, t]) => a + MC.measureText(t).width + 24 * u, 0), f = Math.max(0.45, Math.min(1, (x1 - x0) / need));
+    const bu = u * f, bh = Math.max(14 * bu, h * f), by = y + (h - bh) / 2, out = [];
+    MC.font = `600 ${12 * bu}px ${UI}`;
+    let x = x1;
+    for (const [r, t] of list) {
+      const bw = MC.measureText(t).width + 18 * bu;
+      x -= bw;
+      out.push({ r, t, u: bu, rect: [x, by, bw, bh] });
+      x -= 6 * bu;
+    }
+    return out;
+  }
   function pill(c, rect, t, k, px, on) {
     rr(c, rect[0], rect[1], rect[2], rect[3], rect[3] / 2); c.fillStyle = on ? NAVY : '#fff'; c.fill();
     c.lineWidth = px; c.strokeStyle = '#d6d2e3'; c.stroke();
@@ -1039,15 +1082,28 @@
   //   list under it), border, host, stu, main (drawn on the board itself) }
   function draw(c, im, o = {}) {
     const z = o.z || 1, wg = im.wg, st = wg.st, k = wg.k, g = geom(im, o.edit, o), px = 1 / z, main = o.main !== false;
-    const R = 8 * k, under = !!g.dock;
+    const R = 8 * k, under = !!g.dock && !g.calc;
+    if (g.calc) {
+      c.save();
+      rr(c, im.x, im.y, im.w, im.h, R); c.fillStyle = '#fff'; c.fill();
+      c.clip();
+      drawList(c, im, g.list, o);
+      const [tx, ty, tw, th] = g.top;
+      topBar(c, tx, ty, tw, th, o.naming ? '' : NAME(st), g.u, px);
+      if (st.lock) uiText(c, 'Locked for the student', tx + tw - 12 * g.u, ty + th / 2, 11.5 * g.u, MUTED, 600, 'right');
+      c.restore();
+      rr(c, im.x, im.y, im.w, im.h, R); c.lineWidth = Math.max(px * 1.5, k * 1.2); c.strokeStyle = o.border || '#cfcbe0'; c.stroke();
+      if (main) rt(im).lbx = [];
+      return;
+    }
     // The graph: top bar and grid.
     c.save();
     rr(c, im.x, im.y, im.w, im.h, under ? [R, R, 0, 0] : R); c.fillStyle = '#fff'; c.fill();
     c.clip();
     const cs = drawGraph(c, im, g, z, main);
     const [tx, ty, tw, th] = g.top;
-    topBar(c, tx, ty, tw, th, o.naming ? '' : st.name || 'Graph', k, px);
-    if (st.lock) uiText(c, 'Locked for the student', tx + tw - 12 * k, ty + th / 2, 11.5 * k, MUTED, 600, 'right');
+    topBar(c, tx, ty, tw, th, o.naming ? '' : NAME(st), g.u, px);
+    if (st.lock) uiText(c, 'Locked for the student', tx + tw - 12 * g.u, ty + th / 2, 11.5 * g.u, MUTED, 600, 'right');
     c.restore();
     // The list, hanging under the grid.
     if (under) {
@@ -1055,11 +1111,12 @@
       c.save();
       rr(c, dx, dy, dw, dh, [0, 0, R, R]); c.fillStyle = '#fff'; c.fill();
       c.clip();
-      c.fillStyle = '#f6f5fb'; c.fillRect(dx, dy, dw, DH * k);
-      c.fillStyle = LINE; c.fillRect(dx, dy, dw, px * 1.2); c.fillRect(dx, dy + DH * k - px, dw, px);
+      const u = g.u;
+      c.fillStyle = '#f6f5fb'; c.fillRect(dx, dy, dw, DH * u);
+      c.fillStyle = LINE; c.fillRect(dx, dy, dw, px * 1.2); c.fillRect(dx, dy + DH * u - px, dw, px);
       const n = st.ex.filter(e => !e.fd && e.s.trim()).length;
-      uiText(c, `Equations${n ? ` (${n})` : ''}`, dx + 14 * k, dy + DH * k / 2, 13 * k, NAVY, 700);
-      for (const b of g.dkb) pill(c, b.rect, b.t, k, px, false);
+      uiText(c, `Equations${n ? ` (${n})` : ''}`, dx + 14 * u, dy + DH * u / 2, 13 * u, NAVY, 700);
+      for (const b of g.dkb) pill(c, b.rect, b.t, b.u, px, false);
       if (g.list) drawList(c, im, g.list, o);
       if (g.grip) { const gb = g.grip; rr(c, gb[0] + gb[2] / 2 - 22 * k, gb[1] + gb[3] / 2 - 2 * k, 44 * k, 4 * k, 2 * k); c.fillStyle = '#c9c5da'; c.fill(); }
       c.restore();
@@ -1109,22 +1166,29 @@
       c.font = `${fs}px ${UI}`; c.fillStyle = GREY;
       const ly = clamp(Y0 + 4 * k, gy + 2 * k, gy + gh - fs - 4 * k);
       c.textBaseline = 'top'; c.textAlign = 'center';
-      // Too close together to read: every second (or third...) one.
-      const nx = Math.max(1, Math.ceil(fs * 3.6 / (xs.step * v.sx))), ny = Math.max(1, Math.ceil(fs * 1.9 / (ys.step * v.sy)));
-      for (let q = Math.ceil(xmin / xs.step); q * xs.step <= xmax; q++) {
-        const m = q * xs.step;
-        if (q === 0 || q % nx) continue;
-        const X = mx2g(g, v, m), t = xs.pi ? piLabel(m) : label(m, xs.step);
+      // How far apart the numbers go: as close as they fit, so smaller numbers fit more of them (on the faint lines
+      // too); too big for every line, every second (or fifth...) one.
+      const every = (S, px, need) => {
+        const sub = S.step / S.minor;
+        if (sub * px >= need) return sub;
+        if (S.minor === 4 && 2 * sub * px >= need) return 2 * sub;
+        return S.step * Math.max(1, Math.ceil(need / (S.step * px)));
+      };
+      const ex = every(xs, v.sx, fs * 3.2), ey = every(ys, v.sy, fs * 3.2);   // the same spacing on both axes
+      for (let q = Math.ceil(xmin / ex); q * ex <= xmax; q++) {
+        const m = q * ex;
+        if (q === 0) continue;
+        const X = mx2g(g, v, m), t = xs.pi ? piLabel(m) : label(m, ex);
         const tw = c.measureText(t).width;
         c.fillStyle = 'rgba(255,255,255,0.85)'; c.fillRect(X - tw / 2 - 2 * k, ly, tw + 4 * k, fs + 2 * k);
         c.fillStyle = GREY; c.fillText(t, X, ly + k);
       }
       c.textAlign = 'right'; c.textBaseline = 'middle';
       const lx = clamp(X0 - 6 * k, gx + fs * 3.4, gx + gw - 6 * k);
-      for (let q = Math.ceil(ymin / ys.step); q * ys.step <= ymax; q++) {
-        const m = q * ys.step;
-        if (q === 0 || q % ny) continue;
-        const Y = my2g(g, v, m), t = ys.pi ? piLabel(m) : label(m, ys.step);
+      for (let q = Math.ceil(ymin / ey); q * ey <= ymax; q++) {
+        const m = q * ey;
+        if (q === 0) continue;
+        const Y = my2g(g, v, m), t = ys.pi ? piLabel(m) : label(m, ey);
         const tw = c.measureText(t).width;
         c.fillStyle = 'rgba(255,255,255,0.85)'; c.fillRect(lx - tw - 2 * k, Y - fs / 2 - k, tw + 4 * k, fs + 2 * k);
         c.fillStyle = GREY; c.fillText(t, lx, Y);
@@ -1144,15 +1208,10 @@
     nm(st.ax[0], gx + gw - 8 * k, clamp(Y0, gy + 14 * k, gy + gh - 14 * k) - 14 * k, 'right');
     nm(st.ax[1], clamp(X0, gx + 4 * k, gx + gw - 60 * k) + 10 * k, gy + 16 * k, 'left');
     // The curves.
-    const cs = curves(im, g, z);
+    const cs = curves(im, g, z), dots = [];
     c.lineCap = 'round'; c.lineJoin = 'round';
     for (const cv of cs.list) {
-      if (cv.pt) {
-        const X = mx2g(g, v, cv.pt[0]), Y = my2g(g, v, cv.pt[1]);
-        c.beginPath(); c.arc(X, Y, 5.5 * k, 0, Math.PI * 2); c.fillStyle = cv.c; c.fill();
-        uiText(c, `(${M.fmt(cv.pt[0], 4)}, ${M.fmt(cv.pt[1], 4)})`, X + 9 * k, Y - 11 * k, 12.5 * k, GREY);
-        continue;
-      }
+      if (cv.pt) { dots.push(cv); continue; }
       c.beginPath();
       for (const sg of cv.segs) {
         for (let j = 0; j + 1 < sg.length; j += 2) {
@@ -1162,18 +1221,27 @@
       }
       c.lineWidth = LW(st) * k; c.strokeStyle = cv.c; c.stroke();
     }
+    // Points typed in as points, over the curves: each with its coordinates in a box.
+    for (const cv of dots) {
+      const X = mx2g(g, v, cv.pt[0]), Y = my2g(g, v, cv.pt[1]);
+      c.beginPath(); c.arc(X, Y, 5.5 * k, 0, Math.PI * 2); c.fillStyle = cv.c; c.fill();
+      c.lineWidth = 1.5 * k; c.strokeStyle = '#fff'; c.stroke();
+    }
+    for (const cv of dots) coordBox(c, g, k, mx2g(g, v, cv.pt[0]), my2g(g, v, cv.pt[1]), `(${M.fmt(cv.pt[0], 4)}, ${M.fmt(cv.pt[1], 4)})`, PFS(st) * k);
     // Points of interest (on the board itself, where they can be pointed at).
     if (main) { const r = rt(im); r.g = g; r.cs = cs; r.z = z; drawPois(c, im, g, z); }
     // Degrees, when angles are in degrees.
+    const u = g.u || k;
     if (st.deg) {
-      rr(c, gx + 8 * k, gy + gh - 28 * k, 42 * k, 20 * k, 10 * k); c.fillStyle = 'rgba(255,255,255,0.95)'; c.fill();
+      rr(c, gx + 8 * u, gy + gh - 28 * u, 42 * u, 20 * u, 10 * u); c.fillStyle = 'rgba(255,255,255,0.95)'; c.fill();
       c.lineWidth = px; c.strokeStyle = '#d6d2e3'; c.stroke();
-      uiText(c, 'DEG', gx + 29 * k, gy + gh - 18 * k, 10.5 * k, NAVY, 700, 'center');
+      uiText(c, 'DEG', gx + 29 * u, gy + gh - 18 * u, 10.5 * u, NAVY, 700, 'center');
     }
     // Zoom buttons.
+    const zu = g.zu || u;
     for (const [r, t] of [[g.zin, '+'], [g.zout, '−'], [g.home, '⌂']]) {
-      rr(c, r[0], r[1], r[2], r[3], 6 * k); c.fillStyle = 'rgba(255,255,255,0.95)'; c.fill(); c.lineWidth = px; c.strokeStyle = '#d6d2e3'; c.stroke();
-      uiText(c, t, r[0] + r[2] / 2, r[1] + r[3] / 2 + (t === '⌂' ? 0 : -k), (t === '⌂' ? 15 : 19) * k, NAVY, 600, 'center');
+      rr(c, r[0], r[1], r[2], r[3], 6 * zu); c.fillStyle = 'rgba(255,255,255,0.95)'; c.fill(); c.lineWidth = px; c.strokeStyle = '#d6d2e3'; c.stroke();
+      uiText(c, t, r[0] + r[2] / 2, r[1] + r[3] / 2 + (t === '⌂' ? 0 : -zu), (t === '⌂' ? 15 : 19) * zu, NAVY, 600, 'center');
     }
     c.restore();
     return cs;
@@ -1194,6 +1262,7 @@
     }
     if (x < im.x || y < im.y || x > im.x + im.w || y > im.y + im.h) return null;
     if (inR(x, y, g.top)) return { r: 'top' };
+    if (g.calc) return { r: 'list' };
     for (const n of ['zin', 'zout', 'home']) if (inR(x, y, g[n], 2 * k)) return { r: n };
     const d = dotAt(im, x, y, z);
     if (d) return { r: 'poi', p: d.p };
@@ -1209,23 +1278,16 @@
   // Where the graph's name sits (for the typing box over it while it's renamed).
   function titleRect(im, o) {
     const g = geom(im, null, o), k = g.k, r = g.title;
-    return { x: r[0], y: r[1], w: r[2], h: r[3], fs: 15 * k };
+    return { x: r[0], y: r[1], w: r[2], h: r[3], fs: 15 * g.u };
   }
 
   // ---------- the equations' own window ----------
   function eqsGeom(eim, gim, edit, o = {}) {
-    const k = eim.wg.k, tb = TB * k;
-    const g = { k, top: [eim.x, eim.y, eim.w, tb], btns: [] };
+    const k = eim.wg.k, u = k * (gim ? ES(gim.wg.st) : DEF.es), tb = Math.min(TB * u, eim.h * 0.4);
+    const g = { k, u, top: [eim.x, eim.y, eim.w, tb], btns: [] };
     if (o.host && gim) {
-      let x = eim.x + eim.w - 8 * k;
-      const by = eim.y + 7 * k, bh = tb - 14 * k;
-      for (const [r2, t] of [['dkpanel', 'To panel'], ['dkdock', 'Under the grid']]) {
-        MC.font = `600 ${12 * k}px ${UI}`;
-        const bw = MC.measureText(t).width + 18 * k;
-        x -= bw;
-        g.btns.push({ r: r2, t, rect: [x, by, bw, bh] });
-        x -= 6 * k;
-      }
+      MC.font = `700 ${15 * u}px ${UI}`;
+      g.btns = barButtons([['dkpanel', 'To panel'], ['dkdock', 'Under the grid']], eim.x + eim.w - 8 * u, eim.x + 14 * u + MC.measureText('Equations').width + 10 * u, eim.y + 7 * u, tb - 14 * u, u);
     }
     if (gim) {
       const rect = [eim.x, eim.y + tb, eim.w, eim.h - tb], ed = edit && edit.where === 'apart' && edit.at === eim.id ? edit : null, sc = gim.wg.st.sc || 0;
@@ -1241,9 +1303,9 @@
     rr(c, eim.x, eim.y, eim.w, eim.h, 8 * k); c.fillStyle = '#fff'; c.fill();
     c.clip();
     if (g.list) drawList(c, gim, g.list, o);
-    else uiText(c, 'Its graph has gone from the board.', eim.x + 16 * k, eim.y + TB * k + 24 * k, 13 * k, MUTED);
-    topBar(c, g.top[0], g.top[1], g.top[2], g.top[3], 'Equations', k, px);
-    for (const b of g.btns) pill(c, b.rect, b.t, k, px, false);
+    else uiText(c, 'Its graph has gone from the board.', eim.x + 16 * k, eim.y + g.top[3] + 24 * k, 13 * k, MUTED);
+    topBar(c, g.top[0], g.top[1], g.top[2], g.top[3], 'Equations', g.u, px);
+    for (const b of g.btns) pill(c, b.rect, b.t, b.u, px, false);
     c.restore();
     rr(c, eim.x, eim.y, eim.w, eim.h, 8 * k); c.lineWidth = Math.max(px * 1.5, k * 1.2); c.strokeStyle = o.border || '#cfcbe0'; c.stroke();
   }
@@ -1476,7 +1538,7 @@
     return !T.ex.some(e => !set.has(e.id) && e.in && lockedFolders.has(e.in));
   }
   // The smallest it can be, in board units.
-  const minSize = wg => (wg.type === 'eqs' ? [240 * wg.k, 150 * wg.k] : [360 * wg.k, 240 * wg.k]);
+  const minSize = wg => (wg.type === 'eqs' || (wg.st && wg.st.calc) ? [240 * wg.k, 150 * wg.k] : [360 * wg.k, 240 * wg.k]);
 
   const graph = {
     make, clean, draw, hit, geom, frame, onGrid, titleRect, extent, covers, forget, rt, minSize, locOf, hooks,
@@ -1484,10 +1546,11 @@
     drawEqs, hitEqs, eqsGeom, scrollEqs, revealEqs, scrollDock, revealDock, dockScrolls, dockTo, listTotal, grow,
     addLine, addFolder, delLine, nextShown, mayEdit, addSliders, pruneSliders, setSlider, setRange, rangeOf,
     pan, zoom, zoomMid, home, axisStart, axisDrag, moveLabel, fromStudent,
-    hoverAt, focus, togglePin, dropPins, prunePins, listOk,
+    hoverAt, focus, togglePin, dropPins, prunePins, listOk, LW, PFS, ES, NFS, EFS, NAME,
   };
   window.RTNWidgets = {
-    list: [{ type: 'graph', name: 'Graph', note: 'Type equations and see them drawn. Letters become sliders.' }],
+    list: [{ type: 'graph', name: 'Graph', note: 'Type equations and see them drawn. Letters become sliders.' },
+      { type: 'calc', name: 'Calculator', note: 'Work things out: each line shows its answer. Letters become sliders.' }],
     graph,
     clean(o) { return o && (o.type === 'graph' || o.type === 'eqs') ? clean(o) : null; },
   };

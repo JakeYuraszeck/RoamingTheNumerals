@@ -930,6 +930,7 @@
   const WG_TYPE = 'application/x-rtn-widget';
   const WG_ICONS = {
     graph: '<svg viewBox="0 0 48 36" aria-hidden="true"><rect x="1" y="1" width="46" height="34" rx="5" fill="#fff" stroke="#cfcbe0"/><path d="M6 18h36M24 5v26" stroke="#3a3850" stroke-width="1.4"/><path d="M8 30C15 30 18 6 24 6s9 24 16 24" fill="none" stroke="#c2185b" stroke-width="2.2" stroke-linecap="round"/><path d="M7 27L41 9" stroke="#313b88" stroke-width="2.2" stroke-linecap="round"/></svg>',
+    calc: '<svg viewBox="0 0 48 36" aria-hidden="true"><rect x="1" y="1" width="46" height="34" rx="5" fill="#fff" stroke="#cfcbe0"/><rect x="1" y="1" width="46" height="8" rx="4" fill="#f3f1f9"/><path d="M7 16h15M7 24h11M7 31h13" stroke="#3a3850" stroke-width="1.8" stroke-linecap="round"/><path d="M30 16h11M33 24h8" stroke="#980453" stroke-width="1.8" stroke-linecap="round"/></svg>',
   };
   // Two views: New widgets (drag one onto the board) and Widget settings, the control centre of the graph picked on
   // the board. Its settings come in pages, picked just under the two views: Equations and Graph settings.
@@ -944,7 +945,7 @@
         <div class="wg-tiles"></div>
       </div>
       <div class="wg-view" data-v="set" hidden>
-        <p class="muted wg-none">Tap a graph on the board, and its settings show here.</p>
+        <p class="muted wg-none">Tap a graph or a calculator on the board, and its settings show here.</p>
         <div class="wg-ctl" hidden>
           <div class="wg-pages" role="tablist" aria-label="Settings pages">
             <button type="button" class="pg" role="tab" data-p="eqs" aria-selected="true">Equations</button>
@@ -955,26 +956,27 @@
             <div class="wg-eqs"><canvas class="wg-eq-canvas" aria-label="The graph's equations: tap one to type, drag a dot to move a line"></canvas></div>
           </div>
           <div class="wg-page" data-p="graph" hidden>
-            <div class="wg-row"><span>Where the equations go</span><div class="wg-seg" data-k="loc">
+            <div class="wg-row wg-gonly"><span>Where the equations go</span><div class="wg-seg" data-k="loc">
               <button type="button" class="seg" data-val="panel">Panel</button><button type="button" class="seg" data-val="dock">Under the grid</button><button type="button" class="seg" data-val="apart">Own window</button>
             </div></div>
             <div class="wg-row"><span>Angles</span><div class="wg-seg" data-k="deg">
               <button type="button" class="seg" data-val="0">Radians</button><button type="button" class="seg" data-val="1">Degrees</button>
             </div></div>
-            <label class="wg-check"><input type="checkbox" data-k="grid"> Grid lines</label>
-            <label class="wg-check"><input type="checkbox" data-k="nums"> Numbers on the axes</label>
-            <div class="wg-row wg-axes"><span>Axis names</span>
+            <label class="wg-check wg-gonly"><input type="checkbox" data-k="grid"> Grid lines</label>
+            <label class="wg-check wg-gonly"><input type="checkbox" data-k="nums"> Numbers on the axes</label>
+            <div class="wg-row wg-axes wg-gonly"><span>Axis names</span>
               <input type="text" maxlength="24" data-ax="0" placeholder="x-axis" aria-label="Name of the x-axis">
               <input type="text" maxlength="24" data-ax="1" placeholder="y-axis" aria-label="Name of the y-axis">
             </div>
-            <div class="wg-row wg-axes wg-steps"><span>Grid steps <small class="muted">(blank: automatic; pi/2 counts in π)</small></span>
+            <div class="wg-row wg-axes wg-steps wg-gonly"><span>Grid steps <small class="muted">(blank: automatic; pi/2 counts in π)</small></span>
               <input type="text" maxlength="16" data-step="xs" placeholder="x: auto" aria-label="Step along the x-axis, like 1 or pi/2">
               <input type="text" maxlength="16" data-step="ys" placeholder="y: auto" aria-label="Step along the y-axis, like 1 or 0.5">
             </div>
             <div class="wg-sizes">
-              <label class="wg-size"><span>Line thickness</span><input type="range" data-n="lw" min="0.5" max="10" step="0.5"><output></output></label>
-              <label class="wg-size"><span>Label size</span><input type="range" data-n="lfs" min="12" max="60" step="1"><output></output></label>
-              <label class="wg-size"><span>Number size</span><input type="range" data-n="nfs" min="8" max="28" step="1"><output></output></label>
+              <label class="wg-size"><span>Element size</span><input type="range" data-n="es" min="0.6" max="2.5" step="0.05" aria-label="Size of the graph's title, buttons and list header"><output></output></label>
+              <label class="wg-size wg-gonly"><span>Line thickness</span><input type="range" data-n="lw" min="0.5" max="10" step="0.5"><output></output></label>
+              <label class="wg-size wg-gonly"><span>Label size</span><input type="range" data-n="pfs" min="9" max="32" step="1" aria-label="Size of the coordinates at points and the equations on the curves"><output></output></label>
+              <label class="wg-size wg-gonly"><span>Number size</span><input type="range" data-n="nfs" min="8" max="28" step="1"><output></output></label>
               <label class="wg-size"><span>Equation size</span><input type="range" data-n="efs" min="14" max="40" step="1"><output></output></label>
             </div>
             <label class="wg-check"><input type="checkbox" data-k="lock"> Lock for the student <small class="muted">(they can look, not change)</small></label>
@@ -1030,7 +1032,7 @@
     }
     // Sizes: they change as the slider moves.
     const sizes = $$('.wg-size input', panel);
-    const shown = inp => { $('output', inp.parentElement).textContent = inp.dataset.n === 'lw' ? (+inp.value).toFixed(1) : inp.value + ' pt'; };
+    const shown = inp => { $('output', inp.parentElement).textContent = inp.dataset.n === 'lw' ? (+inp.value).toFixed(1) : inp.dataset.n === 'es' ? Math.round(inp.value * 100) + '%' : inp.value + ' pt'; };
     for (const inp of sizes) inp.addEventListener('input', () => { shown(inp); set({ [inp.dataset.n]: +inp.value }); });
     new MutationObserver(() => B.wgRedraw()).observe(panel, { attributes: true, attributeFilter: ['hidden', 'style'] });
     B.wgPanel({
@@ -1041,8 +1043,11 @@
         $('.wg-ctl', panel).hidden = !o;
         if (!o) return;
         $('.wg-eqs', panel).hidden = o.loc !== 'panel';
+        // A calculator: its list is always in it, and it has no grid to set.
+        for (const d of $$('.wg-gonly', panel)) d.hidden = !!o.calc;
+        $('.wg-pages .pg[data-p="graph"]', panel).textContent = o.calc ? 'Calculator settings' : 'Graph settings';
         const where = $('.wg-where', panel);
-        where.textContent = o.loc === 'dock' ? 'They hang under the grid, on the board. Drag the bottom of the list to make it taller or shorter. (Where they go is in Graph settings.)' : o.loc === 'apart' ? 'They are in a window of their own, on the board. (Where they go is in Graph settings.)' : '';
+        where.textContent = o.calc ? 'Its lines are in the calculator, on the board. Tap one there to type.' : o.loc === 'dock' ? 'They hang under the grid, on the board. Drag the bottom of the list to make it taller or shorter. (Where they go is in Graph settings.)' : o.loc === 'apart' ? 'They are in a window of their own, on the board. (Where they go is in Graph settings.)' : '';
         where.hidden = o.loc === 'panel';
         const on = (g, val) => { for (const b of $$('.seg', g)) b.setAttribute('aria-pressed', String(b.dataset.val === val)); };
         on($('.wg-seg[data-k="loc"]', panel), o.loc);

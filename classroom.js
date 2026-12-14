@@ -10,7 +10,7 @@
 
   // Browsers keep each file of the site for a while, so right after an update a page can arrive older than this
   // script. If the page doesn't match, load it again, fresh (once).
-  const BUILD = '41';
+  const BUILD = '42';
   const pageBuild = document.querySelector('meta[name="rtn-build"]');
   if (!pageBuild || pageBuild.content !== BUILD) {
     const u = new URL(location.href);
@@ -4311,15 +4311,16 @@
     WGG().draw(c, im, { ...o, edit: on ? wgEd(im) : null, drag: dr, naming: on && !!wgEdit && wgEdit.id === im.id && wgEdit.range === 'title' });
   }
   // A new widget from the Widgets panel, at the size it would be on screen now.
+  // type: graph, or calc (a calculator: a graph's list on its own).
   function wgAdd(type, at) {
-    if (!role.host || shareSid || !window.RTNWidgets || type !== 'graph') return;
+    if (!role.host || shareSid || !window.RTNWidgets || (type !== 'graph' && type !== 'calc')) return;
     closePops();
-    const va = visibleArea(), k = r2(1 / cam.z);
-    const w0 = clamp(va.w * 0.62, 540, 860), h0 = w0 * 0.66;
+    const va = visibleArea(), k = r2(1 / cam.z), calc = type === 'calc';
+    const w0 = calc ? clamp(va.w * 0.3, 320, 440) : clamp(va.w * 0.62, 540, 860), h0 = calc ? w0 * 1.05 : w0 * 0.66;
     let w = w0 * k, h = h0 * k;
     if (w > PAGE_W * 0.9) { const f = PAGE_W * 0.9 / w; w *= f; h *= f; }
     const c = at || [cam.x + (va.x + va.w / 2) / cam.z, cam.y + H / 2 / cam.z];
-    const wg = WGG().make(k, w);
+    const wg = WGG().make(k, w, type);
     const im = { id: 'T:' + randCode(8), by: 'T', pg: page.cur, ly: curLayer() || undefined,
       x: r2(clamp(c[0] - w / 2, 0, Math.max(0, PAGE_W - w))), y: r2(clamp(c[1] - h / 2, 0, Math.max(0, PAGE_H - h))), w: r2(w), h: r2(h),
       srcs: [], cur: 0, view: null, wg, bc: nextBorder() };
@@ -4333,7 +4334,7 @@
     imgSel = im.id;
     wgSetCur(im.id);
     dirty = true;
-    toast('A graph. Grab its top bar to move it; type its equations in the Widgets panel.', 6000);
+    toast(calc ? 'A calculator. Tap a line to type; each line shows its answer. Grab its top bar to move it.' : 'A graph. Grab its top bar to move it; type its equations in the Widgets panel.', 6000);
   }
   // A graph's list where it is on the board (under the grid, or its own window), or null.
   function wgBoardList(im) {
@@ -4668,7 +4669,7 @@
     const text = which === 'fname' || which === 'title';
     let val;
     if (which === 'fname') { const e = im.wg.st.ex[i]; if (!e || !e.fd) return; val = e.s; }
-    else if (which === 'title') val = im.wg.st.name || 'Graph';
+    else if (which === 'title') val = WGG().NAME(im.wg.st);
     else {
       const rg = WGG().rangeOf(im, i, which);
       if (!rg) return;
@@ -4703,7 +4704,7 @@
     }
     if (f.range === 'title') {
       const t = f.inp.value.replace(/[\r\n]+/g, ' ').trim().slice(0, 40);
-      st.name = t === 'Graph' ? '' : t;
+      st.name = t === (st.calc ? 'Calculator' : 'Graph') ? '' : t;
       wgChanged(im, true);
       wgNotify();
       return 0;
@@ -4808,8 +4809,8 @@
       const im = wgCur && images.get(wgCur);
       if (!isGraph(im)) { wgPanel.show(null); return; }
       const st = im.wg.st;
-      wgPanel.show({ id: im.id, name: st.name || 'Graph', loc: WGG().locOf(im), st: { deg: st.deg, grid: st.grid, nums: st.nums, lock: st.lock, ax: st.ax.slice(),
-        lw: st.lw || 2.6, lfs: st.lfs || 24, nfs: st.nfs || 12, efs: st.efs || 21, xs: st.xs || '', ys: st.ys || '' } });
+      wgPanel.show({ id: im.id, name: WGG().NAME(st), calc: !!st.calc, loc: WGG().locOf(im), st: { deg: st.deg, grid: st.grid, nums: st.nums, lock: st.lock, ax: st.ax.slice(),
+        lw: WGG().LW(st), pfs: WGG().PFS(st), es: WGG().ES(st), nfs: WGG().NFS(st), efs: WGG().EFS(st), xs: st.xs || '', ys: st.ys || '' } });
       wgPanelDirty = true;
     });
   }
@@ -4897,7 +4898,7 @@
   }
   // Where the graph's list goes: the panel, hanging under the grid, or a window of its own beside it.
   function wgLoc(im, loc) {
-    if (!role.host || !isGraph(im) || !['panel', 'dock', 'apart'].includes(loc)) return;
+    if (!role.host || !isGraph(im) || im.wg.st.calc || !['panel', 'dock', 'apart'].includes(loc)) return;
     if (wgEdit && wgEdit.id === im.id) wgClose();
     const old = eqsOf(im.id), k = im.wg.k;
     if (loc === 'apart') {
@@ -9437,14 +9438,14 @@
       // The Widgets panel: hooks { canvas (where the graph's equations are drawn when they're in the panel),
       // show(info: the graph it's for, or null), use(id: a graph was flipped to Use, or its equations came to the panel) }.
       wgPanel(h) { wgPanel = h || null; if (h && h.canvas) wirePanelCanvas(h.canvas); wgNotify(); wgPanelDirty = true; },
-      // A setting from the panel: { deg, grid, nums, lock, ax: [x name, y name], lw, lfs, nfs, efs (sizes), xs, ys
+      // A setting from the panel: { deg, grid, nums, lock, ax: [x name, y name], lw, pfs (coordinates' size), es (the graph's controls' size), nfs, efs (sizes), xs, ys
       // (the grid's steps, as typed; '' is automatic) }.
       wgSet(id, patch) {
         const im = images.get(id);
         if (!isGraph(im) || !patch) return;
         const st = im.wg.st;
         for (const k of ['deg', 'grid', 'nums', 'lock']) if (k in patch) st[k] = !!patch[k];
-        const R = { lw: [0.5, 12], lfs: [10, 72], nfs: [8, 32], efs: [12, 44] };
+        const R = { lw: [0.5, 12], pfs: [8, 40], es: [0.6, 3], nfs: [8, 32], efs: [12, 44] };
         for (const k in R) if (k in patch && Number.isFinite(+patch[k])) st[k] = clamp(+patch[k], R[k][0], R[k][1]);
         for (const k of ['xs', 'ys']) if (k in patch) { const t = String(patch[k] || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 16); if (t) st[k] = t; else delete st[k]; }
         if (Array.isArray(patch.ax)) st.ax = patch.ax.slice(0, 2).map(t => String(t || '').replace(/[\r\n]+/g, ' ').slice(0, 24));
