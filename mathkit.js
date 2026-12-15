@@ -60,11 +60,15 @@
           } else { out.push({ k: 'id', v: run[p], at: i + p }); p++; }
         }
         i = j;
-        // A subscript on a letter: a_1, b_{12}, x_n (a log's base is read by the parser).
+        // A subscript on a letter: a_1, b_{12}, x_n, θ_1. A subscripted letter is a letter of its own, used like any
+        // other (a slider, a function's name or input). Without brackets it's the digits, or one letter: a_1x is a₁·x.
+        // (A log's base is read by the parser.)
         const last = out[out.length - 1];
-        if (s[i] === '_' && last.k === 'id') {
-          const m = /^_(\{\s*([A-Za-z0-9]+)\s*\}|[A-Za-z0-9]+)/.exec(s.slice(i));
-          if (m) { last.v += '_' + (m[2] || m[1]); i += m[0].length; }
+        let q = i;
+        while (s[q] === ' ') q++;
+        if (s[q] === '_' && last.k === 'id') {
+          const m = /^_(\{\s*([A-Za-z0-9]+)\s*\}|\d+|[A-Za-z])/.exec(s.slice(q));
+          if (m) { last.v += '_' + (m[2] || m[1]); i = q + m[0].length; }
         }
         continue;
       }
@@ -164,7 +168,7 @@
         this.i++;
         // f(x): a letter right before a bracket. Whether that's a function or "times" is decided once we know
         // which letters are functions.
-        if (this.is('(') && !/_/.test(t.v)) {
+        if (this.is('(')) {
           const args = this.args();
           return { t: 'call', n: t.v, args };
         }
@@ -395,8 +399,9 @@
       left = next;
     }
     const free = new Set();
-    const note = node => {
-      for (const n of letters(node)) if (!XY.has(n) && !known(n) && !defs.has(n) && !fns.has(n)) free.add(n);
+    // skip: a function's own input letters (P(t) = … : t is its input, never a slider).
+    const note = (node, skip) => {
+      for (const n of letters(node)) if (!XY.has(n) && !known(n) && !defs.has(n) && !fns.has(n) && !(skip && skip.includes(n))) free.add(n);
     };
     lines.forEach((L, i) => {
       const r = { i, src: L.src, node: L.node || null };
@@ -421,11 +426,11 @@
           const { a, b } = n;
           const fd = a.t === 'call' && fns.get(a.n);
           if (fd && fd.line === i) {
-            note(b);
+            note(b, fd.params);
             r.kind = 'fn'; r.name = a.n;
             const ps = fd.params, f = compile(b, { ...env, fns }), used = letters(b);
-            // Drawn when it's a function of x (or of one letter used like x): f(x) = x^2, g(t) = 2t.
-            if (ps.length === 1 && !used.has('y')) { const p = ps[0]; r.plot = 'y'; r.f = s => { const s2 = Object.create(s); s2[p] = s.x; return f(s2); }; }
+            // Drawn when it's a function of x (or of any one letter used like x): f(x) = x^2, P(t) = 2t, h(y) = y + 1.
+            if (ps.length === 1 && (!used.has('y') || ps[0] === 'y')) { const p = ps[0]; r.plot = 'y'; r.f = s => { const s2 = Object.create(s); s2[p] = s.x; return f(s2); }; }
             return;
           }
           const dd = a.t === 'var' && defs.get(a.n);
@@ -549,7 +554,7 @@
       case 'call': {
         const parts = [];
         n.args.forEach((m, i) => { if (i) parts.push(textBox(c, ',', fs), gap(sp)); parts.push(L(m)); });
-        return row([textBox(c, n.n, fs, true), wrap(c, row(parts), fs, '(', ')')]);
+        return row([L({ t: 'var', n: n.n }), wrap(c, row(parts), fs, '(', ')')]);
       }
       case 'fn': {
         if (n.n === 'sqrt' || n.n === 'cbrt' || n.n === 'nthroot') {

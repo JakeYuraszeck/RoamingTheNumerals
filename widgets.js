@@ -111,6 +111,7 @@
     S.sc = clamp(fin(st.sc, 0), 0, 1e6);
     opt('dh', 40, 5000); opt('lw', 0.5, 12); opt('lfs', 10, 72); opt('pfs', 8, 40); opt('es', 0.6, 3); opt('nfs', 8, 32); opt('efs', 12, 44);
     for (const q of ['xs', 'ys']) if (typeof st[q] === 'string' && st[q].trim()) S[q] = oneLine(st[q], 16).trim();
+    if (typeof st.sv === 'string' && /^[A-Za-z0-9]{1,16}$/.test(st.sv)) S.sv = st.sv;     // the saved graph it came from
     if (st.calc) { S.calc = true; S.loc = 'dock'; S.dk = 1; delete S.dh; }
     tidy(S);
     return out;
@@ -1370,7 +1371,7 @@
   }
   // Letters used but never given a value become sliders (at the end of the list).
   function addSliders(im) {
-    const r = rt(im), st = im.wg.st, free = r.an.free.filter(n => n.length === 1 || /^[a-z]_/.test(n));
+    const r = rt(im), st = im.wg.st, free = r.an.free.filter(n => n.length === 1 || /^[A-Za-zθ]_/.test(n));
     for (const n of free) { const e = newLine(st, `${n} = 1`); e.au = true; st.ex.push(e); }
     if (free.length) rt(im);
     return free.length;
@@ -1378,7 +1379,12 @@
   // Sliders made for a letter that no line uses any more go.
   function pruneSliders(im) {
     const r = rt(im), st = im.wg.st, used = new Set();
-    r.an.lines.forEach(L => { if (L.kind !== 'slider' && L.node) for (const n of M.letters(L.node)) used.add(n); });
+    r.an.lines.forEach(L => {
+      if (L.kind === 'slider' || !L.node) return;
+      // A function's own input letters (P(t) = …) don't need a slider.
+      const fd = L.kind === 'fn' && r.an.fns.get(L.name), own = fd ? fd.params : [];
+      for (const n of M.letters(fd ? L.node.b : L.node)) if (!own.includes(n)) used.add(n);
+    });
     let gone = 0;
     for (let i = st.ex.length - 1; i >= 0; i--) {
       const L = r.an.lines[i], e = st.ex[i];

@@ -17,6 +17,7 @@
  *     classrooms/<CODE>/files/                   files added to the classroom itself
  *     classrooms/<CODE>/skills/                  skill checks (skills.json) and their pictures (pics/)
  *     main.json                                  to-dos that belong to no classroom, and RTNC ideas
+ *     graphs.json                                saved graphs and calculators, in folders, for every whiteboard
  */
 (() => {
   'use strict';
@@ -842,10 +843,12 @@
   }
 
   // ---------- panels on the board ----------
-  // Students (the board's own), Notes, Resources, Files and the skill check all sit on the right, side by side,
-  // Students outermost.
-  // On a small screen they come up from the bottom, so only one at a time.
+  // Students (the board's own), Notes, Resources, Files and the skill check all sit on the right, side by side, in
+  // the order they were opened: the first outermost, each one opened after it to the left of those already open.
+  // On a small screen they come up from the bottom, so only one at a time (the newest).
   const PANELS = ['panel', 'notes-panel', 'lib-panel', 'wg-panel', 'skill-panel'];
+  const openedAt = new Map();               // panel id -> when it was opened (a count)
+  let openCount = 0;
   // Close a panel the way its own button would.
   function closePanel(id) {
     if (id === 'panel') $('#panel-close').click();
@@ -855,9 +858,12 @@
   const narrow = () => innerWidth <= 700;
   function layoutPanels() {
     let open = PANELS.map(id => $('#' + id)).filter(p => p && !p.hidden);
+    for (const id of [...openedAt.keys()]) if (!open.some(p => p.id === id)) openedAt.delete(id);
+    for (const p of open) if (!openedAt.has(p.id)) openedAt.set(p.id, ++openCount);
+    open.sort((a, b) => openedAt.get(a.id) - openedAt.get(b.id));
     if (narrow() && open.length > 1) {
-      // The window got small with several open: close all but one.
-      for (const p of open.slice(1)) closePanel(p.id);
+      // The window got small with several open: close all but the newest.
+      for (const p of open.slice(0, -1)) closePanel(p.id);
       return;                                   // closing them lays the panels out again
     }
     if (narrow()) {
@@ -948,11 +954,19 @@
         <div class="wg-tiles"></div>
       </div>
       <div class="wg-view" data-v="set" hidden>
-        <p class="muted wg-none">Tap a graph or a calculator on the board, and its settings show here.</p>
-        <div class="wg-ctl" hidden>
+        <div class="wg-ctl">
           <div class="wg-pages" role="tablist" aria-label="Settings pages">
             <button type="button" class="pg" role="tab" data-p="eqs" aria-selected="true">Equations</button>
+            <button type="button" class="pg" role="tab" data-p="saved" aria-selected="false">Saved graphs</button>
             <button type="button" class="pg" role="tab" data-p="graph" aria-selected="false">Graph settings</button>
+          </div>
+          <p class="muted wg-none">Tap a graph or a calculator on the board, and its settings show here.</p>
+          <div class="wg-page" data-p="saved" hidden>
+            <div class="sg-save"><button type="button" class="chip sg-up"></button><button type="button" class="chip sg-new">Save as new</button></div>
+            <p class="muted sg-hint"></p>
+            <input type="search" class="sg-search" maxlength="60" placeholder="Search saved graphs" aria-label="Search saved graphs: names, folders and equations">
+            <div class="sg-bar"><nav class="sg-crumbs" aria-label="Folder"></nav><button type="button" class="link-btn sg-fold">+ Folder</button></div>
+            <ul class="sg-list" aria-label="Saved graphs"></ul>
           </div>
           <div class="wg-page" data-p="eqs">
             <p class="muted wg-where"></p>
@@ -1003,14 +1017,24 @@
       B.wgRedraw();
     };
     for (const b of $$('.wg-views .seg', panel)) b.addEventListener('click', () => view(b.dataset.v));
+    // The pages: Equations and Graph settings are for the graph picked; Saved graphs shows with or without one.
+    let curPage = 'eqs', info = null;
+    const paint = () => {
+      for (const b of $$('.wg-pages .pg', panel)) b.setAttribute('aria-selected', String(b.dataset.p === curPage));
+      for (const d of $$('.wg-page', panel)) d.hidden = d.dataset.p !== curPage || (!info && curPage !== 'saved');
+      $('.wg-none', panel).hidden = !!info || curPage === 'saved';
+    };
+    const saved = mountSavedGraphs($('.wg-page[data-p="saved"]', panel));
     const page = p => {
-      for (const b of $$('.wg-pages .pg', panel)) b.setAttribute('aria-selected', String(b.dataset.p === p));
-      for (const d of $$('.wg-page', panel)) d.hidden = d.dataset.p !== p;
+      curPage = p;
+      paint();
+      if (p === 'saved') saved.shown();
       B.wgRedraw();
     };
     for (const b of $$('.wg-pages .pg', panel)) b.addEventListener('click', () => page(b.dataset.p));
+    // Back to this tab: Saved graphs may have changed in another one.
+    addEventListener('focus', () => { if (curPage === 'saved' && !panel.hidden) saved.shown(); });
     // The graph the settings are for, and what it says now.
-    let info = null;
     const set = patch => { if (info) B.wgSet(info.id, patch); };
     for (const g of $$('.wg-seg', panel)) {
       for (const b of $$('.seg', g)) b.addEventListener('click', () => {
@@ -1042,13 +1066,13 @@
       canvas: $('.wg-eq-canvas', panel),
       show(o) {
         info = o;
-        $('.wg-none', panel).hidden = !!o;
-        $('.wg-ctl', panel).hidden = !o;
+        paint();
+        saved.picked(o);
         if (!o) return;
         $('.wg-eqs', panel).hidden = o.loc !== 'panel';
         // A calculator: its list is always in it, and it has no grid to set.
         for (const d of $$('.wg-gonly', panel)) d.hidden = !!o.calc;
-        $('.wg-pages .pg[data-p="graph"]', panel).textContent = o.calc ? 'Calculator settings' : 'Graph settings';
+        $('.wg-pages .pg[data-p="graph"]', panel).textContent = o.calc ? 'Settings' : 'Graph settings';     // (three tabs on one line)
         const where = $('.wg-where', panel);
         where.textContent = o.calc ? 'Its lines are in the calculator, on the board. Tap one there to type.' : o.loc === 'dock' ? 'They hang under the grid, on the board. Drag the bottom of the list to make it taller or shorter. (Where they go is in Graph settings.)' : o.loc === 'apart' ? 'They are in a window of their own, on the board. (Where they go is in Graph settings.)' : '';
         where.hidden = o.loc === 'panel';
@@ -1064,6 +1088,236 @@
       use() { view('set'); },
     });
     void setOpen;
+  }
+
+  // ---------- Saved graphs: graphs and calculators kept for every whiteboard in every classroom ----------
+  // Classroom Data/graphs.json: { folders: [{ id, name, in }], items: [{ id, name, in, calc, at, wg: { k, w, h, st } }] }.
+  // `in` is the folder it's in ('' for the top); folders go three deep. Everything about a graph is kept: its list,
+  // sliders, folders, view, settings, labels and clicked points. A graph on the board remembers the saved graph it
+  // came from (st.sv), so Save changes updates that one. The file is read again before each change, so what another
+  // tab saved isn't lost.
+  const SG_TYPE = 'application/x-rtn-saved-graph';
+  const SG_DEPTH = 3;
+  const SG = { folders: [], items: [] };
+  const sgOk = id => typeof id === 'string' && /^[A-Za-z0-9]{1,16}$/.test(id);
+  const sgNew = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+  const sgName = (t, n = 60) => String(t == null ? '' : t).replace(/\s+/g, ' ').trim().slice(0, n);
+  async function sgLoad() {
+    const j = (data && await readJson(data, 'graphs.json', null)) || {};
+    const fs = (Array.isArray(j.folders) ? j.folders : []).filter(f => f && sgOk(f.id))
+      .map(f => ({ id: f.id, name: sgName(f.name) || 'Folder', in: sgOk(f.in) ? f.in : '' }));
+    const by = new Map(fs.map(f => [f.id, f]));
+    for (const f of fs) {
+      if (!by.has(f.in)) { f.in = ''; continue; }
+      const seen = new Set([f.id]);                       // a loop of folders: this one goes to the top
+      for (let p = by.get(f.in); p; p = by.get(p.in)) { if (seen.has(p.id)) { f.in = ''; break; } seen.add(p.id); }
+    }
+    SG.folders = fs;
+    SG.items = (Array.isArray(j.items) ? j.items : []).filter(it => it && sgOk(it.id) && it.wg && it.wg.st && typeof it.wg.st === 'object')
+      .map(it => ({ id: it.id, name: sgName(it.name) || 'Graph', in: by.has(it.in) ? it.in : '', calc: !!it.wg.st.calc, at: +it.at || 0, wg: it.wg }));
+  }
+  async function sgChange(fn) {
+    await sgLoad();
+    const r = fn();
+    try { await writeJson(data, 'graphs.json', { folders: SG.folders, items: SG.items }); } catch { toast('Could not save your saved graphs.', 5000); }
+    return r;
+  }
+  const sgFolder = id => SG.folders.find(f => f.id === id);
+  const sgPath = id => { const out = []; for (let f = sgFolder(id); f && out.length < 20; f = sgFolder(f.in)) out.unshift(f); return out; };
+  const sgDepth = id => sgPath(id).length;                                  // the top is 0
+  const sgKids = id => SG.folders.filter(f => f.in === id);
+  const sgHeight = id => 1 + Math.max(0, ...sgKids(id).map(f => sgHeight(f.id)));    // a folder and the folders under it
+  const sgInside = (id, top) => sgPath(id).some(f => f.id === top);        // is folder id top, or under it?
+  const sgCount = id => SG.items.filter(it => it.in && sgInside(it.in, id)).length;
+  // A line as it reads: a_{1} is a_1, {(a)/(b)} is (a)/(b).
+  const sgPretty = s => s.replace(/_\{([^{}]*)\}/g, '_$1').replace(/\{\(([^{}()]*)\)\/\(([^{}()]*)\)\}/g, '($1)/($2)').replace(/\^2(?![\d.])/g, '²').replace(/\^3(?![\d.])/g, '³')
+    .replace(/\*/g, '·').replace(/\s+/g, ' ').trim();
+  // Its lines, as they read (not the sliders made for its letters).
+  const sgLines = it => (Array.isArray(it.wg.st.ex) ? it.wg.st.ex : []).filter(e => e && !e.fd && !e.au && typeof e.s === 'string' && e.s.trim()).map(e => sgPretty(e.s));
+  // What goes on the board: the saved graph, remembering where it came from.
+  const sgOut = it => ({ ...it.wg, st: { ...it.wg.st, sv: it.id } });
+  const sgSort = a => a.slice().sort((x, y) => x.name.localeCompare(y.name, undefined, { numeric: true, sensitivity: 'base' }));
+
+  // The Saved graphs page of the Widgets panel. picked(info): the graph picked on the board changed (or null).
+  // shown(): the page came into view (the file is read again).
+  function mountSavedGraphs(page) {
+    let cur = '', info = null, menu = '', key = '';
+    const list = $('.sg-list', page), search = $('.sg-search', page), up = $('.sg-up', page), again = $('.sg-new', page), hint = $('.sg-hint', page);
+    const what = calc => (calc ? 'calculator' : 'graph');
+    const fromIt = () => (info && info.sv ? SG.items.find(q => q.id === info.sv) : null);
+    const here = () => (cur ? `the folder “${sgFolder(cur).name}”` : 'Saved graphs');
+    function paintSave() {
+      $('.sg-save', page).hidden = !info;
+      if (!info) { hint.textContent = 'Pick a graph or a calculator on the board to save it. Saved ones can go on any whiteboard, in any classroom.'; return; }
+      const it = fromIt();
+      up.textContent = it ? 'Save changes' : `Save this ${what(info.calc)}`;
+      again.hidden = !it;
+      hint.textContent = it ? `This ${what(info.calc)} came from “${it.name}”. Save changes updates it; Save as new keeps it and makes another, in ${here()}.`
+        : `It goes in ${here()}.`;
+    }
+    async function saveNew() {
+      const id0 = info && info.id, wg = id0 && B.wgGet(id0);
+      if (!wg) return;
+      const name = await askText(`Name the saved ${what(info.calc)}`, info.name);
+      if (name == null) return;
+      const nm = sgName(name) || info.name, id = sgNew();
+      delete wg.st.sv;
+      await sgChange(() => { SG.items.push({ id, name: nm, in: sgFolder(cur) ? cur : '', calc: !!wg.st.calc, at: Date.now(), wg }); });
+      B.wgSet(id0, { sv: id });
+      toast(`Saved “${nm}”.`, 2500);
+      render();
+    }
+    async function saveOver() {
+      const id0 = info && info.id, sv = info && info.sv, wg = id0 && B.wgGet(id0);
+      if (!wg || !sv) return;
+      delete wg.st.sv;
+      const it = await sgChange(() => { const q = SG.items.find(x => x.id === sv); if (q) { q.wg = wg; q.calc = !!wg.st.calc; q.at = Date.now(); } return q; });
+      if (it) toast(`Saved the changes to “${it.name}”.`, 2500);
+      else { render(); await saveNew(); return; }           // it was deleted (here or in another tab): a new one, then
+      render();
+    }
+    up.addEventListener('click', () => (fromIt() ? saveOver() : saveNew()));
+    again.addEventListener('click', () => saveNew());
+    search.addEventListener('input', () => { menu = ''; render(); });
+    $('.sg-fold', page).addEventListener('click', async () => {
+      const name = sgName(await askText('Name the new folder', ''));
+      if (!name) return;
+      await sgChange(() => {
+        if (cur && !sgFolder(cur)) cur = '';
+        if (sgDepth(cur) < SG_DEPTH) SG.folders.push({ id: sgNew(), name, in: cur });
+      });
+      render();
+    });
+    const go = id => { cur = id; menu = ''; render(); };
+    // Add to board, or in place of the graph picked (a graph for a graph, a calculator for a calculator).
+    const add = it => { B.wgAddSaved(sgOut(it)); if (narrow()) closePanel('wg-panel'); };
+    const replace = it => {
+      if (!info || !!info.calc !== it.calc) return;
+      if (B.wgReplace(info.id, sgOut(it))) toast(`“${it.name}” is in place of that ${what(it.calc)}. Undo brings the old one back.`, 4000);
+    };
+    const btn = (label, cls, fn) => { const b = el('button', { type: 'button', class: cls }, label); b.addEventListener('click', fn); return b; };
+    const menuBtn = id => {
+      const b = btn('⋯', 'sg-more', () => { menu = menu === id ? '' : id; render(); });
+      b.setAttribute('aria-label', 'More'); b.setAttribute('aria-expanded', String(menu === id));
+      return b;
+    };
+    // Move to: the top, or any folder it may go in (a folder never into itself, and never deeper than three).
+    function moveTo(kind, obj) {
+      const s = el('select', { class: 'sg-move', 'aria-label': 'Move to' });
+      s.append(el('option', { value: '' }, 'Move to…'));
+      const ok = f => (kind === 'item' ? true : !sgInside(f.id, obj.id) && sgDepth(f.id) + sgHeight(obj.id) <= SG_DEPTH);
+      if (obj.in) s.append(el('option', { value: '/' }, 'Saved graphs (the top)'));
+      const walk = (id, pre) => { for (const f of sgSort(sgKids(id))) { if (ok(f) && f.id !== obj.in) s.append(el('option', { value: f.id }, pre + f.name)); walk(f.id, pre + f.name + ' › '); } };
+      walk('', '');
+      s.disabled = s.options.length < 2;
+      s.addEventListener('change', async () => {
+        const to = s.value === '/' ? '' : s.value;
+        if (!s.value) return;
+        await sgChange(() => {
+          const list2 = kind === 'item' ? SG.items : SG.folders, o = list2.find(x => x.id === obj.id), f = to && sgFolder(to);
+          if (!o || (to && !f)) return;
+          if (kind === 'folder' && to && (sgInside(to, o.id) || sgDepth(to) + sgHeight(o.id) > SG_DEPTH)) return;
+          o.in = to;
+        });
+        menu = '';
+        render();
+      });
+      return s;
+    }
+    const acts = (...kids) => { const d = el('div', { class: 'sg-acts' }); d.append(...kids); return d; };
+    function folderRow(f, path) {
+      const li = el('li', { class: 'sg-row sg-folder' }), n = sgCount(f.id), sub = sgKids(f.id).length;
+      const open = btn('', 'sg-open', () => { search.value = ''; go(f.id); });
+      open.title = 'Open this folder';
+      const t = el('span', { class: 'sg-text' });
+      t.append(el('b', {}, f.name), el('small', { class: 'muted' }, (path && f.in ? 'In ' + sgPath(f.in).map(p => p.name).join(' › ') + ' · ' : '')
+        + (n === 1 ? '1 saved' : `${n} saved`) + (sub ? ` · ${sub} folder${sub === 1 ? '' : 's'}` : '')));
+      open.append(el('span', { class: 'sg-ic sg-ic-f', 'aria-hidden': 'true' }), t);
+      li.append(elWith('div', { class: 'sg-head' }, open, menuBtn(f.id)));
+      if (menu === f.id) li.append(acts(
+        btn('Rename', 'link-btn', async () => {
+          const name = sgName(await askText('Rename the folder', f.name));
+          if (!name) return;
+          await sgChange(() => { const o = sgFolder(f.id); if (o) o.name = name; });
+          menu = ''; render();
+        }),
+        moveTo('folder', f),
+        btn('Delete', 'link-btn danger', async () => {
+          if ((n || sub) && !await ask(`Delete the folder “${f.name}” and everything in it (${n === 1 ? '1 saved graph' : `${n} saved graphs`})? Graphs already on whiteboards stay.`)) return;
+          await sgChange(() => {
+            const gone = new Set(SG.folders.filter(q => sgInside(q.id, f.id)).map(q => q.id));
+            SG.items = SG.items.filter(it => !gone.has(it.in));
+            SG.folders = SG.folders.filter(q => !gone.has(q.id));
+          });
+          if (cur && !sgFolder(cur)) cur = '';
+          menu = ''; render();
+        })));
+      return li;
+    }
+    function itemRow(it, path) {
+      const li = el('li', { class: 'sg-row sg-item', draggable: 'true', title: 'Drag it onto the board, or use the buttons' });
+      li.addEventListener('dragstart', e => { e.dataTransfer.setData(SG_TYPE, it.id); e.dataTransfer.effectAllowed = 'copy'; });
+      const ls = sgLines(it), t = el('span', { class: 'sg-text' });
+      t.append(el('b', {}, it.name));
+      t.append(el('small', { class: 'sg-eq' }, ls.length ? ls.slice(0, 2).join('     ') + (ls.length > 2 ? `     +${ls.length - 2} more` : '') : 'Nothing typed in it'));
+      if (path && it.in) t.append(el('small', { class: 'muted' }, 'In ' + sgPath(it.in).map(p => p.name).join(' › ')));
+      const ic = el('span', { class: 'sg-ic', title: it.calc ? 'A calculator' : 'A graph' });
+      ic.innerHTML = WG_ICONS[it.calc ? 'calc' : 'graph'] || '';
+      li.append(elWith('div', { class: 'sg-head' }, ic, t, menuBtn(it.id)));
+      const r = btn(`Replace this ${what(it.calc)}`, 'chip', () => replace(it));
+      r.disabled = !info || !!info.calc !== it.calc;
+      r.title = !info ? `Pick a ${what(it.calc)} on the board first` : r.disabled ? `The one picked is a ${what(info.calc)}; this is a ${what(it.calc)}`
+        : `Put this in place of “${info.name}” (undo puts it back)`;
+      li.append(elWith('div', { class: 'sg-btns' }, btn('Add to board', 'chip', () => add(it)), r));
+      if (menu === it.id) li.append(acts(
+        btn('Rename', 'link-btn', async () => {
+          const name = sgName(await askText(`Rename the saved ${what(it.calc)}`, it.name));
+          if (!name) return;
+          await sgChange(() => { const o = SG.items.find(x => x.id === it.id); if (o) o.name = name; });
+          menu = ''; render();
+        }),
+        moveTo('item', it),
+        btn('Delete', 'link-btn danger', async () => {
+          if (!await ask(`Delete “${it.name}” from Saved graphs? Any copy already on a whiteboard stays.`)) return;
+          await sgChange(() => { SG.items = SG.items.filter(x => x.id !== it.id); });
+          menu = ''; render();
+        })));
+      return li;
+    }
+    function render() {
+      if (cur && !sgFolder(cur)) cur = '';
+      paintSave();
+      const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
+      $('.sg-bar', page).hidden = !!words.length;
+      const trail = [{ id: '', name: 'Saved graphs' }, ...sgPath(cur)];
+      $('.sg-crumbs', page).replaceChildren(...trail.flatMap((f, i) => {
+        const b = btn(f.name, 'sg-crumb', () => go(f.id));
+        if (i === trail.length - 1) b.setAttribute('aria-current', 'true');
+        return i ? [el('span', { class: 'sg-sep', 'aria-hidden': 'true' }, '›'), b] : [b];
+      }));
+      $('.sg-fold', page).hidden = sgDepth(cur) >= SG_DEPTH;
+      const rows = [];
+      if (words.length) {
+        // Search: every saved graph and folder, by its name, the folders it's in, and its equations.
+        const has = parts => { const h = parts.join(' ').toLowerCase(); return words.every(w => h.includes(w)); };
+        for (const f of sgSort(SG.folders)) if (has([f.name])) rows.push(folderRow(f, true));
+        for (const it of sgSort(SG.items)) if (has([it.name, ...sgPath(it.in).map(f => f.name), ...sgLines(it)])) rows.push(itemRow(it, true));
+        if (!rows.length) rows.push(el('li', { class: 'sg-empty muted' }, 'Nothing saved matches that.'));
+      } else {
+        for (const f of sgSort(sgKids(cur))) rows.push(folderRow(f));
+        for (const it of sgSort(SG.items.filter(q => q.in === cur))) rows.push(itemRow(it));
+        if (!rows.length) rows.push(el('li', { class: 'sg-empty muted' }, cur ? 'Nothing in this folder yet.' : 'Nothing saved yet. Pick a graph or a calculator on the board, then save it here.'));
+      }
+      list.replaceChildren(...rows);
+    }
+    return {
+      picked(o) {
+        info = o;
+        const k = o ? [o.id, o.calc, o.sv, o.name].join('|') : '';
+        if (k !== key) { key = k; render(); }
+      },
+      shown() { sgLoad().then(render, () => render()); },
+    };
   }
 
   // The classroom's notes and to-dos.
@@ -1294,17 +1548,18 @@
   // A file dragged from a panel onto the board. Caught first (capture), so the board's own file dropping leaves it alone.
   function wireBoardDrop() {
     addEventListener('dragover', e => {
-      if (!e.dataTransfer || ![...e.dataTransfer.types].some(t => t === RES_TYPE || t === WG_TYPE)) return;
+      if (!e.dataTransfer || ![...e.dataTransfer.types].some(t => t === RES_TYPE || t === WG_TYPE || t === SG_TYPE)) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       e.dataTransfer.dropEffect = e.target.closest && e.target.closest('.panel') ? 'none' : 'copy';
     }, true);
     addEventListener('drop', async e => {
-      if (!e.dataTransfer || ![...e.dataTransfer.types].some(t => t === RES_TYPE || t === WG_TYPE)) return;
+      if (!e.dataTransfer || ![...e.dataTransfer.types].some(t => t === RES_TYPE || t === WG_TYPE || t === SG_TYPE)) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       if (e.target.closest && e.target.closest('.panel')) return;
       if ([...e.dataTransfer.types].includes(WG_TYPE)) { B.addWidget(String(e.dataTransfer.getData(WG_TYPE)), e.clientX, e.clientY); return; }
+      if ([...e.dataTransfer.types].includes(SG_TYPE)) { const it = SG.items.find(q => q.id === e.dataTransfer.getData(SG_TYPE)); if (it) B.wgAddSaved(sgOut(it), e.clientX, e.clientY); return; }
       const [key, id] = String(e.dataTransfer.getData(RES_TYPE)).split('#'), L = libByKey(key), it = L && L.byId(id);
       if (it) libInsert(L, it, e.clientX, e.clientY);
     }, true);

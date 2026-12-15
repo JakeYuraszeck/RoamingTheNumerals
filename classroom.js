@@ -2064,7 +2064,9 @@
     toast(`Added as page ${n + 1} of ${t.srcs.length}. Use the arrows above it to turn its pages.`, 4500);
   }
   // Put pictures into the state the snapshots describe ({ id, im }, im = null for "not there").
-  function imgApply(list) {
+  // wg: the widgets' insides come back too (a graph put in place of another from Saved graphs).
+  function imgApply(list, wg = false) {
+    if (wg && wgEdit && list.some(q => q.id === wgEdit.id)) wgClose();
     for (const { id, im } of list) {
       const cur = images.get(id);
       if (!im) {
@@ -2078,13 +2080,15 @@
       }
       const o = { ...im };
       // Undo moves and sizes a widget; what's typed and drawn in it stays as it is now.
-      if (o.wg) o.wg = cur && cur.wg ? cur.wg : wgCopy(o.wg);
+      if (o.wg) o.wg = cur && cur.wg && !wg ? cur.wg : wgCopy(o.wg);
+      if (wg) WGG().forget(id);
       images.set(id, o);
       if (cur && sameSrcs(cur.srcs, o.srcs) && JSON.stringify(cur.live) === JSON.stringify(o.live) && JSON.stringify(cur.wg) === JSON.stringify(o.wg)) imgNet.geom(o); else imgNet.put(o);
     }
     saveImages();
     imgsChanged();
     refreshLivePanel();
+    if (wg) { wgPanelDirty = true; wgNotify(); }
   }
   const imgNet = {
     put(im) { if (role.host) for (const st of [...students.values(), ...pvWins.values()]) if (st.admitted) sendImgs(st, [im]); },
@@ -2512,7 +2516,7 @@
   }
   // Turn a change back. Returns the change that would bring it back again (for redo), or null if nothing was left to change.
   function revert(u) {
-    if (u.type === 'imgs') { imgApply(u.before); return { type: 'imgs', before: u.after, after: u.before, pg: u.pg }; }
+    if (u.type === 'imgs') { imgApply(u.before, u.wg); return { type: 'imgs', before: u.after, after: u.before, pg: u.pg, wg: u.wg }; }
     if (u.type === 'cardink') return cardInk(u.card, u.del, u.add, u.back) ? { type: 'cardink', card: u.card, add: u.del, del: u.add, back: u.back, pg: u.pg } : null;
     if (u.type === 'shapes') { shApply(u.before); return { type: 'shapes', before: u.after, after: u.before, pg: u.pg }; }
     if (u.type === 'multi') {
@@ -4338,6 +4342,63 @@
     dirty = true;
     toast(calc ? 'A calculator. Tap a line to type; each line shows its answer. Grab its top bar to move it.' : 'A graph. Grab its top bar to move it; type its equations in the Widgets panel.', 6000);
   }
+  // From Saved graphs: a new graph (or calculator) as it was saved, { k, w, h, st }, at its 100% size, centred at `at`
+  // (or in the middle). The view keeps what it showed: it scales with the graph's width.
+  function wgFromSaved(sv, at) {
+    if (!role.host || shareSid || !window.RTNWidgets || !sv || !sv.st) return;
+    const cl = WGG().clean({ type: 'graph', k: 1, st: sv.st });
+    if (!cl) return;
+    closePops();
+    const va = visibleArea(), sw = Math.max(1, +sv.w || 600), f = 1 / clamp(+sv.k || 1, 0.05, 50);
+    let w = sw * f, h = Math.max(1, +sv.h || sw * 0.66) * f;
+    if (w > PAGE_W * 0.9) { const g = PAGE_W * 0.9 / w; w *= g; h *= g; }
+    cl.st.v.sx *= w / sw; cl.st.v.sy *= w / sw;
+    const loc = cl.st.loc;
+    if (loc === 'apart') cl.st.loc = 'panel';             // its own window comes below
+    const c = at || [cam.x + (va.x + va.w / 2) / cam.z, cam.y + H / 2 / cam.z];
+    let x = r2(clamp(c[0] - w / 2, 0, Math.max(0, PAGE_W - w))), y = r2(clamp(c[1] - h / 2, 0, Math.max(0, PAGE_H - h)));
+    // Not exactly on top of another (adding the same one twice): a step down and to the right.
+    for (let n = 0; n < 20 && [...images.values()].some(q => q.pg === page.cur && Math.abs(q.x - x) < 2 && Math.abs(q.y - y) < 2); n++) { x = r2(x + 28); y = r2(y + 28); }
+    const im = { id: 'T:' + randCode(8), by: 'T', pg: page.cur, ly: curLayer() || undefined, x, y, w: r2(w), h: r2(h),
+      srcs: [], cur: 0, view: null, wg: cl, bc: nextBorder() };
+    images.set(im.id, im);
+    imgNet.put(im);
+    if (loc === 'apart') wgLoc(im, 'apart');
+    const ids = [im.id, ...eqsOf(im.id).map(q => q.id)];
+    pushUndo({ type: 'imgs', before: ids.map(id => ({ id, im: null })), after: ids.map(imgSnap) });
+    saveImages();
+    imgsChanged();
+    setTool('win');
+    clearSel();
+    imgSel = im.id;
+    wgSetCur(im.id);
+    dirty = true;
+  }
+  // From Saved graphs, in place of a graph on the board (a graph for a graph, a calculator for a calculator): it keeps
+  // its place and size, and the view scales to it. Undo puts the old one back.
+  function wgReplace(id, sv) {
+    const im = images.get(id);
+    if (!role.host || !isGraph(im) || !sv || !sv.st) return false;
+    const cl = WGG().clean({ type: 'graph', k: im.wg.k, st: sv.st });
+    if (!cl || !!cl.st.calc !== !!im.wg.st.calc) return false;
+    if (wgEdit && wgEdit.id === id) wgClose();
+    const ids = () => [id, ...eqsOf(id).map(q => q.id)];
+    const before = ids().map(imgSnap), loc = cl.st.loc, f = im.w / Math.max(1, +sv.w || im.w);
+    cl.st.v.sx *= f; cl.st.v.sy *= f;
+    cl.st.loc = im.wg.st.loc;                              // where its list goes changes below (its own window comes or goes)
+    im.wg.st = cl.st;
+    WGG().forget(id);
+    if (loc !== im.wg.st.loc) wgLoc(im, loc);
+    const all = [...new Set([...before.map(b => b.id), ...ids()])];
+    pushUndo({ type: 'imgs', wg: true, before: all.map(q => before.find(b => b.id === q) || { id: q, im: null }), after: all.map(imgSnap) });
+    imgNet.put(im);
+    saveImages();
+    imgsChanged();
+    wgChanged(im, true);
+    wgNotify();
+    dirty = true;
+    return true;
+  }
   // A graph's list where it is on the board (under the grid, or its own window), or null.
   function wgBoardList(im) {
     const G = WGG(), O = wgO(), ed = wgEd(im), loc = G.locOf(im);
@@ -4811,7 +4872,7 @@
       const im = wgCur && images.get(wgCur);
       if (!isGraph(im)) { wgPanel.show(null); return; }
       const st = im.wg.st;
-      wgPanel.show({ id: im.id, name: WGG().NAME(st), calc: !!st.calc, loc: WGG().locOf(im), st: { deg: st.deg, grid: st.grid, nums: st.nums, lock: st.lock, ax: st.ax.slice(),
+      wgPanel.show({ id: im.id, name: WGG().NAME(st), calc: !!st.calc, sv: st.sv || '', loc: WGG().locOf(im), st: { deg: st.deg, grid: st.grid, nums: st.nums, lock: st.lock, ax: st.ax.slice(),
         lw: WGG().LW(st), pfs: WGG().PFS(st), es: WGG().ES(st), nfs: WGG().NFS(st), efs: WGG().EFS(st), xs: st.xs || '', ys: st.ys || '' } });
       wgPanelDirty = true;
     });
@@ -9458,8 +9519,14 @@
         for (const k in R) if (k in patch && Number.isFinite(+patch[k])) st[k] = clamp(+patch[k], R[k][0], R[k][1]);
         for (const k of ['xs', 'ys']) if (k in patch) { const t = String(patch[k] || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 16); if (t) st[k] = t; else delete st[k]; }
         if (Array.isArray(patch.ax)) st.ax = patch.ax.slice(0, 2).map(t => String(t || '').replace(/[\r\n]+/g, ' ').slice(0, 24));
+        if ('sv' in patch) { if (/^[A-Za-z0-9]{1,16}$/.test(patch.sv || '')) st.sv = patch.sv; else delete st.sv; }   // the saved graph it came from
         wgChanged(im, true);
       },
+      // Saved graphs (teach.js keeps them, for every classroom): a graph as it is now ({ k, w, h, st }), one added from
+      // them (at a point on the screen, or in the middle), or one put in place of a graph on the board (undo puts it back).
+      wgGet(id) { const im = images.get(id); return isGraph(im) ? { k: im.wg.k, w: im.w, h: im.h, st: wgCopy(im.wg).st } : null; },
+      wgAddSaved(sv, clientX, clientY) { wgFromSaved(sv, clientX == null ? null : toWorld(clientX - cvL, clientY - cvT)); },
+      wgReplace(id, sv) { return wgReplace(id, sv); },
       wgLoc(id, loc) { wgLoc(images.get(id), loc); },
       // The panel was shown or hidden, or got wider: its list is drawn again.
       wgRedraw() { wgPanelDirty = true; if (wgEdit && wgEdit.where === 'panel') placeWgEdit(); },

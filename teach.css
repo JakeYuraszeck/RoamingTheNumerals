@@ -1203,11 +1203,46 @@ html[data-theme=dark] .rp-del{background:rgba(32,31,43,.92)}
 .wg-views .seg[aria-selected=true]{background:var(--card);color:var(--head);box-shadow:0 1px 4px rgba(29,27,46,.14)}
 .wg-none{margin:4px 0;font-size:13.5px;line-height:1.45}
 .wg-eqs{margin:0 -16px;padding:0}
-.wg-pages{display:flex;gap:18px;margin:0 0 14px;border-bottom:1px solid var(--line)}
+.wg-pages{display:flex;flex-wrap:wrap;column-gap:14px;margin:0 0 14px;border-bottom:1px solid var(--line)}
 .wg-pages .pg{margin:0 0 -1px;padding:6px 2px 8px;border:0;border-bottom:2px solid transparent;background:none;color:var(--muted);font:inherit;font-size:13.5px;font-weight:600;cursor:pointer}
 .wg-pages .pg:hover{color:var(--head)}
 .wg-pages .pg[aria-selected=true]{color:var(--head);border-bottom-color:var(--rtn-magenta)}
 .wg-where{margin:-4px 0 0;font-size:13px;line-height:1.45}
+/* Saved graphs (a page of the Widgets panel): save, search, folders (three deep), and each saved graph or calculator */
+.sg-save{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 6px}
+.sg-save[hidden],.sg-bar[hidden]{display:none}
+.sg-hint{margin:0 0 12px;font-size:12.5px;line-height:1.45}
+.sg-search{display:block;width:100%;box-sizing:border-box;margin:0 0 10px;padding:7px 10px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:inherit;font-size:14px}
+.sg-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 8px}
+.sg-crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:1px;min-width:0;font-size:13px}
+.sg-crumb{padding:2px 4px;border:0;border-radius:6px;background:none;color:var(--muted);font:inherit;cursor:pointer}
+.sg-crumb:hover{color:var(--head)}
+.sg-crumb[aria-current=true]{color:var(--head);font-weight:700;cursor:default}
+.sg-sep{color:var(--muted);font-size:12px}
+.sg-fold{flex:none;font-size:13px}
+.sg-list{display:grid;gap:8px;margin:0;padding:0;list-style:none}
+.sg-row{padding:8px 8px 8px 10px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+.sg-item{cursor:grab}
+.sg-item:hover,.sg-folder:hover{border-color:#b9b3d6}
+.sg-head{display:flex;align-items:center;gap:10px;min-width:0}
+.sg-open{flex:1;display:flex;align-items:center;gap:10px;min-width:0;padding:0;border:0;background:none;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.sg-text{display:grid;gap:1px;flex:1;min-width:0}
+.sg-text b{font-size:14.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sg-text small{font-size:12px;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sg-eq{color:var(--ink);font-family:'Cambria Math',Cambria,'Times New Roman',serif;font-size:13px!important;white-space:pre!important}
+.sg-ic{flex:none;display:block;width:36px;height:27px}
+.sg-ic svg{display:block;width:100%;height:100%}
+.sg-ic-f{width:30px;height:24px;margin:0 3px;border-radius:3px 6px 6px 6px;background:#efedf6;box-shadow:inset 0 0 0 1.5px #cfcbe0;position:relative}
+.sg-ic-f::before{content:'';position:absolute;left:0;top:-4px;width:13px;height:6px;border-radius:3px 3px 0 0;background:#cfcbe0}
+.sg-more{flex:none;width:30px;height:30px;padding:0;border:0;border-radius:8px;background:none;color:var(--muted);font-size:18px;line-height:1;cursor:pointer}
+.sg-more:hover,.sg-more[aria-expanded=true]{background:#efedf6;color:var(--head)}
+.sg-btns{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 0 46px}
+.sg-btns .chip{padding:4px 10px;font-size:12.5px}
+.sg-btns .chip:disabled{opacity:.45;cursor:default;border-color:var(--line)}
+.sg-acts{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin:8px 0 0;padding:8px 0 0;border-top:1px solid var(--line)}
+.sg-acts .link-btn{font-size:13px}
+.sg-move{max-width:100%;padding:3px 6px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font:inherit;font-size:13px}
+.sg-empty{padding:6px 2px;font-size:13px;line-height:1.45}
 .wg-eq-canvas{display:block;width:100%;height:56px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);background:#fff;touch-action:pan-y;cursor:text}
 .wg-row{display:grid;gap:6px;margin:0 0 12px;font-size:14px}
 .wg-row>span{font-weight:600}
