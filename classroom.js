@@ -10,7 +10,7 @@
 
   // Browsers keep each file of the site for a while, so right after an update a page can arrive older than this
   // script. If the page doesn't match, load it again, fresh (once).
-  const BUILD = '42';
+  const BUILD = '43';
   const pageBuild = document.querySelector('meta[name="rtn-build"]');
   if (!pageBuild || pageBuild.content !== BUILD) {
     const u = new URL(location.href);
@@ -132,8 +132,10 @@
     if (o.n && o.im) { const im = images.get(o.im); if (im) return Math.min(im.ly || 0, lyCount(o.pg) - 1); }
     return Math.min(o.ly || 0, lyCount(o.pg) - 1);
   }
-  // Only the teacher's own tools keep to one layer.
-  const onLayer = o => !(role.host && !shareSid) || lyOf(o) === curLayer();
+  // The tools reach only what is on the card (or the board) where they start (lvCur), and only the teacher's own
+  // tools keep to one layer.
+  let lvCur = '';
+  const onLayer = o => lvOf(o) === lvCur && (!(role.host && !shareSid) || lyOf(o) === curLayer());
   const ptrs = new Map();
   let W = 0, H = 0, dpr = 1, dirty = true;
   let net = null;
@@ -166,6 +168,18 @@
   // s.n holds those numbers; s.pts, s.w and s.ws are where they land on the board right now: x = s.ox + n * s.L,
   // y = s.oy + n * s.Ly, widths times s.Lw.
   const cleanKey = v => (typeof v === 'string' ? v.replace(/[^\w:.-]/g, '').slice(0, 60) : '');
+  // A box [x, y, w, h] on the board.
+  function cleanRect(r) {
+    const a = numArr(r).slice(0, 4).map(r2);
+    return a.length === 4 && a.every(v => Math.abs(v) <= 1e6) && a[2] > 0 && a[3] > 0 ? a : null;
+  }
+  // Which card something is on (lv), and, for a copy of something cut off at a card's edge, that edge (kc).
+  function lvKc(o) {
+    const out = {}, lv = cleanKey(o.lv), kc = cleanRect(o.kc);
+    if (lv) out.lv = lv;
+    if (kc) out.kc = kc;
+    return out;
+  }
   function mkStroke(o) {
     const s = {
       id: String(o.id), by: String(o.by), tool: o.tool === 'hl' ? 'hl' : 'pen', pg: clamp(Math.round(num(o.pg, 0)), 0, MAX_PAGES - 1),
@@ -173,6 +187,7 @@
       pts: [], bb: [Infinity, Infinity, -Infinity, -Infinity],
     };
     if (o.ly) s.ly = cleanLy(o.ly);
+    Object.assign(s, lvKc(o));
     if (o.ws) s.ws = [];                    // pressure strokes: one width per point
     const on = cleanKey(o.on), ok = cleanKey(o.ok);
     if (on && ok) {
@@ -241,11 +256,15 @@
       const o = { id: s.id, by: s.by, pg: s.pg, tool: s.tool, color: s.color, on: s.on, ok: s.ok, w: s.n.w, pts: s.n.pts.slice() };
       if (s.n.ws) o.ws = s.n.ws.slice();
       if (s.ly) o.ly = s.ly;
+      if (s.lv) o.lv = s.lv;
+      if (s.kc) o.kc = s.kc;
       return o;
     }
     const o = { id: s.id, by: s.by, pg: s.pg, tool: s.tool, color: s.color, w: s.w, pts: s.pts.slice() };
     if (s.ws) o.ws = s.ws.slice();
     if (s.ly) o.ly = s.ly;
+    if (s.lv) o.lv = s.lv;
+    if (s.kc) o.kc = s.kc;
     return o;
   };
   // The stroke as it sits on the board right now, not tied to any picture (for copying).
@@ -253,6 +272,8 @@
     const o = { id: s.id, by: s.by, pg: s.pg, tool: s.tool, color: s.color, w: r2(s.w), pts: s.pts.map(r2) };
     if (s.ws) o.ws = s.ws.map(r2);
     if (s.ly) o.ly = s.ly;
+    if (s.lv) o.lv = s.lv;
+    if (s.kc) o.kc = s.kc;
     return o;
   };
 
@@ -773,33 +794,12 @@
     }
     return { loose, on };
   }
-  // Each picture with the writing on it (cut off at the picture's edges), then the writing on the board.
+  // The board, then each card on it (and the cards on those), then the times-table cards and the covers.
   // minW: draw quick sketches no thinner than this (the mini map).
   // only: draw just that layer (the layer cards).
   function drawBoard(c, v, badges, minW, only = null) {
-    const ink = inkOf(), n = lyCount();
-    for (let L = 0; L < n; L++) {
-      if (only !== null && L !== only) continue;
-      const one = n === 1, onLists = [];
-      for (const im of images.values()) {
-        if (im.pg !== page.cur || (!one && lyOf(im) !== L)) continue;
-        // Writing on a graph's equations goes on top of everything in this layer (its list may hang below the
-        // graph, or sit in a window of its own); it cuts itself off at the list.
-        if (isGraph(im)) { const keys = listKeys(im), l = ink.on.get(im.id); if (l) for (const s of l) if (keys.has(s.ok)) onLists.push(s); }
-        if (v) { const q = im.wg ? imReach(im) : [im.x, im.y, im.x + im.w, im.y + im.h]; if (q[0] > v[2] || q[1] > v[3] || q[2] < v[0] || q[3] < v[1]) continue; }
-        drawImage(c, im);
-        const list = isGraph(im) ? (ink.on.get(im.id) || []).filter(s => !listKeys(im).has(s.ok)) : ink.on.get(im.id);
-        if (list && list.length) {
-          c.save();
-          c.beginPath(); c.rect(im.x, im.y, im.w, im.h); c.clip();
-          drawStrokes(c, v, list, minW);
-          c.restore();
-        }
-      }
-      if (onLists.length) drawStrokes(c, v, onLists, minW);
-      for (const s of shapes.values()) if (s.pg === page.cur && (one || lyOf(s) === L)) drawShape(c, s);
-      drawStrokes(c, v, one ? ink.loose : ink.loose.filter(s => lyOf(s) === L), minW);
-    }
+    const ink = inkOf();
+    drawLevel(c, v, minW, only, '', ink, lvBuckets(ink), cardTree());
     if (only === null) drawCardsCovers(c, minW);
   }
   // Highlighter: a light tint of its colour, laid on with "darken", so where it crosses itself (or another stroke of
@@ -828,9 +828,11 @@
         if (s.tool !== pass) continue;
         const p = s.w;
         if (v && (s.bb[2] + p < v[0] || s.bb[0] - p > v[2] || s.bb[3] + p < v[1] || s.bb[1] - p > v[3])) continue;
-        // Writing on a graph's grid shows only inside the grid.
+        // Writing on a graph's grid shows only inside the grid; a copy cut off at a card's edge, only inside that.
         if (s.clip) { c.save(); c.beginPath(); c.rect(...s.clip); c.clip(); }
+        if (s.kc) { c.save(); c.beginPath(); c.rect(...s.kc); c.clip(); }
         if (minW) drawRough(c, s, minW); else drawStroke(c, s);
+        if (s.kc) c.restore();
         if (s.clip) c.restore();
       }
     }
@@ -1053,7 +1055,7 @@
     }
     if (draft && draft.st !== rmT && e.pointerType !== 'touch') { const [x, y] = toWorld(evX(e), evY(e)); draft.hover = snapPt(x, y, e.altKey); dirty = true; }
     if (!act) {
-      if (e.pointerType !== 'touch') { wgPoiHover(...toWorld(hover.x, hover.y)); updateCursor(role.host ? hitBox(hover) : null); }
+      if (e.pointerType !== 'touch') { lvCur = lvAt(...toWorld(hover.x, hover.y)); wgPoiHover(...toWorld(hover.x, hover.y)); updateCursor(role.host ? hitBox(hover) : null); }
       return;
     }
     if (act.kind === 'pinch') { movePinch(); return; }
@@ -1156,9 +1158,6 @@
     a.last = [x, y];
     const hit = [];
     placed();
-    // On a card: only the writing on that card (what is under the card can't be seen, so it is left alone).
-    const cd = cards.size ? cardAt(x, y) || cardAt(prev[0], prev[1]) : null;
-    if (cd) { cardErase(cd, x, y, prev, rad, a); return; }
     for (const s of strokes.values()) {
       if (!canErase(s) || !shown(s) || !onLayer(s)) continue;
       if (s.n) {
@@ -1582,9 +1581,11 @@
     dx = r2(dx); dy = r2(dy);
     const parts = [];
     let picId = null;
+    // What is pasted goes on the card (on this screen) where the middle of it lands, uncut.
+    const pv = lvAt((b[0] + b[2]) / 2 + dx, (b[1] + b[3]) / 2 + dy) || undefined;
     if (clip.img && role.host && !shareSid) {
       const o = clip.img;
-      const im = { ...o, id: 'T:' + randCode(8), pg: page.cur, ly: curLayer() || undefined, x: r2(o.x + dx), y: r2(o.y + dy), srcs: o.srcs.slice(), view: o.view && { ...o.view }, live: o.live && { ...o.live, on: false }, wg: wgCopy(o.wg) };
+      const im = { ...o, id: 'T:' + randCode(8), pg: page.cur, ly: curLayer() || undefined, lv: pv, kc: undefined, x: r2(o.x + dx), y: r2(o.y + dy), srcs: o.srcs.slice(), view: o.view && { ...o.view }, live: o.live && { ...o.live, on: false }, wg: wgCopy(o.wg) };
       if (!im.wg) delete im.wg;
       images.set(im.id, im);
       imgNet.put(im);
@@ -1597,7 +1598,7 @@
     if (clip.shapes && clip.shapes.length && role.host && !shareSid) {
       const made = [];
       for (const o of clip.shapes) {
-        const s = cleanShape({ ...shMove(shCopy(o), dx, dy), id: 'S' + randCode(8), pg: page.cur, ly: curLayer() });
+        const s = cleanShape({ ...shMove(shCopy(o), dx, dy), id: 'S' + randCode(8), pg: page.cur, ly: curLayer(), lv: pv, kc: undefined });
         if (!s) continue;
         shapes.set(s.id, s); shNet.put(s);
         made.push(s);
@@ -1610,7 +1611,7 @@
     }
     const list = [];
     for (const o of clip.strokes) {
-      const q = { ...o, id: actor() + ':' + randCode(8), by: actor(), pg: page.cur, ly: curLayer(), pts: o.pts.map((v, i) => r2(v + (i % 2 ? dy : dx))) };
+      const q = { ...o, id: actor() + ':' + randCode(8), by: actor(), pg: page.cur, ly: curLayer(), lv: pv, kc: undefined, pts: o.pts.map((v, i) => r2(v + (i % 2 ? dy : dx))) };
       const s = mkStroke(anchorPlain(q));
       strokes.set(s.id, s);
       list.push(s);
@@ -1814,14 +1815,14 @@
       const wg = window.RTNWidgets && window.RTNWidgets.clean(o.wg);
       return wg && { id: String(o.id), by: 'T', pg: clamp(Math.round(num(o.pg)), 0, MAX_PAGES - 1), x: num(o.x), y: num(o.y),
         w: clamp(num(o.w, 600), 40, 1e5), h: clamp(num(o.h, 400), 40, 1e5), srcs: [], cur: 0, view: null, wg,
-        bc: typeof o.bc === 'string' && /^#[0-9a-f]{6}$/i.test(o.bc) ? o.bc : undefined, ly: o.ly ? cleanLy(o.ly) : undefined };
+        bc: typeof o.bc === 'string' && /^#[0-9a-f]{6}$/i.test(o.bc) ? o.bc : undefined, ly: o.ly ? cleanLy(o.ly) : undefined, ...lvKc(o) };
     }
     if (o.live) {
       const live = cleanLive(o.live);
       const srcs = (Array.isArray(o.srcs) ? o.srcs : []).filter(v => typeof v === 'string' && SRC_RE.test(v)).slice(0, 1);
       return live && { id: String(o.id), by: 'T', pg: clamp(Math.round(num(o.pg)), 0, MAX_PAGES - 1), x: num(o.x), y: num(o.y),
         w: clamp(num(o.w, 100), 2, 1e5), h: clamp(num(o.h, 100), 2, 1e5), srcs, cur: 0, view: null, live,
-        bc: typeof o.bc === 'string' && /^#[0-9a-f]{6}$/i.test(o.bc) ? o.bc : undefined, ly: o.ly ? cleanLy(o.ly) : undefined };
+        bc: typeof o.bc === 'string' && /^#[0-9a-f]{6}$/i.test(o.bc) ? o.bc : undefined, ly: o.ly ? cleanLy(o.ly) : undefined, ...lvKc(o) };
     }
     if (o.web) return null;            // the old web page windows are gone
     const srcs = (Array.isArray(o.srcs) ? o.srcs : [o.src]).filter(v => typeof v === 'string' && SRC_RE.test(v)).slice(0, MAX_PICTURE_PAGES);
@@ -1832,6 +1833,7 @@
       srcs, cur: clamp(Math.round(num(o.cur)), 0, srcs.length - 1), view: cleanView(o.view), toc: cleanToc(o.toc, srcs.length),
       pdf: cleanPdf(o.pdf, srcs.length), bc: typeof o.bc === 'string' && /^#[0-9a-f]{6}$/i.test(o.bc) ? o.bc : undefined,
       ly: o.ly ? cleanLy(o.ly) : undefined,
+      ...lvKc(o),
       // The file each page came from (the teacher page's ref), so deleting a file can take its pages off the board.
       refs: Array.isArray(o.refs) && o.refs.length === srcs.length && o.refs.some(r => typeof r === 'string') ? o.refs.map(r => (typeof r === 'string' ? r.slice(0, 400) : null)) : undefined,
     };
@@ -2091,6 +2093,8 @@
     del(ids) { if (role.host) hostBroadcast({ t: 'imgdel', ids }); },
   };
   const picked = () => (imgSel && images.get(imgSel)) || null;
+  // A new picture, graph or window goes on the card (on this screen) where its middle lands.
+  function stampLv(im) { const v = lvAt(im.x + im.w / 2, im.y + im.h / 2); if (v) im.lv = v; else delete im.lv; return im; }
   function imgTurn(d) {
     const im = picked();
     if (!im || im.srcs.length < 2) return;
@@ -2267,9 +2271,17 @@
   //   inp.st: its tools (me, or rmT for the pen); inp.k: board units that count as one "pixel" of it (how near is near)
   //   sp: the point on the screen (for moving the board and the students' boxes); o.p: pen pressure; o.free: Alt held
   function toolDown(inp, x, y, sp, o = {}) {
-    const st = inp.st, t = st.tool, k = inp.k, base = { pid: o.pid, inp };
+    // lv: the card (or the board, '') where this starts; the tool works only on what is on it.
+    const lv = lvAt(x, y);
+    lvCur = lv;
+    const st = inp.st, t = st.tool, k = inp.k, base = { pid: o.pid, inp, lv };
     const none = () => ({ ...base, kind: 'none' });
     if (t === 'hand') return viewLocked() ? none() : { ...base, kind: 'pan', sx: sp.x, sy: sp.y, cx: cam.x, cy: cam.y };
+    // An open card's corner (more or less room) or its close button: the teacher's card tool, a student's window tool.
+    if (cards.size && cdHandles(st)) {
+      const g = cdGrab(x, y, k);
+      if (g) return g.h === 'x' ? { ...base, kind: 'cdx', c: g.c } : { ...base, kind: 'cdsize', c: g.c, h: g.h, r: g.c.r1.slice(), sentT: 0 };
+    }
     if (t === 'win') { const w = wgDown(x, y, o); if (w) return { ...base, ...w }; }
     if (role.host) {
       const hit = hitBox(sp);                       // a student's box: drag its name tab to move it, a corner to zoom
@@ -2304,29 +2316,13 @@
       return { ...base, kind: 'ttsize', sentT: 0 };
     if (role.host && tt && ttIn(x, y) && !['laser', 'skill', 'snip', 'cover', 'card', 'shape'].includes(t))
       return { ...base, kind: 'ttmove', gx: x - tt.at.x, gy: y - tt.at.y, sentT: 0 };
-    // A card: the pen, highlighter and eraser write on it (and rub out); the teacher picks it up with any other tool
-    // but the laser and the tools that mark out an area; a student, with any other tool (even locked to the laser).
     if (role.host && cardMenu) cardMenuHide();
-    if (role.host && t === 'card' && cards.size) {
-      const cd = cardGrip(x, y);
-      if (cd) return { ...base, kind: 'cardsize', c: cd, back: cd.flip, p0: sidePoly(cd).slice(), b: polyBB(sidePoly(cd)), sentT: 0 };
-    }
-    if (cards.size && !(CARD_INK.includes(t) && cardPen()) && (!role.host || !['laser', 'skill', 'snip', 'cover', 'shape'].includes(t))) {
-      const cd = cardAt(x, y);
-      if (cd) {
-        if (role.host) cardHeld = cd.id;
-        // A tap (no drag): the teacher's Cards tool opens the card's menu; a student's turns the card over.
-        return { ...base, kind: 'card', c: cd, gx: x - cd.dx, gy: y - cd.dy, sentT: 0, sx: x, sy: y, tap: !role.host || t === 'card' };
-      }
-    }
-    if (t === 'pen' || t === 'hl') {
-      const a = strokeStart(inp, x, y, o, base), cd = a.kind === 'draw' && cards.size ? cardAt(x, y) : null;
-      if (cd) { a.card = cd.id; cardLive.add(a.s.id); }        // it starts on a card: when it ends, it joins the card
-      return a;
-    }
+    if (t === 'pen' || t === 'hl') return strokeStart(inp, x, y, o, base);
     if (t === 'eraser') { const a = { ...base, kind: 'erase', removed: [], last: null }; eraseWorld(x, y, ERASER_PX * k, a); return a; }
     if (t === 'laser') { const a = { ...base, kind: 'laser', key: randCode(6), out: [] }; laserWorld(x, y, a); return a; }
     if (t === 'select') return Object.assign(axesHandleGrab(x, y, 12 * k) || selHandleGrab(x, y, 4 * k) || shapeGrab(x, y, 12 * k) || selectStart(x, y, 4 * k), base);
+    // A student's window tool on a closed card opens it (when it lifts, if it hasn't moved).
+    if (t === 'win' && !role.host) { const c = lv && cards.get(lv); return c && !cdOpen(c) ? { ...base, kind: 'cdtap', c, sx: x, sy: y } : none(); }
     if (!role.host) return none();
     if (t === 'shape') {
       const q = snapPt(x, y, !!o.free);
@@ -2355,6 +2351,7 @@
   }
   function toolMove(a, x, y, sp, o = {}) {
     const k = a.inp ? a.inp.k : 1 / cam.z;
+    if (a.lv != null) lvCur = a.lv;
     switch (a.kind) {
       case 'draw': strokeMove(a, x, y, o.p); break;
       case 'erase': eraseWorld(x, y, ERASER_PX * k, a); break;
@@ -2368,7 +2365,8 @@
       case 'tbox': case 'fbox': a.b = [x, y]; break;
       case 'snip': a.b = [x, y]; if (a.poly) a.poly.push(x, y); if (a.inp && a.inp.st.tool === 'skill') skNetBox(a); break;
       case 'mkshape': a.b = snapPt(x, y, !!o.free); a.free = !!o.free; break;
-      case 'cardsize': cardResize(a, x, y); return;
+      case 'cdsize': cardResize(a, x, y); return;
+      case 'cdtap': if (Math.hypot(x - a.sx, y - a.sy) > 6 * k) a.moved = true; return;
       case 'ttsize': {
         // From the bottom-right corner, around the top-left one, keeping the card's shape.
         if (!tt) return;
@@ -2382,15 +2380,6 @@
         if (!tt) return;
         tt.at.x = ttCard.x = r2(x - a.gx); tt.at.y = ttCard.y = r2(y - a.gy);
         if (Date.now() - a.sentT > 50) { a.sentT = Date.now(); hostBroadcast({ t: 'tt', s: ttWire() }); }
-        dirty = true;
-        return;
-      }
-      case 'card': {
-        const cd = a.c;
-        if (!cards.has(cd.id)) return;
-        if (a.tap) { if (Math.hypot(x - a.sx, y - a.sy) < 4 * k) return; a.tap = false; }
-        cd.dx = r2(x - a.gx); cd.dy = r2(y - a.gy);
-        if (Date.now() - a.sentT > 50) { a.sentT = Date.now(); cardSend(cd); }
         dirty = true;
         return;
       }
@@ -2416,45 +2405,26 @@
       }
       case 'mkshape': fromPen = !!(a.inp && a.inp.pen); try { addShape(shapeFromDrag(a.st.shape, a.a, a.b, a.free), a.st); } finally { fromPen = false; } break;
       case 'snip': snipDone(a); break;
-      case 'card':
-        if (a.tap) {
-          if (!cards.has(a.c.id)) break;
-          if (role.host) { cardHeld = null; cardMenuShow(a.c.id, a.sx, a.sy); } else cardFlip(a.c);
-          break;
-        }
-        if (cards.has(a.c.id)) cardSend(a.c);
-        if (role.host) { cardHeld = null; save(); }
-        break;
+      case 'cdx': if (cards.has(a.c.id) && cdOpen(a.c)) cardOpen(a.c, false); break;
+      case 'cdtap': if (!a.moved && cards.has(a.c.id) && !cdOpen(a.c)) cardOpen(a.c, true); break;
       case 'ttmove': if (tt) hostBroadcast({ t: 'tt', s: ttWire() }); break;
       case 'ttsize': if (tt) { hostBroadcast({ t: 'tt', s: ttWire() }); store.set('rtn-class-tt-w', r2(tt.at.w * cam.z)); } break;
-      case 'cardsize': if (cards.has(a.c.id)) { hostBroadcast({ t: 'cardpoly', id: a.c.id, poly: a.c.poly, bpoly: a.c.bpoly }); save(); } break;
+      case 'cdsize': if (cards.has(a.c.id)) cardSendR1(a.c); break;
       case 'tbox': tboxDone(a); break;
       case 'fbox': fboxDone(a); break;
       case 'filltap': { const s = shapes.get(a.id); if (isFill(s)) fillOpen(s); break; }
       case 'draw':
         flushOut(a);
         if (a.line) sendLine(a);
-        if (!a.card && strokes.has(a.s.id)) {
+        if (strokes.has(a.s.id)) {
           // A tap with the pen on a fill-in box opens it for typing rather than leaving a dot.
           const s = a.s, b = s.bb, fb = (b[2] - b[0]) * cam.z < 4 && (b[3] - b[1]) * cam.z < 4 ? fillAt((b[0] + b[2]) / 2, (b[1] + b[3]) / 2) : null;
           if (fb) { strokes.delete(s.id); net.remove([s]); fillOpen(fb); break; }
         }
-        if (a.card && cards.has(a.card) && strokes.has(a.s.id)) {
-          // A student's tap on a card with the pen turns it over rather than leaving a dot.
-          const s = a.s, b = s.bb;
-          if (!role.host && (b[2] - b[0]) * cam.z < 4 && (b[3] - b[1]) * cam.z < 4) {
-            strokes.delete(s.id); net.remove([s]); cardFlip(cards.get(a.card));
-            break;
-          }
-          cardTake(a);
-          break;
-        }
         pushUndo({ type: 'add', ids: [a.s.id] });
         break;
       case 'erase': {
-        const parts = a.removed.length ? [{ type: 'erase', strokes: a.removed }] : [];
-        for (const [k, del] of a.cardDel || []) parts.push({ type: 'cardink', card: k.slice(0, -2), add: [], del, back: k.endsWith('|b') });
-        if (parts.length) pushUndo(parts.length === 1 ? parts[0] : { type: 'multi', parts });
+        if (a.removed.length) pushUndo({ type: 'erase', strokes: a.removed });
         break;
       }
       case 'laser': flushOut(a); break;
@@ -2469,7 +2439,7 @@
     const st = inp.st, tool = st.tool === 'hl' ? 'hl' : 'pen', w = SIZES[tool][st.size];
     const pr = inp.pen && tool === 'pen' && o.p != null;
     const s = mkStroke(anchorPlain({
-      id: actor() + ':' + randCode(8), by: actor(), pg: page.cur, ly: curLayer(), tool, color: st.color,
+      id: actor() + ':' + randCode(8), by: actor(), pg: page.cur, ly: curLayer(), lv: base.lv, tool, color: st.color,
       w: pr ? w * 1.25 : w, pts: [r2(x), r2(y)], ws: pr ? [r2(rmWidth(w, o.p))] : null,
     }));
     strokes.set(s.id, s);
@@ -2512,7 +2482,6 @@
   // Turn a change back. Returns the change that would bring it back again (for redo), or null if nothing was left to change.
   function revert(u) {
     if (u.type === 'imgs') { imgApply(u.before); return { type: 'imgs', before: u.after, after: u.before, pg: u.pg }; }
-    if (u.type === 'cardink') return cardInk(u.card, u.del, u.add, u.back) ? { type: 'cardink', card: u.card, add: u.del, del: u.add, back: u.back, pg: u.pg } : null;
     if (u.type === 'shapes') { shApply(u.before); return { type: 'shapes', before: u.after, after: u.before, pg: u.pg }; }
     if (u.type === 'multi') {
       const parts = u.parts.slice().reverse().map(revert).filter(Boolean);
@@ -2597,15 +2566,15 @@
     else if (act && act.kind === 'rot') c = 'grabbing';
     else if (act && (act.kind === 'move' || act.kind === 'img')) c = act.mode === 'resize' || act.mode === 'crop' ? (act.corner % 2 ? 'nesw-resize' : 'nwse-resize') : 'grabbing';
     else if (act && act.kind === 'wg') c = ['graph', 'axx', 'axy', 'list'].includes(act.h.r) ? 'grabbing' : 'pointer';
-    else if (act && (act.kind === 'ttsize' || act.kind === 'cardsize')) c = 'nwse-resize';
-    else if (role.host && me.tool === 'card' && cards.size && hover && cardGrip(...toWorld(hover.x, hover.y))) c = 'nwse-resize';
-    else if (act && (act.kind === 'card' || act.kind === 'ttmove')) c = 'grabbing';
+    else if (act && act.kind === 'ttsize') c = 'nwse-resize';
+    else if (act && act.kind === 'cdsize') c = act.h % 2 ? 'nesw-resize' : 'nwse-resize';
+    else if (cards.size && hover && cdHandles(me) && cdGrab(...toWorld(hover.x, hover.y), 1 / cam.z)) { const g = cdGrab(...toWorld(hover.x, hover.y), 1 / cam.z); c = g.h === 'x' ? 'pointer' : g.h % 2 ? 'nesw-resize' : 'nwse-resize'; }
+    else if (act && act.kind === 'ttmove') c = 'grabbing';
     else if (role.host && tt && hover && !['laser', 'skill', 'snip', 'cover', 'card', 'shape'].includes(me.tool) && ttGrip(...toWorld(hover.x, hover.y))) c = 'nwse-resize';
     else if (role.host && tt && hover && !['laser', 'skill', 'snip', 'cover', 'card', 'shape'].includes(me.tool) && ttIn(...toWorld(hover.x, hover.y))) c = 'grab';
     else if (spaceDown || me.tool === 'hand') c = viewLocked() ? 'default' : 'grab';
-    else if (cards.size && hover && !(CARD_INK.includes(me.tool) && cardPen()) && (!role.host || !['laser', 'skill', 'snip', 'cover', 'shape'].includes(me.tool)) && cardAt(...toWorld(hover.x, hover.y))) c = 'grab';
     else if (me.tool === 'win' && hover && wgHover(...toWorld(hover.x, hover.y))) c = wgHover(...toWorld(hover.x, hover.y));
-    else if (me.tool === 'win' && !role.host) c = 'default';
+    else if (me.tool === 'win' && !role.host) { const id = hover && cards.size && cardUse() ? lvAt(...toWorld(hover.x, hover.y)) : ''; c = id && !cdOpen(cards.get(id)) ? 'pointer' : 'default'; }
     else if (me.tool === 'win') {
       const [hx, hy] = hover ? toWorld(hover.x, hover.y) : [NaN, NaN];
       const g = hover && imgGrab(hx, hy, 12 / cam.z);
@@ -2640,6 +2609,7 @@
     const s = { id: cleanKey(o.id) || 'S' + randCode(8), pg: clamp(Math.round(num(o.pg)), 0, MAX_PAGES - 1), kind: o.kind,
       color: COLOR_SET.has(o.color) ? o.color : COLORS[0][0], w: clamp(num(o.w, 4), 0.5, 40) };
     if (o.ly) s.ly = cleanLy(o.ly);
+    Object.assign(s, lvKc(o));
     if (o.kind === 'circle') Object.assign(s, { cx: c(o.cx), cy: c(o.cy), r: clamp(r2(num(o.r, 40)), 1, 1e5) });
     else if (o.kind === 'text') {
       // A fill-in box (fill) is a box for one line of words, empty until someone types in it.
@@ -3025,7 +2995,7 @@
   function fboxDone(a) {
     const x0 = Math.min(a.a[0], a.b[0]), y0 = Math.min(a.a[1], a.b[1]), w = Math.abs(a.b[0] - a.a[0]), h = Math.abs(a.b[1] - a.a[1]);
     if (w * cam.z < 16 || h * cam.z < 10) { toast('Drag out the box: how tall it is sets how big the words are.'); return; }
-    const s = cleanShape({ kind: 'text', fill: 1, id: 'S' + randCode(8), pg: page.cur, ly: curLayer(), x: x0, y: y0, bw: w, bh: h, fs: h * FILL_K, t: '', color: COLORS[0][0], w: 1 });
+    const s = cleanShape({ kind: 'text', fill: 1, id: 'S' + randCode(8), pg: page.cur, ly: curLayer(), lv: a.lv, x: x0, y: y0, bw: w, bh: h, fs: h * FILL_K, t: '', color: COLORS[0][0], w: 1 });
     if (!s) return;
     shapes.set(s.id, s);
     shNet.put(s);
@@ -3057,7 +3027,7 @@
         else { s.t = text; s.fs = t.fs; shNet.put(s); save(); pushUndo({ type: 'shapes', before: [{ id: s.id, sh: before }], after: [{ id: s.id, sh: shCopy(s) }] }); }
       }
     } else if (text.trim()) {
-      const s = cleanShape({ kind: 'text', id: 'S' + randCode(8), pg: page.cur, ly: curLayer(), x: t.x, y: t.y, t: text, fs: t.fs, color: t.color, w: 1, ...(t.bw ? { bw: t.bw } : {}) });
+      const s = cleanShape({ kind: 'text', id: 'S' + randCode(8), pg: page.cur, ly: curLayer(), lv: lvAt(t.x + 1, t.y + 1), x: t.x, y: t.y, t: text, fs: t.fs, color: t.color, w: 1, ...(t.bw ? { bw: t.bw } : {}) });
       if (s) {
         shapes.set(s.id, s);
         shNet.put(s);
@@ -3117,18 +3087,14 @@
     markRegion();
     const how = () => (regionFree ? 'Draw a loop round' : 'Drag a box round');
     $('#cover-add').addEventListener('click', () => { closePops(); regionTool('cover'); toast(`${how()} the writing to hide it from your student. It shows faded to you, with a Reveal button.`, 5000); });
-    cardHow = () => toast(`${how()} some writing to make a card; make as many as you like. Drag a card to move it, or its corner dot for more room. Tap a card for its choices, or the page to flip, drop or return them all.`, 6000);
+    cardHow = () => toast('Drag a box round part of the board to make a card (on a card, too). Tap a card to open, close or delete it; drag an open card\'s corners for more room.', 6000);
     for (const b of $$('#card-menu button')) b.addEventListener('click', () => {
       const m = cardMenu;
       cardMenuHide();
-      if (!m) return;
-      if (b.dataset.k === 'flip') {
-        // One card, or every card: each turns over from the side it is on.
-        if (m.id) { const c = cards.get(m.id); if (c) cardFlip(c); }
-        else { const all = [...cards.values()]; for (const c of all) cardFlip(c); if (all.length) toast(`Flipped ${all.length === 1 ? 'the card' : `all ${all.length} cards`}.`); }
-      }
-      else if (b.dataset.k === 'drop') dropCardsAnimated(m.id);
-      else if (b.dataset.k === 'back') returnCards(m.id);
+      const c = m && cards.get(m.id);
+      if (!c) return;
+      if (b.dataset.k === 'open') cardOpen(c, !cdOpen(c));
+      else if (b.dataset.k === 'del') cardDelete(c.id);
     });
     wireTT();
   }
@@ -3334,16 +3300,25 @@
   }
 
   // ---------- hidden writing (covers) and cards ----------
-  // Both start as an area marked out with a box or a free loop (Box / Free form, in Tools).
-  // A cover hides what is under it from the students until the teacher reveals it, when it fades away for them. The
-  // teacher sees it faded, with a Reveal button. It can't be hidden again.
-  // A card takes the writing inside it off the board onto a card with a shadow, which the teacher and the student can
-  // both drag (while the teacher holds one, the teacher wins). Drop all cards puts their writing back on the board
-  // where the cards are; Return all cards takes them back to where they were made. Both can write on a card too.
+  // A cover starts as an area marked out with a box or a free loop (Box / Free form, in Tools). It hides what is under
+  // it from the students until the teacher reveals it, when it fades away for them. The teacher sees it faded, with a
+  // Reveal button. It can't be hidden again.
+  // A card is a part of the board with room round it. The teacher drags a box with the card tool, and everything in
+  // the box goes onto the card: writing, pictures, graphs, text (what crosses the box's edge is copied onto the card,
+  // cut off at the edge, and stays on the board too). Closed, a card is that box, where it was made. Opened, it grows
+  // to the size it had last, with paper of its own covering the board round it, and everything works on it as on the
+  // board: drag its corners for more (or less) room. Closing it shrinks it back to the box (the cards on it close
+  // first). Cards can be made on cards. When the teacher opens or closes a card, it opens or closes for both; a student
+  // (with the window tool, when allowed) opens and closes cards on their own screen only, and the teacher sees those
+  // see-through until opening them too.
+  // Everything says which card it is on (lv: the card's id; none for the board itself), and the tools reach only what
+  // is on the card (or the board) where they start.
   const covers = new Map();          // id -> { id, pg, poly }
   const coverFades = new Map();      // id -> { c, t0 }: revealed, fading away on a student's screen
-  const cards = new Map();           // id -> { id, pg, poly, dx, dy, strokes: [as saved], ink: [strokes to draw] }
-  let regionFree = store.get('rtn-class-region', 'box') === 'free', regionBack = 'pen', cardHeld = null;
+  // id -> { id, pg, pa: the card it is on ('' for the board), r0: the box [x, y, w, h], r1: its open size (always round
+  // the box), ot / os: open for the teacher / for the student, anim: { from, t0 } while it grows or shrinks }
+  const cards = new Map();
+  let regionFree = store.get('rtn-class-region', 'box') === 'free', regionBack = 'pen';
   function markRegion() { for (const b of $$('[data-region]')) b.setAttribute('aria-pressed', String((b.dataset.region === 'free') === regionFree)); }
   function regionTool(t) {
     if (!['cover', 'card'].includes(tgt().tool)) regionBack = tgt().tool;
@@ -3355,138 +3330,279 @@
     const id = cleanKey(o.id), poly = cleanPoly(o.poly);
     return id && poly ? { id, pg: clamp(Math.round(num(o.pg)), 0, MAX_PAGES - 1), poly } : null;
   }
-  // A card has two sides: strokes / ink on the front, back / bink on the back. flip: the back is showing.
+  // The smallest box holding both r and b.
+  const holdBox = (r, b) => {
+    const x0 = Math.min(r[0], b[0]), y0 = Math.min(r[1], b[1]);
+    return [x0, y0, Math.max(r[0] + r[2], b[0] + b[2]) - x0, Math.max(r[1] + r[3], b[1] + b[3]) - y0].map(r2);
+  };
   function cleanCard(o) {
-    const c = cleanCover(o);
-    if (!c) return null;
-    c.dx = r2(clamp(num(o.dx), -1e5, 1e5)); c.dy = r2(clamp(num(o.dy), -1e5, 1e5));
-    const side = a => (Array.isArray(a) ? a : []).slice(0, 3000).filter(s => s && typeof s === 'object' && !s.on);
-    const inkOf = list => { const out = []; for (const s of list) { try { out.push(mkStroke(s)); } catch { /* skip a broken stroke */ } } return out; };
-    c.strokes = side(o.strokes); c.ink = inkOf(c.strokes);
-    c.back = side(o.back); c.bink = inkOf(c.back);
-    c.bpoly = cleanPoly(o.bpoly) || c.poly.slice();      // the back's own outline (it can be another size)
-    // The outlines each side was made with (dropping a card takes it back to that size first).
-    c.poly0 = cleanPoly(o.poly0) || c.poly.slice();
-    c.bpoly0 = cleanPoly(o.bpoly0) || c.bpoly.slice();
-    c.flip = !!o.flip; c.ft = 0; c.sz = null;
-    return c;
+    if (!o || typeof o !== 'object') return null;
+    const id = cleanKey(o.id), r0 = cleanRect(o.r0);
+    if (!id || !r0) return null;               // the old two-sided cards are gone
+    const pa = cleanKey(o.pa);
+    return { id, pg: clamp(Math.round(num(o.pg)), 0, MAX_PAGES - 1), pa: pa === id ? '' : pa, r0, r1: holdBox(cleanRect(o.r1) || r0, r0),
+      ot: !!o.ot, os: !!o.os, anim: null };
   }
-  const cardWire = c => ({ id: c.id, pg: c.pg, poly: c.poly, bpoly: c.bpoly, poly0: c.poly0, bpoly0: c.bpoly0, dx: c.dx, dy: c.dy, strokes: c.strokes, back: c.back, flip: c.flip });
-  // A side changing size on its own (not by a drag): its outline goes from the old size to the new one (0.35 s). The
-  // writing doesn't change size; only the outline moves.
-  const CARD_SZ_MS = 350;
-  function tweenPoly(from, to, q) {
-    const A = polyBB(from), B = polyBB(to), L = (u, v) => u + (v - u) * q;
-    const x0 = L(A[0], B[0]), y0 = L(A[1], B[1]), w = L(A[2] - A[0], B[2] - B[0]), h = L(A[3] - A[1], B[3] - B[1]);
-    const bw = Math.max(1e-3, B[2] - B[0]), bh = Math.max(1e-3, B[3] - B[1]);
-    return to.map((v, i) => (i % 2 ? y0 + (v - B[1]) * h / bh : x0 + (v - B[0]) * w / bw));
-  }
-  // Dropping: the side showing goes back to the size it was made at, then its writing goes on the board.
-  function dropCardsAnimated(only = null) {
-    const which = only ? [cards.get(only)].filter(Boolean) : [...cards.values()];
-    if (!which.length) { toast('There are no cards on this board.'); return; }
-    let moved = false;
-    for (const c of which) {
-      const cur = sidePoly(c), want = c.flip ? c.bpoly0 : c.poly0;
-      if (cur.length === want.length && cur.every((v, i) => Math.abs(v - want[i]) < 0.5)) continue;
-      c.sz = { from: cur.slice(), t0: now() };
-      if (c.flip) c.bpoly = want.slice(); else c.poly = want.slice();
-      hostBroadcast({ t: 'cardpoly', id: c.id, poly: c.poly, bpoly: c.bpoly, anim: 1 });
-      moved = true;
-    }
+  const cardWire = c => ({ id: c.id, pg: c.pg, pa: c.pa, r0: c.r0, r1: c.r1, ot: c.ot, os: c.os });
+  // A student may open, close and resize cards unless the teacher turned that off (in their Limits).
+  const cardUse = () => role.host || locks.cardUse !== false;
+  const cdOpen = c => (role.host ? c.ot : c.os);
+  const cdRectL = c => (cdOpen(c) ? c.r1 : c.r0);       // where it is (for the tools)
+  const CD_MS = 260;
+  // Where it is drawn: on its way from its old size to its new one.
+  function cdRect(c) {
+    const want = cdRectL(c), a = c.anim;
+    if (!a) return want;
+    const q = (now() - a.t0) / CD_MS;
+    if (q >= 1) { c.anim = null; return want; }
     dirty = true;
-    if (!moved) { dropCards(only); return; }
-    const ids = which.map(c => c.id);
-    setTimeout(() => {
-      const left = ids.filter(id => cards.has(id));
-      if (!left.length) return;
-      if (only) dropCards(only); else dropCards();
-    }, CARD_SZ_MS + 50);
+    if (q <= 0) return a.from;
+    const e = q * q * (3 - 2 * q);
+    return a.from.map((v, i) => v + (want[i] - v) * e);
   }
-  // The outline of the side showing.
-  const sidePoly = c => (c.flip ? c.bpoly : c.poly);
-  // The teacher's size handle on the bottom-right corner of the side showing (with the Cards tool).
-  function cardGrip(x, y) {
+  // The cards on this page by what they are on ('' for the board), each list in the order they are drawn.
+  function cardTree() {
+    const kids = new Map();
     for (const c of cards.values()) {
       if (c.pg !== page.cur) continue;
-      const b = polyBB(sidePoly(c));
-      if (Math.hypot(x - b[2] - c.dx, y - b[3] - c.dy) <= 12 / cam.z) return c;
+      const p = c.pa && cards.has(c.pa) ? c.pa : '';
+      let l = kids.get(p);
+      if (!l) kids.set(p, l = []);
+      l.push(c);
+    }
+    return kids;
+  }
+  // Which card is at (x, y) on this screen: the top one, on the top one... ('' for the board).
+  function lvAt(x, y) {
+    if (!cards.size) return '';
+    const kids = cardTree();
+    let lv = '';
+    for (let d = 0; d < 40; d++) {
+      let hit = null;
+      for (const c of kids.get(lv) || []) if (inBox(x, y, cdRectL(c))) hit = c;
+      if (!hit) break;
+      lv = hit.id;
+    }
+    return lv;
+  }
+  // Which card something is on ('' for the board). Writing on a picture is on the picture's card.
+  function lvOf(o) {
+    let v = o.lv;
+    if (o.n && o.im) { const im = images.get(o.im); if (im) v = im.lv; }
+    return v && cards.has(v) ? v : '';
+  }
+  // The cards a card is on, outermost first; the cards on it, and on those, and so on.
+  function cdAnc(c) {
+    const out = [], seen = new Set([c.id]);
+    let p = c.pa;
+    while (p && cards.has(p) && !seen.has(p)) { seen.add(p); const k = cards.get(p); out.unshift(k); p = k.pa; }
+    return out;
+  }
+  function cdDesc(id) {
+    const out = [], seen = new Set([id]);
+    const walk = p => { for (const c of cards.values()) if (c.pa === p && !seen.has(c.id)) { seen.add(c.id); out.push(c); walk(c.id); } };
+    walk(id);
+    return out;
+  }
+  // Cards opening or closing ([card, open for the teacher, open for the student]). What changes on this screen grows
+  // or shrinks: when closing, the innermost cards first; when opening, the outermost.
+  function cdApply(list) {
+    const moving = [];
+    for (const [c, ot, os] of list) {
+      const was = cdOpen(c), from = cdRect(c);
+      c.ot = !!ot; c.os = !!os;
+      if (cdOpen(c) !== was) moving.push({ c, from, open: cdOpen(c), d: cdAnc(c).length });
+    }
+    dirty = true;                 // (the teacher sees a card the student opened, even when nothing moves here)
+    if (!moving.length) return;
+    const ds = moving.map(m => m.d), lo = Math.min(...ds), hi = Math.max(...ds);
+    for (const m of moving) m.c.anim = { from: m.from, t0: now() + (m.open ? m.d - lo : hi - m.d) * CD_MS };
+    if (cardMenu && !cards.has(cardMenu.id)) cardMenuHide();
+    dirty = true;
+  }
+  // Open or close a card from this screen. The teacher's goes for both of them; a student's, for the student only.
+  // Closing a card closes the cards on it too.
+  function cardOpen(c, open) {
+    if (!cards.has(c.id)) return;
+    if (role.host) {
+      const list = open ? [...cdAnc(c), c].map(k => [k, true, true]) : [c, ...cdDesc(c.id)].map(k => [k, false, false]);
+      cdApply(list);
+      hostBroadcast({ t: 'cardst', l: list.map(([k]) => [k.id, k.ot, k.os]) });
+      save();
+      return;
+    }
+    if (!cardUse()) { toast(`${TEACHER} hasn't turned on opening cards.`, 3000); return; }
+    cdApply(open ? [[c, c.ot, true]] : [c, ...cdDesc(c.id)].map(k => [k, k.ot, false]));
+    if (student.connected) send({ t: 'cardop', id: c.id, open: !!open });
+  }
+  // From the teacher: [[id, open for the teacher, open for the student], ...].
+  function cardStates(l) {
+    const list = [];
+    for (const v of Array.isArray(l) ? l.slice(0, 2000) : []) { const c = Array.isArray(v) && cards.get(String(v[0])); if (c) list.push([c, v[1], v[2]]); }
+    cdApply(list);
+  }
+  // An open card's size: round its box, on the page, and inside the card it is on.
+  function cdFit(r, c) {
+    const p = c.pa && cards.get(c.pa), b = p ? p.r1 : [0, 0, PAGE_W, PAGE_H], q = holdBox(r, c.r0);
+    const x0 = Math.max(b[0], q[0]), y0 = Math.max(b[1], q[1]), x1 = Math.min(b[0] + b[2], q[0] + q[2]), y1 = Math.min(b[1] + b[3], q[1] + q[3]);
+    return holdBox([x0, y0, Math.max(0, x1 - x0), Math.max(0, y1 - y0)], c.r0);
+  }
+  function cardSendR1(c) {
+    const m = { t: 'cardr1', id: c.id, r1: c.r1 };
+    if (role.host) { hostBroadcast(m); save(); } else if (student.connected) send(m);
+  }
+  // Dragging corner h of an open card (0 the top left, then clockwise): the opposite corner stays put.
+  function cardResize(a, x, y) {
+    const c = a.c;
+    if (!cards.has(c.id) || !cdOpen(c)) return;
+    const r = a.r, fx = a.h === 1 || a.h === 2 ? r[0] : r[0] + r[2], fy = a.h >= 2 ? r[1] : r[1] + r[3];
+    c.r1 = cdFit([Math.min(fx, x), Math.min(fy, y), Math.abs(x - fx), Math.abs(y - fy)], c);
+    dirty = true;
+    if (Date.now() - a.sentT > 50) { a.sentT = Date.now(); cardSendR1(c); }
+  }
+  // The open cards on this screen (and the open cards on those), in the order they are drawn.
+  function cdOpenShown() {
+    const kids = cardTree(), out = [];
+    const walk = p => { for (const c of kids.get(p) || []) if (cdOpen(c)) { out.push(c); walk(c.id); } };
+    walk('');
+    return out;
+  }
+  // An open card's corners and close button: the teacher's card tool, or a student's window tool (when allowed).
+  const cdHandles = st => (role.host ? st.tool === 'card' : st.tool === 'win' && cardUse());
+  const handlesOn = () => cdHandles(me) || (role.host && rm.enabled && rmT.tool === 'card');
+  const cdCloseAt = (c, k) => [c.r1[0] + c.r1[2] - 17 * k, c.r1[1] + 17 * k, 10 * k];
+  function cdGrab(x, y, k) {
+    const list = cdOpenShown();
+    for (let i = list.length - 1; i >= 0; i--) {
+      const c = list[i], r = c.r1, xb = cdCloseAt(c, k);
+      if (c.anim) continue;
+      if (Math.hypot(x - xb[0], y - xb[1]) <= xb[2] + 3 * k) return { c, h: 'x' };
+      const cs = [[r[0], r[1]], [r[0] + r[2], r[1]], [r[0] + r[2], r[1] + r[3]], [r[0], r[1] + r[3]]];
+      for (let j = 0; j < 4; j++) if (Math.hypot(x - cs[j][0], y - cs[j][1]) <= 12 * k) return { c, h: j };
     }
     return null;
   }
-  // Resizing a side gives more (or less) room to write: the outline stretches from its top-left corner; the writing
-  // stays as it is (what is outside the outline is hidden, not lost).
-  function cardResize(a, x, y) {
-    const c = a.c;
-    if (!cards.has(c.id)) return;
-    const b = a.b, bw = Math.max(1e-3, b[2] - b[0]), bh = Math.max(1e-3, b[3] - b[1]), m = 40 / cam.z;
-    const w = Math.max(m, x - c.dx - b[0]), h = Math.max(m, y - c.dy - b[1]);
-    const p = a.p0.map((v, i) => r2(i % 2 ? b[1] + (v - b[1]) * h / bh : b[0] + (v - b[0]) * w / bw));
-    if (a.back) c.bpoly = p; else c.poly = p;
-    dirty = true;
-    if (Date.now() - a.sentT > 50) { a.sentT = Date.now(); hostBroadcast({ t: 'cardpoly', id: c.id, poly: c.poly, bpoly: c.bpoly }); }
+  // Does any point of the stroke land in box R?
+  function strokeMeets(s, R) {
+    const p = s.pts, pad = s.w / 2;
+    for (let i = 0; i + 1 < p.length; i += 2) if (inBox(p[i], p[i + 1], R, pad)) return true;
+    return false;
   }
-  // Turn a card over (it turns on the screen, 0.4 s).
-  function cardFlip(c) {
-    c.flip = !c.flip; c.ft = now();
-    dirty = true;
-    const m = { t: 'cardflip', id: c.id, flip: c.flip };
-    if (role.host) { hostBroadcast(m); save(); }
-    else if (student.connected) send(m);
-  }
-  const polyBB = p => {                     // [x0, y0, x1, y1]
-    const b = [Infinity, Infinity, -Infinity, -Infinity];
-    for (let i = 0; i + 1 < p.length; i += 2) { b[0] = Math.min(b[0], p[i]); b[1] = Math.min(b[1], p[i + 1]); b[2] = Math.max(b[2], p[i]); b[3] = Math.max(b[3], p[i + 1]); }
-    return b;
-  };
-  // ---- writing on cards ----
-  // A card's writing is kept in the card's own place (where it was made); it is drawn moved by the card's dx, dy.
-  // The teacher's copy of every card is the true one: a student's writing and rubbing out go to the teacher, who
-  // sends the whole card back to everyone.
-  const CARD_INK = ['pen', 'hl', 'eraser'];
-  // Writing still going on, that started on a card: drawn over the cards (until it ends and joins one).
-  const cardLive = new Set();
-  function cardLiveCheck(s) { if (cards.size && s.pg === page.cur && s.pts.length >= 2 && cardAt(s.pts[0], s.pts[1])) cardLive.add(s.id); }
-  // back: which side (true for the back). Add and del are strokes as saved, in the card's own place.
-  function cardInk(cid, add, del, back, quiet) {
-    const c = cards.get(cid);
-    if (!c) return false;
-    const L = back ? 'back' : 'strokes', I = back ? 'bink' : 'ink';
-    const gone = new Set(del.map(o => o.id));
-    c[L] = c[L].filter(o => !gone.has(o.id));
-    c[I] = c[I].filter(s => !gone.has(s.id));
-    for (const o of add) if (!c[L].some(p => p.id === o.id)) { c[L].push(o); try { c[I].push(mkStroke(o)); } catch { /* skip */ } }
-    dirty = true;
-    if (quiet) return true;
-    if (role.host) { hostBroadcast({ t: 'card', c: cardWire(c) }); save(); }
-    else if (student.connected) send({ t: 'cardink', id: c.id, add, del: del.map(o => o.id), back: !!back });
+  // The teacher's card tool, dragged into a box (a.a to a.b, started on card a.lv or the board): a new card.
+  function cardMake(a) {
+    const pa = a.lv && cards.has(a.lv) ? a.lv : '', par = pa ? cards.get(pa) : null;
+    const B = par ? cdRectL(par) : [0, 0, PAGE_W, PAGE_H];
+    const cx = v => clamp(v, B[0], B[0] + B[2]), cy = v => clamp(v, B[1], B[1] + B[3]);
+    const x0 = cx(Math.min(a.a[0], a.b[0])), x1 = cx(Math.max(a.a[0], a.b[0])), y0 = cy(Math.min(a.a[1], a.b[1])), y1 = cy(Math.max(a.a[1], a.b[1]));
+    const R = [x0, y0, x1 - x0, y1 - y0].map(r2);
+    if (R[2] * cam.z < 8 || R[3] * cam.z < 8) return false;
+    const id = 'K' + randCode(8), pg = page.cur;
+    const inside = b => b[0] >= R[0] - 0.5 && b[1] >= R[1] - 0.5 && b[2] <= R[0] + R[2] + 0.5 && b[3] <= R[1] + R[3] + 0.5;
+    const meets = b => b[0] <= R[0] + R[2] && b[2] >= R[0] && b[1] <= R[1] + R[3] && b[3] >= R[1];
+    placed();
+    const mv = { s: [], i: [], h: [], k: [] }, cps = { s: [], i: [], h: [] }, twin = new Map();
+    // Pictures, graphs and windows: inside the box they go onto the card; across its edge, a copy goes on, cut off
+    // at the edge (a shared browser tab can't be copied, so it stays on the board).
+    for (const im of [...images.values()]) {
+      if (im.pg !== pg || lvOf(im) !== pa) continue;
+      const b = im.wg ? imReach(im) : [im.x, im.y, im.x + im.w, im.y + im.h];
+      if (inside(b)) { im.lv = id; mv.i.push(im.id); continue; }
+      if (im.live || !meets(b)) continue;
+      const cp = { ...im, id: 'T:' + randCode(8), lv: id, kc: R.slice(), srcs: im.srcs.slice(), view: im.view && { ...im.view }, wg: wgCopy(im.wg) };
+      if (!cp.wg) delete cp.wg;
+      images.set(cp.id, cp);
+      cps.i.push(cp);
+      twin.set(im.id, cp);
+    }
+    for (const s of [...strokes.values()]) {
+      if (s.pg !== pg || s.hid || lvOf(s) !== pa) continue;
+      if (s.n) {
+        // Writing on a picture goes with the picture; on a picture across the edge, a copy goes on the picture's copy.
+        const cp = twin.get(s.im);
+        if (cp && !cp.wg && strokeMeets(s, R)) {
+          const o = { ...plain(s), id: s.by + ':' + randCode(8), on: cp.id };
+          delete o.lv; delete o.kc;
+          const n = mkStroke(o);
+          strokes.set(n.id, n);
+          cps.s.push(n);
+        }
+        continue;
+      }
+      if (inside(s.bb)) { s.lv = id; mv.s.push(s.id); continue; }
+      if (!strokeMeets(s, R)) continue;
+      const n = mkStroke({ ...plain(s), id: s.by + ':' + randCode(8), lv: id, kc: R });
+      strokes.set(n.id, n);
+      cps.s.push(n);
+    }
+    for (const sh of [...shapes.values()]) {
+      if (sh.pg !== pg || lvOf(sh) !== pa) continue;
+      const b = shapeBox(sh);
+      if (inside(b)) { sh.lv = id; mv.h.push(sh.id); continue; }
+      if (!meets(b)) continue;
+      const n = cleanShape({ ...shCopy(sh), id: 'S' + randCode(8), lv: id, kc: R });
+      if (n) { shapes.set(n.id, n); cps.h.push(n); }
+    }
+    // Cards inside the box go onto the new card.
+    for (const k of cards.values()) {
+      const kp = k.pa && cards.has(k.pa) ? k.pa : '';
+      if (k.pg === pg && kp === pa && inside([k.r0[0], k.r0[1], k.r0[0] + k.r0[2], k.r0[1] + k.r0[3]])) { k.pa = id; mv.k.push(k.id); }
+    }
+    const c = { id, pg, pa, r0: R, r1: R.slice(), ot: false, os: false, anim: null };
+    const m = Math.max(80, Math.min(R[2], R[3]) * 0.25);
+    c.r1 = cdFit([R[0] - m, R[1] - m, R[2] + 2 * m, R[3] + 2 * m], c);
+    cards.set(id, c);
+    hostBroadcast({ t: 'card', c: cardWire(c) });
+    if (mv.s.length || mv.i.length || mv.h.length || mv.k.length) hostBroadcast({ t: 'lvset', to: id, ...mv });
+    if (cps.s.length) net.add(cps.s);
+    for (const im of cps.i) imgNet.put(im);
+    for (const s of cps.h) shNet.put(s);
+    imgsChanged();
+    // It opens, ready for more room (unless it was made on a closed card).
+    if (!par || cdOpen(par)) cardOpen(c, true);
+    save();
     return true;
   }
-  // The student may write on cards only when the teacher allows it (in their Limits); the teacher always may.
-  const cardPen = () => role.host || !!locks.cardWrite;
-  // A stroke that started on a card leaves the board and joins the card, where the card is now.
-  function cardTake(a) {
-    const s = a.s, c = cards.get(a.card);
-    placed();
-    const o = plainLoose(s);
-    o.pts = o.pts.map((v, i) => r2(v - (i % 2 ? c.dy : c.dx)));
-    delete o.ly;
-    strokes.delete(s.id);
-    net.remove([s]);
-    cardInk(c.id, [o], [], c.flip);
-    pushUndo({ type: 'cardink', card: c.id, add: [o], del: [], back: c.flip });
+  // Move things onto card `to` ('' for the board): m.s strokes, m.i pictures, m.h shapes, m.k cards (by id).
+  function lvSet(to, m) {
+    const ids = k => (Array.isArray(m[k]) ? m[k].slice(0, 40000).map(String) : []);
+    const put = o => { if (to) o.lv = to; else delete o.lv; };
+    for (const id of ids('s')) { const s = strokes.get(id); if (s) put(s); }
+    for (const id of ids('i')) { const im = images.get(id); if (im) put(im); }
+    for (const id of ids('h')) { const s = shapes.get(id); if (s) put(s); }
+    for (const id of ids('k')) { const c = cards.get(id); if (c && c.id !== to) c.pa = to; }
+    imgsChanged();
   }
-  function cardErase(c, x, y, prev, rad, a) {
-    const lx = x - c.dx, ly = y - c.dy, px = prev[0] - c.dx, py = prev[1] - c.dy;
-    if (!pointInPoly(lx, ly, sidePoly(c)) && !pointInPoly(px, py, sidePoly(c))) return;
-    const back = c.flip;
-    const hit = (back ? c.bink : c.ink).filter(s => canErase(s) && strokeNear(s, [px, py], [lx, ly], rad + s.w / 2));
-    if (!hit.length) return;
-    const ids = new Set(hit.map(s => s.id)), objs = (back ? c.back : c.strokes).filter(o => ids.has(o.id));
-    cardInk(c.id, [], objs, back);
-    a.cardDel = a.cardDel || new Map();
-    const k = c.id + (back ? '|b' : '|f');
-    a.cardDel.set(k, [...(a.cardDel.get(k) || []), ...objs]);
+  // A card is deleted: what is on it goes back onto what it was on (the copies of things that crossed its edge go,
+  // since the things themselves are still there).
+  function cardDelete(id) {
+    const c = cards.get(id);
+    if (!c) return;
+    const to = c.pa && cards.has(c.pa) ? c.pa : '';
+    const mv = { s: [], i: [], h: [], k: [] }, gone = { s: [], i: [], h: [] };
+    placed();
+    for (const im of images.values()) if (im.lv === id) (im.kc ? gone.i : mv.i).push(im.id);
+    const goneImg = new Set(gone.i);
+    for (const s of strokes.values()) {
+      if (s.n) { if (goneImg.has(s.on)) gone.s.push(s); continue; }
+      if (s.lv === id) { if (s.kc) gone.s.push(s); else mv.s.push(s.id); }
+    }
+    for (const sh of shapes.values()) if (sh.lv === id) (sh.kc ? gone.h : mv.h).push(sh.id);
+    for (const k of cards.values()) if (k.pa === id) mv.k.push(k.id);
+    lvSet(to, mv);
+    for (const s of gone.s) strokes.delete(s.id);
+    for (const i of gone.i) { images.delete(i); dropEls(i); }
+    for (const h of gone.h) shapes.delete(h);
+    cards.delete(id);
+    hostBroadcast({ t: 'lvset', to, ...mv });
+    if (gone.s.length) net.remove(gone.s);
+    if (gone.i.length) imgNet.del(gone.i);
+    if (gone.h.length) shNet.del(gone.h);
+    hostBroadcast({ t: 'carddel', ids: [id] });
+    clearSel();
+    imgsChanged();
+    save();
+    dirty = true;
+    toast(to ? 'Deleted the card. What was on it is back on the card it was on.' : 'Deleted the card. What was on it is back on the board.', 3500);
   }
   function regionPoly(a) {
     if (a.poly && a.poly.length >= 6) return a.poly.map(r2);
@@ -3497,8 +3613,12 @@
     dirty = true;
     const poly = regionPoly(a), b = polyBB(poly);
     if ((b[2] - b[0]) * cam.z < 8 || (b[3] - b[1]) * cam.z < 8) {
-      // A tap with the card tool, on the page: what to do with all the cards. (Too small for anything else.)
-      if (tl === 'card') cardMenuShow(null, a.a[0], a.a[1]);
+      // A tap with the card tool: the card there, and what to do with it.
+      if (tl === 'card') {
+        const id = lvAt(a.a[0], a.a[1]);
+        if (id) cardMenuShow(id, a.a[0], a.a[1]);
+        else toast('Drag a box round part of the board to make a card, or tap a card to open or close it.', 3500);
+      }
       return;
     }
     if (tl === 'cover') {
@@ -3512,22 +3632,7 @@
       toast('Hidden from your student. Press Reveal when it is time.', 3000);
       return;
     }
-    placed();
-    const list = [...strokes.values()].filter(s => s.pg === page.cur && !s.n && !s.hid && onLayer(s) && insideShare(s.pts, poly) >= 0.6);
-    // A loop drawn with the free form, too short to hold anything, is a tap too.
-    if (!list.length && a.poly && (b[2] - b[0]) * cam.z < 24 && (b[3] - b[1]) * cam.z < 24) { cardMenuShow(null, a.poly[0], a.poly[1]); return; }
-    // No writing inside: a blank card that size, to write on.
-    placed();
-    const rec = cardRecall(list), back = rec.strokes;
-    const c = cleanCard({ id: 'K' + randCode(8), pg: page.cur, poly, dx: 0, dy: 0, strokes: list.map(plainLoose), back, bpoly: rec.poly });
-    if (!c) return;
-    if (list.length) removeStrokes(list);
-    cards.set(c.id, c);
-    hostBroadcast({ t: 'card', c: cardWire(c) });
-    save();
-    toast(back.length ? 'Made a card. Its other side is back, as it was: flip it to see.'
-      : list.length ? 'Made a card. You and your student can drag it around. Box more writing for another.'
-      : 'Made a blank card. Write on it with the pen; tap it with the Cards tool to flip it.', 3500);
+    if (cardMake(a)) toast('Made a card. Drag its corners for more room; tap it with the card tool to close it.', 4000);
   }
   function revealCover(id) {
     if (!covers.delete(id)) return;
@@ -3535,91 +3640,21 @@
     save();
     dirty = true;
   }
-  function cardAt(x, y) {
-    let hit = null;
-    for (const c of cards.values()) if (c.pg === page.cur && pointInPoly(x - c.dx, y - c.dy, sidePoly(c))) hit = c;
-    return hit;
-  }
-  function cardSend(c) {
-    const m = { t: 'cardmv', id: c.id, dx: c.dx, dy: c.dy };
-    if (role.host) hostBroadcast(m);
-    else if (student.connected) send(m);
-  }
-  // Drop: the writing goes back on the board where the card is. Return: the card goes back to where it was made.
-  // only: one card's id; without it, every card on the board.
-  function dropCards(only = null) {
-    const which = only ? [cards.get(only)].filter(Boolean) : [...cards.values()];
-    if (!which.length) { toast('There are no cards on this board.'); return; }
-    const list = [];
-    for (const c of which) {
-      const mine = [];
-      for (const o of c.flip ? c.back : c.strokes) {        // the side showing
-        const s = mkStroke({ ...o, pts: numArr(o.pts).map((v, i) => r2(v + (i % 2 ? c.dy : c.dx))) });
-        if (!strokes.has(s.id)) { strokes.set(s.id, s); list.push(s); mine.push(s); }
-      }
-      cardRemember(c, mine);
-    }
-    const ids = which.map(c => c.id);
-    for (const id of ids) cards.delete(id);
-    hostBroadcast({ t: 'carddel', ids });
-    if (list.length) net.add(list); else save();
-    dirty = true;
-    toast(only ? 'Dropped the card onto the board.' : `Dropped ${ids.length === 1 ? 'the card' : `all ${ids.length} cards`} onto the board.`, 2500);
-  }
-  // A dropped card's other side (the one that wasn't showing) is remembered with the writing that went on the board.
-  // Box exactly that writing again (new writing in the box doesn't matter) and the new card has it on its back, placed
-  // the same way against the writing, wherever the writing is now.
-  let cardMem = [];             // [{ pg, ids: [the writing's stroke ids], rx, ry: where it was, other: [strokes as saved] }]
-  const memRef = list => { let x = Infinity, y = Infinity; for (const s of list) { x = Math.min(x, s.bb[0]); y = Math.min(y, s.bb[1]); } return [x, y]; };
-  function cardRemember(c, shown) {
-    const hidden = c.flip ? c.strokes : c.back;
-    if (!hidden.length || !shown.length) return;
-    const ids = shown.map(s => s.id), seen = new Set(ids);
-    const [rx, ry] = memRef(shown);
-    cardMem = cardMem.filter(m => !m.ids.some(id => seen.has(id)));
-    cardMem.push({ pg: c.pg, ids, rx: r2(rx), ry: r2(ry),
-      other: hidden.map(o => ({ ...o, pts: numArr(o.pts).map((v, i) => r2(v + (i % 2 ? c.dy : c.dx))) })),
-      opoly: (c.flip ? c.poly : c.bpoly).map((v, i) => r2(v + (i % 2 ? c.dy : c.dx))) });
-  }
-  // The remembered side for writing about to go on a card, if every stroke of it is there (the most writing wins).
-  function cardRecall(list) {
-    const there = new Set(list.map(s => s.id));
-    let best = null;
-    for (const m of cardMem) if (m.pg === page.cur && m.ids.every(id => there.has(id)) && (!best || m.ids.length > best.ids.length)) best = m;
-    if (!best) return { strokes: [], poly: null };
-    const [x, y] = memRef(best.ids.map(id => strokes.get(id))), sx = x - best.rx, sy = y - best.ry;
-    cardMem = cardMem.filter(m => m !== best);
-    const sh = p => p.map((v, i) => r2(v + (i % 2 ? sy : sx)));
-    return { strokes: best.other.map(o => ({ ...o, pts: sh(numArr(o.pts)) })), poly: best.opoly ? sh(best.opoly) : null };
-  }
-  // Forgotten once none of its writing is left anywhere (on the board or on a card).
-  function cardMemTidy() {
-    const live = new Set(strokes.keys());
-    for (const c of cards.values()) for (const o of [...c.strokes, ...c.back]) live.add(o.id);
-    cardMem = cardMem.filter(m => m.ids.some(id => live.has(id)));
-  }
-  function returnCards(only = null) {
-    const which = only ? [cards.get(only)].filter(Boolean) : [...cards.values()];
-    if (!which.length) { toast('There are no cards on this board.'); return; }
-    for (const c of which) { c.dx = 0; c.dy = 0; cardSend(c); }
-    save();
-    dirty = true;
-  }
-  // The card tool's menu, beside where it was tapped (on the board: it moves with it). id: one card, or null for all.
+  const polyBB = p => {                     // [x0, y0, x1, y1]
+    const b = [Infinity, Infinity, -Infinity, -Infinity];
+    for (let i = 0; i + 1 < p.length; i += 2) { b[0] = Math.min(b[0], p[i]); b[1] = Math.min(b[1], p[i + 1]); b[2] = Math.max(b[2], p[i]); b[3] = Math.max(b[3], p[i + 1]); }
+    return b;
+  };
+  // The card tool's menu for one card, beside it (on the board: it moves with it).
   var cardMenu = null;                 // { id, x, y } in board units (var: setTool can run before this line)
   var cardHow = () => {};              // the Cards tool's how-to (filled in with the toolbar)
   function cardMenuShow(id, x, y) {
-    const m = $('#card-menu'), one = id && cards.get(id), n = cards.size;
-    cardMenu = { id: one ? id : null, x, y };
-    $('.card-m-t', m).textContent = one ? (one.flip ? 'This card (its back)' : 'This card') : n ? `All ${n} card${n === 1 ? '' : 's'}` : 'No cards yet';
-    $('.card-m-flip', m).textContent = one ? (one.flip ? 'Flip to the front' : 'Flip to the back') : 'Flip all cards';
-    $('.card-m-flip', m).title = one ? '' : 'Each card turns over from the side it is on';
-    $('.card-m-flip', m).disabled = !one && !n;
-    $('.card-m-drop', m).textContent = one ? 'Drop this card' : 'Drop all cards';
-    $('.card-m-back', m).textContent = one ? 'Return this card' : 'Return all cards';
-    $('.card-m-drop', m).title = 'The writing on the side showing goes back on the board, where the card is now';
-    $('.card-m-back', m).title = 'Back to where it was made, still a card';
-    $('.card-m-drop', m).disabled = $('.card-m-back', m).disabled = !one && !n;
+    const m = $('#card-menu'), c = cards.get(id);
+    if (!c) return;
+    cardMenu = { id, x, y };
+    const open = cdOpen(c);
+    $('.card-m-t', m).textContent = open ? 'This card is open' : c.os ? "Open on your student's screen" : 'This card';
+    $('.card-m-open', m).textContent = open ? 'Close it' : 'Open it';
     m.hidden = false;
     placeCardMenu();
     dirty = true;
@@ -3628,13 +3663,13 @@
   function placeCardMenu() {
     const m = $('#card-menu');
     if (!cardMenu || m.hidden) return;
-    if (cardMenu.id && !cards.has(cardMenu.id)) { cardMenuHide(); return; }
-    const r = m.getBoundingClientRect(), g = 12, cd = cardMenu.id && cards.get(cardMenu.id);
-    // One card: beside its right edge, level with its top (and with it, when it is dragged). All: beside the tap.
-    const bb = cd ? polyBB(sidePoly(cd)) : null;
-    const ax = cd ? bb[2] + cd.dx : cardMenu.x, lx = cd ? bb[0] + cd.dx : cardMenu.x;
-    let x = (ax - cam.x) * cam.z + g, y = cd ? (bb[1] + cd.dy - cam.y) * cam.z : (cardMenu.y - cam.y) * cam.z - r.height / 2;
-    if (x + r.width > W - 8) x = (lx - cam.x) * cam.z - g - r.width;
+    const c = cards.get(cardMenu.id);
+    if (!c) { cardMenuHide(); return; }
+    const r = m.getBoundingClientRect(), g = 12, b = cdRect(c);
+    // Beside its right edge, level with its top; else beside its left edge; else beside the tap.
+    let x = (b[0] + b[2] - cam.x) * cam.z + g, y = (b[1] - cam.y) * cam.z;
+    if (x + r.width > W - 8) x = (b[0] - cam.x) * cam.z - g - r.width;
+    if (x < 8) { x = (cardMenu.x - cam.x) * cam.z + g; y = (cardMenu.y - cam.y) * cam.z - r.height / 2; }
     m.style.left = clamp(x, 8, Math.max(8, W - r.width - 8)) + cvL + 'px';
     m.style.top = clamp(y, 8, Math.max(8, H - r.height - 8)) + cvT + 'px';
   }
@@ -3644,49 +3679,119 @@
     for (let i = 2; i + 1 < p.length; i += 2) c.lineTo(p[i], p[i + 1]);
     c.closePath();
   }
+  // What is on each card (and on the board, ''), on this page: { imgs, shs, loose }.
+  function lvBuckets(ink) {
+    const B = new Map(), get = lv => { let b = B.get(lv); if (!b) B.set(lv, b = { imgs: [], shs: [], loose: [] }); return b; };
+    for (const im of images.values()) if (im.pg === page.cur) get(lvOf(im)).imgs.push(im);
+    for (const s of shapes.values()) if (s.pg === page.cur) get(lvOf(s)).shs.push(s);
+    for (const s of ink.loose) get(lvOf(s)).loose.push(s);
+    return B;
+  }
+  // What is on one card (or the board), layer by layer: each picture with the writing on it (cut off at the
+  // picture's edges), the shapes, the writing; then the cards on it.
+  function drawLevel(c, v, minW, only, lv, ink, B, kids) {
+    const b = B.get(lv), n = lyCount();
+    const clipTo = r => { c.save(); c.beginPath(); c.rect(r[0], r[1], r[2], r[3]); c.clip(); };
+    if (b) for (let L = 0; L < n; L++) {
+      if (only !== null && L !== only) continue;
+      const one = n === 1, onLists = [];
+      for (const im of b.imgs) {
+        if (!one && lyOf(im) !== L) continue;
+        // Writing on a graph's equations goes on top of everything in this layer (its list may hang below the
+        // graph, or sit in a window of its own); it cuts itself off at the list.
+        if (isGraph(im)) { const keys = listKeys(im), l = ink.on.get(im.id); if (l) for (const s of l) if (keys.has(s.ok)) onLists.push(s); }
+        if (v) { const q = im.wg ? imReach(im) : [im.x, im.y, im.x + im.w, im.y + im.h]; if (q[0] > v[2] || q[1] > v[3] || q[2] < v[0] || q[3] < v[1]) continue; }
+        if (im.kc) clipTo(im.kc);
+        drawImage(c, im);
+        const list = isGraph(im) ? (ink.on.get(im.id) || []).filter(s => !listKeys(im).has(s.ok)) : ink.on.get(im.id);
+        if (list && list.length) {
+          clipTo([im.x, im.y, im.w, im.h]);
+          drawStrokes(c, v, list, minW);
+          c.restore();
+        }
+        if (im.kc) c.restore();
+      }
+      if (onLists.length) drawStrokes(c, v, onLists, minW);
+      for (const s of b.shs) {
+        if (!one && lyOf(s) !== L) continue;
+        if (s.kc) clipTo(s.kc);
+        drawShape(c, s);
+        if (s.kc) c.restore();
+      }
+      drawStrokes(c, v, one ? b.loose : b.loose.filter(s => lyOf(s) === L), minW);
+    }
+    for (const k of kids.get(lv) || []) drawCard(c, v, minW, only, k, ink, B, kids);
+  }
+  // One card: its paper (with a shadow while open), what is on it, cut off at its edge, and its outline.
+  function drawCard(c, v, minW, only, k, ink, B, kids) {
+    const r = cdRect(k);
+    if (v && (r[0] > v[2] || r[1] > v[3] || r[0] + r[2] < v[0] || r[1] + r[3] < v[1])) return;
+    const z = c.getTransform().a || 1, px = c === ctx ? dpr : 1, big = cdOpen(k) || !!k.anim;
+    c.save();
+    if (only === null) {
+      if (big) { c.shadowColor = 'rgba(29,27,46,.28)'; c.shadowBlur = 16 * (z > 0.2 ? px : 0.3); c.shadowOffsetY = 4 * (z > 0.2 ? px : 0.3); }
+      c.fillStyle = onKraft ? KRAFT.page : '#fff';
+      c.fillRect(r[0], r[1], r[2], r[3]);
+      c.shadowColor = 'transparent';
+    }
+    c.beginPath(); c.rect(r[0], r[1], r[2], r[3]); c.clip();
+    if (only === null) drawPaper(c, paperOf(page.cur), [r[0], r[1], r[0] + r[2], r[1] + r[3]], z / px);
+    drawLevel(c, v, minW, only, k.id, ink, B, kids);
+    c.restore();
+    if (only !== null) return;
+    c.save();
+    c.lineWidth = px / z;
+    c.strokeStyle = big ? 'rgba(29,27,46,.3)' : 'rgba(49,59,136,.42)';
+    c.strokeRect(r[0], r[1], r[2], r[3]);
+    c.restore();
+    if (c === ctx && cdOpen(k) && !k.anim && handlesOn()) drawCdHandles(c, k);
+  }
+  // An open card's four corner dots (drag for more or less room) and its close button (top right).
+  function drawCdHandles(c, k) {
+    const u = 1 / cam.z, r = k.r1;
+    c.save();
+    c.lineWidth = 2 * u; c.strokeStyle = '#313b88'; c.fillStyle = '#fff';
+    for (const [x, y] of [[r[0], r[1]], [r[0] + r[2], r[1]], [r[0] + r[2], r[1] + r[3]], [r[0], r[1] + r[3]]]) {
+      c.beginPath(); c.arc(x, y, 6 * u, 0, Math.PI * 2); c.fill(); c.stroke();
+    }
+    const [x, y, rad] = cdCloseAt(k, u), d = rad * 0.42;
+    c.beginPath(); c.arc(x, y, rad, 0, Math.PI * 2); c.fill(); c.stroke();
+    c.beginPath(); c.moveTo(x - d, y - d); c.lineTo(x + d, y + d); c.moveTo(x + d, y - d); c.lineTo(x - d, y + d);
+    c.lineCap = 'round'; c.stroke();
+    c.restore();
+  }
+  // On the teacher's screen, a card the student has open (and the teacher hasn't): see-through, with a dashed edge.
+  let ghostCv = null;
+  function drawGhosts(c, minW) {
+    const kids = cardTree(), list = [];
+    const walk = p => { for (const k of kids.get(p) || []) { if (k.os && !k.ot) list.push(k); else if (cdOpen(k)) walk(k.id); } };
+    walk('');
+    if (!list.length) return;
+    if (!ghostCv) ghostCv = document.createElement('canvas');
+    if (ghostCv.width !== cv.width || ghostCv.height !== cv.height) { ghostCv.width = cv.width; ghostCv.height = cv.height; }
+    const g = ghostCv.getContext('2d'), T = c.getTransform(), z = T.a || 1, ink = inkOf(), B = lvBuckets(ink);
+    for (const k of list) {
+      const r = k.r1;
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.clearRect(0, 0, ghostCv.width, ghostCv.height);
+      g.setTransform(T);
+      g.save(); g.beginPath(); g.rect(r[0], r[1], r[2], r[3]); g.clip();
+      drawLevel(g, null, minW, null, k.id, ink, B, kids);
+      g.restore();
+      c.save();
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      c.globalAlpha = 0.45;
+      c.drawImage(ghostCv, 0, 0);
+      c.restore();
+      c.save();
+      c.setLineDash([7 * dpr / z, 5 * dpr / z]); c.lineWidth = 1.5 * dpr / z; c.strokeStyle = 'rgba(49,59,136,.75)';
+      c.strokeRect(r[0], r[1], r[2], r[3]);
+      c.restore();
+    }
+  }
   function drawCardsCovers(c, minW) {
     const z = c.getTransform().a || 1;              // canvas pixels per board unit here
-    for (const k of cards.values()) {
-      if (k.pg !== page.cur) continue;
-      // Turning over: it narrows to nothing and opens again, the other side up.
-      const p = k.ft ? Math.min(1, (now() - k.ft) / 400) : 1;
-      if (p < 1) dirty = true;
-      const back = p < 0.5 ? !k.flip : k.flip;
-      let P = back ? k.bpoly : k.poly;
-      c.save();
-      c.translate(k.dx, k.dy);
-      if (p < 1) {
-        // From the size of the side going away to the size of the side coming up, from the top-left corner.
-        const A = polyBB(k.flip ? k.poly : k.bpoly), Bb = polyBB(k.flip ? k.bpoly : k.poly), mine = p < 0.5 ? A : Bb;
-        const L = (u, v) => u + (v - u) * p;
-        const x0 = L(A[0], Bb[0]), y0 = L(A[1], Bb[1]), w = L(A[2] - A[0], Bb[2] - Bb[0]), h = L(A[3] - A[1], Bb[3] - Bb[1]);
-        const mx = x0 + w / 2;
-        c.translate(mx, 0); c.scale(Math.max(0.02, Math.abs(Math.cos(p * Math.PI))), 1); c.translate(-mx, 0);
-        c.translate(x0, y0); c.scale(w / Math.max(1e-3, mine[2] - mine[0]), h / Math.max(1e-3, mine[3] - mine[1])); c.translate(-mine[0], -mine[1]);
-      }
-      if (p >= 1 && k.sz) {
-        const q = Math.min(1, (now() - k.sz.t0) / CARD_SZ_MS);
-        if (q < 1) { dirty = true; P = tweenPoly(k.sz.from, P, q); } else k.sz = null;
-      }
-      polyPath(c, P);
-      c.shadowColor = 'rgba(29,27,46,.3)'; c.shadowBlur = 14 * (z > 0.2 ? dpr : 0.3); c.shadowOffsetY = 4 * (z > 0.2 ? dpr : 0.3);
-      c.fillStyle = onKraft ? KRAFT.page : '#fff';
-      c.fill();
-      c.shadowColor = 'transparent';
-      if (back) { c.fillStyle = 'rgba(49,59,136,.07)'; c.fill(); }       // the back is a little blue
-      c.lineWidth = 1 / z * dpr; c.strokeStyle = 'rgba(29,27,46,.22)';
-      c.stroke();
-      c.clip();
-      drawStrokes(c, null, back ? k.bink : k.ink, minW);
-      c.restore();
-      if (p >= 1 && role.host && c === ctx && (me.tool === 'card' || rmT.tool === 'card')) {
-        // Drag this corner to give the side showing more (or less) room.
-        const b = polyBB(P);
-        c.beginPath(); c.arc(b[2] + k.dx, b[3] + k.dy, 6 / z * dpr, 0, Math.PI * 2);
-        c.fillStyle = '#fff'; c.fill();
-        c.lineWidth = 2 / z * dpr; c.strokeStyle = '#313b88'; c.stroke();
-      }
-    }
+    if (c === ctx && role.host && cards.size) drawGhosts(c, minW);
     const t = now();
     const cover = (v, a) => {
       c.save();
@@ -3706,11 +3811,6 @@
       }
       c.restore();
     };
-    if (cardLive.size) {
-      const live = [];
-      for (const id of cardLive) { const s = strokes.get(id); if (s) { if (shown(s)) live.push(s); } else cardLive.delete(id); }
-      if (live.length) drawStrokes(c, null, live, minW);
-    }
     drawTT(c);
     for (const v of covers.values()) if (v.pg === page.cur) cover(v, 1);
     for (const [id, f] of coverFades) {
@@ -3759,7 +3859,7 @@
     if (cap) { cap.resolve(null); if (tgt().tool === 'snip') setTool(snipBack || 'pen'); }
   }
   // A box or loop for the skill check is free form when the Skill check window says so; a snip, when the teacher page asked.
-  const snipFree = t => (t === 'skill' ? !!(skillHook && skillHook.free()) : t === 'cover' || t === 'card' ? regionFree : !!(capture && capture.free));
+  const snipFree = t => (t === 'skill' ? !!(skillHook && skillHook.free()) : t === 'cover' ? regionFree : !!(capture && capture.free));
   function snipDone(a) {
     const tl = a.byPen ? rmT.tool : me.tool;
     if (tl === 'cover' || tl === 'card') { regionDone(a, tl); return; }
@@ -4151,7 +4251,7 @@
     dirty = true;
   }
   function addShape(o, st = me) {
-    const s = cleanShape({ ...o, id: 'S' + randCode(8), pg: page.cur, ly: curLayer(), color: st.color, w: SIZES.pen[st.size] });
+    const s = cleanShape({ ...o, id: 'S' + randCode(8), pg: page.cur, ly: curLayer(), lv: lvCur, color: st.color, w: SIZES.pen[st.size] });
     if (!s) return;
     shapes.set(s.id, s);
     shNet.put(s);
@@ -4324,6 +4424,7 @@
     const im = { id: 'T:' + randCode(8), by: 'T', pg: page.cur, ly: curLayer() || undefined,
       x: r2(clamp(c[0] - w / 2, 0, Math.max(0, PAGE_W - w))), y: r2(clamp(c[1] - h / 2, 0, Math.max(0, PAGE_H - h))), w: r2(w), h: r2(h),
       srcs: [], cur: 0, view: null, wg, bc: nextBorder() };
+    stampLv(im);
     images.set(im.id, im);
     imgNet.put(im);
     pushUndo({ type: 'imgs', before: [{ id: im.id, im: null }], after: [imgSnap(im.id)] });
@@ -4908,7 +5009,7 @@
         if (x + w > PAGE_W) { x = im.x - w - 24 * k; }
         if (x < 0) { x = clamp(im.x, 0, Math.max(0, PAGE_W - w)); y = im.y + im.h + 24 * k; }
         const eim = { id: 'T:' + randCode(8), by: 'T', pg: im.pg, ly: im.ly, x: r2(x), y: r2(clamp(y, 0, Math.max(0, PAGE_H - h))), w: r2(w), h: r2(h),
-          srcs: [], cur: 0, view: null, wg: { type: 'eqs', of: im.id, k }, bc: nextBorder() };
+          srcs: [], cur: 0, view: null, wg: { type: 'eqs', of: im.id, k }, bc: nextBorder(), ...(im.lv ? { lv: im.lv } : {}) };
         images.set(eim.id, eim);
         imgNet.put(eim);
       }
@@ -5044,6 +5145,7 @@
       const cx = cam.x + visibleArea().w / 2 / cam.z, cy = cam.y + H / 2 / cam.z;
       im = { id: 'T:' + randCode(8), by: 'T', pg: page.cur, ly: curLayer() || undefined, x: r2(clamp(cx - w / 2, 0, PAGE_W - w)), y: r2(clamp(cy - h / 2, 0, Math.max(0, PAGE_H - h))), w, h,
         srcs: [], cur: 0, view: null, live: { on: true, cw, ch, crop: { x: 0, y: 0, w: 1, h: 1 } }, bc: nextBorder() };
+      stampLv(im);
       images.set(im.id, im);
       imgNet.put(im);
       pushUndo({ type: 'imgs', before: [{ id: im.id, im: null }], after: [imgSnap(im.id)] });
@@ -5092,6 +5194,7 @@
     const im = { id: 'T:' + randCode(8), by: 'T', pg: page.cur, ly: curLayer() || undefined,
       x: r2(clamp(cx - w / 2, 0, PAGE_W - w)), y: r2(clamp(cy - h / 2, 0, Math.max(0, PAGE_H - h))), w, h,
       srcs: [], cur: 0, view: null, live: { on: false, blank: true, cw: 1000, ch: 600, crop: { x: 0, y: 0, w: 1, h: 1 } }, bc: nextBorder() };
+    stampLv(im);
     images.set(im.id, im);
     imgNet.put(im);
     pushUndo({ type: 'imgs', before: [{ id: im.id, im: null }], after: [imgSnap(im.id)] });
@@ -5434,7 +5537,7 @@
     pop.addEventListener('pointerdown', e => e.stopPropagation());
   }
   function closePops(keepStyle) {
-    for (const p of $$('.pop')) if (!(keepStyle && (p.id === 'style-pop' || p.id === 'sel-pop' || p.id === 'card-pop'))) p.hidden = true;
+    for (const p of $$('.pop')) if (!(keepStyle && (p.id === 'style-pop' || p.id === 'sel-pop'))) p.hidden = true;
     for (const b of $$('[aria-haspopup]')) if (!(keepStyle && b.id === 'style-btn')) b.setAttribute('aria-expanded', 'false');
   }
   // Tapping elsewhere closes menus, but the colours stay open until their button is pressed again.
@@ -5456,7 +5559,6 @@
     if (t !== was || (t !== 'select' && t !== 'win')) clearSel();
     if (!(t === 'pen' || t === 'hl')) closeStyle();
     if (t !== 'select') $('#sel-pop').hidden = true;
-    if (t !== 'card') $('#card-pop').hidden = true;
     toolChanged();
   }
   // Pressing the pen or highlighter opens its colours; they stay open until that tool's button is pressed again.
@@ -5465,14 +5567,7 @@
   function styleFor() { const p = $('#style-pop'); return !p.hidden && (p.dataset.for === 'pen' || p.dataset.for === 'hl') ? p.dataset.for : null; }
   function toolButton(t) {
     if (t === 'card' && role.host) {
-      // Box or Free form, open until the Cards button is pressed again; the tool stays on until another is picked.
-      const pop = $('#card-pop'), same = tgt().tool === t;
-      if (same && !pop.hidden) { pop.hidden = true; return; }
-      if (!same) { regionTool('card'); cardHow(); }
-      for (const p of $$('.pop')) if (p !== pop) p.hidden = true;
-      markRegion();
-      pop.hidden = false;
-      positionPop(pop, $('#tool-buttons [data-tool="card"]'));
+      if (tgt().tool !== t) { regionTool('card'); cardHow(); }
       return;
     }
     if (t === 'select' && canChooseTools()) {
@@ -5716,6 +5811,9 @@
   }
 
   // Every page with writing or pictures becomes one PDF page, cropped to what is on it. Ink stays sharp at any zoom.
+  // A page with cards comes first with every card closed, then once for each way its cards can be open (a card opens
+  // only on an open card): each card is a link to the page where it is open, and an open card back to where it is
+  // closed.
   async function exportPDF() {
     const pages = [];
     placed();
@@ -5723,7 +5821,8 @@
       const list = [...strokes.values()].filter(s => s.pg === pg && !s.hid), pics = [...images.values()].filter(im => im.pg === pg), shs = [...shapes.values()].filter(sh => sh.pg === pg);
       const byLy = (a, b) => lyOf(a) - lyOf(b);
       list.sort(byLy); pics.sort(byLy); shs.sort(byLy);
-      if (list.length || pics.length || shs.length) pages.push({ list, pics, shs, pg });
+      const cds = [...cards.values()].filter(c => c.pg === pg);
+      if (list.length || pics.length || shs.length) pages.push({ list, pics, shs, pg, cds });
     }
     if (!pages.length) { toast('There is nothing to save yet.'); return; }
     toast('Making the PDF…', 20000);
@@ -5743,42 +5842,93 @@
       objs.push(join([enc.encode(`<< ${dict} /Length ${bytes.length} >>\nstream\n`), bytes, enc.encode('\nendstream')]));
       return objs.length;
     };
+    // Every PDF page there will be, so the links can point at pages not made yet: { P, open: the open cards' ids }.
+    const out = [];
+    let capped = false;
+    for (const P of pages) {
+      const ids = new Set(P.cds.map(c => c.id));
+      P.paOf = c => (c.pa && ids.has(c.pa) ? c.pa : '');
+      const combos = cardCombos(P.cds, P.paOf);
+      if (combos.capped) capped = true;
+      P.idx = new Map();
+      for (const s of combos) { P.idx.set(s.slice().sort().join(), out.length); out.push({ P, open: new Set(s) }); }
+    }
+    const pageObj = out.map(() => { objs.push(null); return objs.length; });
+    const pics = new Map();            // picture id -> its image's object number (each picture goes in once)
     const kids = [];
-    for (const { list, pics, shs, pg } of pages) {
-      const bb = contentBox(list, pics, 30, shs);
+    for (let pi = 0; pi < out.length; pi++) {
+      const { P, open } = out[pi], { list, shs, pg, cds } = P;
+      // The same size for every way the cards are open: room for each card open.
+      const bb = contentBox(list, P.pics, 30, shs);
+      for (const c of cds) for (const r of [c.r0, c.r1]) { bb[0] = Math.min(bb[0], r[0] - 12); bb[1] = Math.min(bb[1], r[1] - 12); bb[2] = Math.max(bb[2], r[0] + r[2] + 12); bb[3] = Math.max(bb[3], r[1] + r[3] + 12); }
+      bb[0] = Math.max(0, bb[0]); bb[1] = Math.max(0, bb[1]); bb[2] = Math.min(PAGE_W, bb[2]); bb[3] = Math.min(PAGE_H, bb[3]);
       const bx = bb[0], by = bb[1], bw = bb[2] - bb[0], bh = bb[3] - bb[1];
       const k = Math.min(0.75, 14000 / Math.max(bw, bh));      // 0.75 pt per board unit; PDF pages top out near 14400 pt
       const PW = bw * k, PH = bh * k;
       const ops = [`${f(k)} 0 0 ${f(-k)} ${f(-bx * k)} ${f(PH + by * k)} cm`, '1 J 1 j', `0 0 ${PAGE_W} ${PAGE_H} re W n`];
-      for (const g of paperGroups(paperOf(pg), [bx, by, bx + bw, by + bh], k * 1.4)) {
-        ops.push(`${rgb(g.color)} RG`);
-        if (g.segs.length) {
-          ops.push(`${f(g.w)} w`, g.dash ? `[${g.dash.map(f).join(' ')}] 0 d` : '[] 0 d');
-          for (let i = 0; i < g.segs.length; i += 4) ops.push(`${f(g.segs[i])} ${f(g.segs[i + 1])} m ${f(g.segs[i + 2])} ${f(g.segs[i + 3])} l`);
-          ops.push('S');
+      const rect = r => `${f(r[0])} ${f(r[1])} ${f(r[2])} ${f(r[3])} re`;
+      const paperOps = r => {
+        for (const g of paperGroups(paperOf(pg), r, k * 1.4)) {
+          ops.push(`${rgb(g.color)} RG`);
+          if (g.segs.length) {
+            ops.push(`${f(g.w)} w`, g.dash ? `[${g.dash.map(f).join(' ')}] 0 d` : '[] 0 d');
+            for (let i = 0; i < g.segs.length; i += 4) ops.push(`${f(g.segs[i])} ${f(g.segs[i + 1])} m ${f(g.segs[i + 2])} ${f(g.segs[i + 3])} l`);
+            ops.push('S');
+          }
+          if (g.dots.length) {
+            ops.push(`${f(g.rad * 2)} w`, '[] 0 d');     // a dot: a round cap on a zero-length line
+            for (let i = 0; i < g.dots.length; i += 2) ops.push(`${f(g.dots[i])} ${f(g.dots[i + 1])} m ${f(g.dots[i])} ${f(g.dots[i + 1])} l`);
+            ops.push('S');
+          }
         }
-        if (g.dots.length) {
-          ops.push(`${f(g.rad * 2)} w`, '[] 0 d');     // a dot: a round cap on a zero-length line
-          for (let i = 0; i < g.dots.length; i += 2) ops.push(`${f(g.dots[i])} ${f(g.dots[i + 1])} m ${f(g.dots[i])} ${f(g.dots[i + 1])} l`);
-          ops.push('S');
+        ops.push('[] 0 d');
+      };
+      paperOps([bx, by, bx + bw, by + bh]);
+      const links = [];
+      // What is on the board (lv '') or on one card: each picture, then the writing on it (cut off at its edges), the
+      // shapes, the writing; then the cards on it (clip: where they can be seen, for their links).
+      const levelOps = async (lv, clip) => {
+        for (const im of P.pics) {
+          if (lvOf(im) !== lv) continue;
+          if (im.kc) ops.push(`q ${rect(im.kc)} W n`);
+          let n = pics.get(im.id);
+          if (n === undefined) {
+            const jpg = await pictureJpeg(im);
+            n = jpg ? stream(`/Type /XObject /Subtype /Image /Width ${jpg.w} /Height ${jpg.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode`, jpg.bytes) : 0;
+            pics.set(im.id, n);
+          }
+          if (n) {
+            const r = contentRect(im);
+            ops.push(`q ${f(im.x)} ${f(im.y)} ${f(im.w)} ${f(im.h)} re W n ${f(r.w)} 0 0 ${f(-r.h)} ${f(r.x)} ${f(r.y + r.h)} cm /Im${n} Do Q`);
+          }
+          const on = list.filter(s => s.n && s.im === im.id);
+          if (on.length) { ops.push(`q ${f(im.x)} ${f(im.y)} ${f(im.w)} ${f(im.h)} re W n`); inkOps(on); ops.push('Q'); }
+          if (im.kc) ops.push('Q');
         }
-      }
-      ops.push('[] 0 d');
-      const xo = [];
-      // Each picture, then the writing on it (cut off at its edges), then the writing on the board.
-      for (const im of pics) {
-        const jpg = await pictureJpeg(im);
-        if (jpg) {
-          const n = stream(`/Type /XObject /Subtype /Image /Width ${jpg.w} /Height ${jpg.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode`, jpg.bytes);
-          xo.push(`/Im${n} ${n} 0 R`);
-          const r = contentRect(im);
-          ops.push(`q ${f(im.x)} ${f(im.y)} ${f(im.w)} ${f(im.h)} re W n ${f(r.w)} 0 0 ${f(-r.h)} ${f(r.x)} ${f(r.y + r.h)} cm /Im${n} Do Q`);
+        for (const sh of shs) {
+          if (lvOf(sh) !== lv) continue;
+          if (sh.kc) ops.push(`q ${rect(sh.kc)} W n`);
+          shapeOps(sh);
+          if (sh.kc) ops.push('Q');
         }
-        const on = list.filter(s => s.n && s.im === im.id);
-        if (on.length) { ops.push(`q ${f(im.x)} ${f(im.y)} ${f(im.w)} ${f(im.h)} re W n`); inkOps(on); ops.push('Q'); }
-      }
-      for (const sh of shs) shapeOps(sh);
-      inkOps(list.filter(s => !s.n));
+        inkOps(list.filter(s => !s.n && lvOf(s) === lv));
+        for (const c of cds) {
+          if (P.paOf(c) !== lv) continue;
+          const on = open.has(c.id), r = on ? c.r1 : c.r0;
+          ops.push('q', `${rect(r)} W n`, '1 1 1 rg', `${rect(r)} f`);
+          paperOps([r[0], r[1], r[0] + r[2], r[1] + r[3]]);
+          const x0 = Math.max(r[0], clip[0]), y0 = Math.max(r[1], clip[1]), x1 = Math.min(r[0] + r[2], clip[2]), y1 = Math.min(r[1] + r[3], clip[3]);
+          if (x1 > x0 && y1 > y0) {
+            const next = new Set(open);
+            if (on) { next.delete(c.id); for (const d of cdDesc(c.id)) next.delete(d.id); } else next.add(c.id);
+            const to = P.idx.get([...next].sort().join());
+            if (to !== undefined) links.push({ r: [x0, y0, x1, y1], to });
+          }
+          await levelOps(c.id, [x0, y0, x1, y1]);
+          ops.push('Q', `q 0.6 0.63 0.78 RG ${f(1 / k)} w ${rect(r)} S Q`);
+        }
+      };
+      await levelOps('', [bx, by, bx + bw, by + bh]);
       function shapeOps(sh) {
         ops.push('q', `${rgb(sh.color)} RG ${rgb(sh.color)} rg`, `${f(sh.w)} w`);
         if (sh.kind === 'text' && sh.fill) {
@@ -5825,6 +5975,7 @@
           if (!n) return;
           const ws = s.ws;
           ops.push('q');
+          if (s.kc) ops.push(`${rect(s.kc)} W n`);       // a copy cut off at a card's edge
           if (s.tool === 'hl') ops.push('/GS1 gs');
           ops.push(`${rgb(s.tool === 'hl' ? hlTint(s.color) : s.color)} RG`, `${f(ws ? ws[0] : s.w)} w`, `${f(p[0])} ${f(p[1])} m`);
           if (n === 1) ops.push(`${f(p[0])} ${f(p[1])} l`);      // a dot: a round cap on a zero-length line
@@ -5841,8 +5992,15 @@
         }
       }
       const content = stream('', enc.encode(ops.join('\n')));
-      objs.push(enc.encode(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${f(PW)} ${f(PH)}] /Resources << /ExtGState << /GS1 3 0 R >> /Font << /F1 4 0 R /F2 5 0 R /F3 6 0 R >> /XObject << ${xo.join(' ')} >> >> /Contents ${content} 0 R >>`));
-      kids.push(objs.length);
+      // The links, on top of one another in drawing order (a card on an open card is over it).
+      const annots = links.map(({ r, to }) => {
+        const q = [(r[0] - bx) * k, PH - (r[3] - by) * k, (r[2] - bx) * k, PH - (r[1] - by) * k];
+        objs.push(enc.encode(`<< /Type /Annot /Subtype /Link /Rect [${q.map(f).join(' ')}] /Border [0 0 0] /Dest [${pageObj[to]} 0 R /Fit] >>`));
+        return objs.length + ' 0 R';
+      });
+      const xo = [...pics.values()].filter(Boolean).map(n => `/Im${n} ${n} 0 R`);
+      objs[pageObj[pi] - 1] = enc.encode(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${f(PW)} ${f(PH)}] /Resources << /ExtGState << /GS1 3 0 R >> /Font << /F1 4 0 R /F2 5 0 R /F3 6 0 R >> /XObject << ${xo.join(' ')} >> >> /Contents ${content} 0 R${annots.length ? ` /Annots [${annots.join(' ')}]` : ''} >>`);
+      kids.push(pageObj[pi]);
     }
     objs[1] = enc.encode(`<< /Type /Pages /Kids [${kids.map(n => n + ' 0 R').join(' ')}] /Count ${kids.length} >>`);
     const parts = [enc.encode('%PDF-1.4\n')];
@@ -5855,7 +6013,30 @@
     parts.push(enc.encode(`xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offs.map(o => String(o).padStart(10, '0') + ' 00000 n \n').join('') +
       `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${len}\n%%EOF\n`));
     download(new Blob(parts, { type: 'application/pdf' }), `classroom-${room}-${new Date().toISOString().slice(0, 10)}.pdf`);
-    toast(pages.length === 1 ? 'Saved 1 page as a PDF.' : `Saved ${pages.length} pages as a PDF.`);
+    toast((kids.length === 1 ? 'Saved 1 page as a PDF.' : `Saved ${kids.length} pages as a PDF.`) + (capped ? ' A page had too many cards to show every way they open, so some are left out.' : ''), capped ? 6000 : 3000);
+  }
+  // Every way the cards on one page can be open (each a list of the open cards' ids), all closed first. A card opens
+  // only on an open card (or the board). At most 64 ways a page.
+  function cardCombos(cds, paOf, cap = 64) {
+    const kids = new Map();
+    for (const c of cds) { const p = paOf(c); if (!kids.has(p)) kids.set(p, []); kids.get(p).push(c); }
+    let capped = false;
+    const ways = (p, d) => {
+      let all = [[]];
+      for (const c of kids.get(p) || []) {
+        const inner = d < 30 ? ways(c.id, d + 1) : [[]], next = [];
+        for (const w of all) {
+          if (next.length >= cap) { capped = true; break; }
+          next.push(w);
+          for (const i of inner) { if (next.length >= cap) { capped = true; break; } next.push([...w, c.id, ...i]); }
+        }
+        all = next;
+      }
+      return all;
+    };
+    const out = ways('', 0);
+    out.capped = capped;
+    return out;
   }
   // Text for a PDF string: plain characters only, with ( ) and \ escaped.
   const pdfText = t => String(t).replace(/[^\x20-\x7e]/g, '?').replace(/[()\\]/g, m => '\\' + m).slice(0, 2000);
@@ -6870,8 +7051,6 @@
     for (const o of (saved && saved.shapes) || []) { const s = cleanShape(o); if (s) shapes.set(s.id, s); }
     for (const o of (saved && saved.covers) || []) { const c = cleanCover(o); if (c) covers.set(c.id, c); }
     for (const o of (saved && saved.cards) || []) { const c = cleanCard(o); if (c) cards.set(c.id, c); }
-    cardMem = (Array.isArray(saved && saved.cardMem) ? saved.cardMem : []).filter(m => m && Array.isArray(m.ids) && m.ids.length && Array.isArray(m.other))
-      .map(m => ({ pg: clamp(Math.round(num(m.pg)), 0, MAX_PAGES - 1), ids: m.ids.map(String), rx: num(m.rx), ry: num(m.ry), other: m.other.filter(o => o && typeof o === 'object' && !o.on), opoly: cleanPoly(m.opoly) }));
     // Every layer something sits on is there.
     for (const o of [...strokes.values(), ...images.values(), ...shapes.values()]) if (o.ly && o.ly >= lyCount(o.pg)) { fillLys(); page.lys[o.pg] = o.ly + 1; }
     buildLivePanel();
@@ -7131,17 +7310,6 @@
     }
     const own = id => typeof id === 'string' && id.startsWith(st.sid + ':');
     switch (m.t) {
-      case 'cardink': {
-        const c = cards.get(String(m.id || ''));
-        if (!c || st.settings.paused || !st.settings.cardWrite) { if (c) hostSendTo(st, { t: 'card', c: cardWire(c) }); break; }
-        const back = !!m.back, side = back ? c.back : c.strokes;
-        const add = (Array.isArray(m.add) ? m.add : []).slice(0, 50).filter(o => o && typeof o === 'object' && own(o.id) && !o.on)
-          .map(o => ({ ...plain(mkStroke({ ...o, by: st.sid, pg: c.pg })) }));
-        const del = (Array.isArray(m.del) ? m.del : []).map(String).map(id => side.find(o => o.id === id)).filter(o => o && o.by === st.sid);
-        for (const o of add) delete o.ly;
-        cardInk(c.id, add, del, back);
-        break;
-      }
       case 'filltext': {
         const s = shapes.get(String(m.id || ''));
         if (!isFill(s)) break;
@@ -7166,20 +7334,24 @@
         save();
         break;
       }
-      case 'cardflip': {
+      case 'cardop': {
+        // A student opens or closes a card on their own screen (the cards on it close too).
         const c = cards.get(String(m.id || ''));
         if (!c) break;
-        if (st.settings.paused) { hostSendTo(st, { t: 'cardflip', id: c.id, flip: c.flip }); break; }
-        if (c.flip !== !!m.flip) { c.flip = !!m.flip; c.ft = now(); }
-        hostBroadcast({ t: 'cardflip', id: c.id, flip: c.flip }, st);
-        dirty = true; save();
+        const back = () => hostSendTo(st, { t: 'cardst', l: [c, ...cdDesc(c.id)].map(k => [k.id, k.ot, k.os]) });
+        if (st.settings.paused || st.settings.cardUse === false) { back(); break; }
+        const list = m.open ? [...cdAnc(c), c].map(k => [k, k.ot, true]) : [c, ...cdDesc(c.id)].map(k => [k, k.ot, false]);
+        cdApply(list);
+        hostBroadcast({ t: 'cardst', l: list.map(([k]) => [k.id, k.ot, k.os]) }, st);
+        save();
         break;
       }
-      case 'cardmv': {
-        const c = cards.get(String(m.id || ''));
-        if (!c || cardHeld === c.id || st.settings.paused) break;      // the teacher has hold of it: the teacher wins
-        c.dx = r2(clamp(num(m.dx), -1e5, 1e5)); c.dy = r2(clamp(num(m.dy), -1e5, 1e5));
-        hostBroadcast({ t: 'cardmv', id: c.id, dx: c.dx, dy: c.dy }, st);
+      case 'cardr1': {
+        const c = cards.get(String(m.id || '')), r = cleanRect(m.r1);
+        if (!c || !r) break;
+        if (st.settings.paused || st.settings.cardUse === false || !c.os || (act && act.kind === 'cdsize' && act.c === c)) { hostSendTo(st, { t: 'cardr1', id: c.id, r1: c.r1 }); break; }
+        c.r1 = cdFit(r, c);
+        hostBroadcast({ t: 'cardr1', id: c.id, r1: c.r1 }, st);
         dirty = true; save();
         break;
       }
@@ -7199,7 +7371,6 @@
           s.color = t.color;
         }
         strokes.set(s.id, s);
-        cardLiveCheck(s);
         hostBroadcast({ t: 'begin', s: plain(s) }, st);      // the other students see it too
         dirty = true; save();
         break;
@@ -7454,13 +7625,13 @@
     st.q = []; st.have = new Set(); st.loading = true;
     hostSendTo(st, { t: 'welcome', settings: st.settings, color: st.color, ptrs: showPtrs, pics: stuPicsAllowed(), cv: String(hostOpts.canvas || hostOpts.title || room), page: { cur: page.cur, count: page.count, paper: page.paper, lys: page.lys } });
     // Pictures first, so writing on them lands right: this page's first, then the rest.
+    for (const c of cards.values()) hostSendTo(st, { t: 'card', c: cardWire(c) });
     const pics = [...images.values()];
     await sendImgs(st, [...pics.filter(im => im.pg === page.cur), ...pics.filter(im => im.pg !== page.cur)]);
     if (st.conn !== conn) return;
     sendStrokes(m => hostSendTo(st, m), [...strokes.values()]);
     for (const s of shapes.values()) hostSendTo(st, { t: 'shape', s });
     for (const c of covers.values()) hostSendTo(st, { t: 'cover', c });
-    for (const c of cards.values()) hostSendTo(st, { t: 'card', c: cardWire(c) });
     if (tt) hostSendTo(st, { t: 'tt', s: ttWire() });
     for (const [id, m] of liveMsgs) { const im = images.get(id); if (im && im.live) hostSendTo(st, m); }
     hostSendTo(st, { t: 'time', tm: tmWire() });
@@ -7878,6 +8049,7 @@
       }
       const rr = g.map(q => q.ref || null);
       if (rr.some(Boolean)) Promise.all(rr).then(rs => { if (images.get(im.id) === im && im.srcs.length === rs.length) { im.refs = rs.map(r => (typeof r === 'string' ? r : null)); saveImages(); } }, () => {});
+      stampLv(im);
       images.set(im.id, im);
       imgNet.put(im);
       imgsChanged();
@@ -8287,7 +8459,6 @@
       shapes: [...shapes.values()].map(shCopy),
       covers: [...covers.values()],
       cards: [...cards.values()].map(cardWire),
-      cardMem: (cardMemTidy(), cardMem),
     };
   }
   async function doSave() {
@@ -8398,7 +8569,7 @@
     $('#ctl-locktools').addEventListener('change', e => setFor({ lockTools: e.target.checked }));
     $('#ctl-lockview').addEventListener('change', e => setFor({ lockView: e.target.checked }));
     $('#ctl-paused').addEventListener('change', e => setFor({ paused: e.target.checked }));
-    $('#ctl-cardwrite').addEventListener('change', e => setFor({ cardWrite: e.target.checked }));
+    $('#ctl-carduse').addEventListener('change', e => setFor({ cardUse: e.target.checked }));
     const withSel = fn => () => { const st = students.get(selected); if (st) fn(st); };
     $('#ctl-jump').addEventListener('click', withSel(findStudent));
     $('#show-ptrs').checked = showPtrs;
@@ -8440,7 +8611,7 @@
     const st = students.get(selected);
     if (!st) return;
     if (patch.tool) st.settings.tool = { ...st.settings.tool, ...patch.tool };
-    for (const k of ['lockTools', 'lockView', 'paused', 'cardWrite']) if (k in patch) st.settings[k] = patch[k];
+    for (const k of ['lockTools', 'lockView', 'paused', 'cardUse']) if (k in patch) st.settings[k] = patch[k];
     hostSendTo(st, { t: 'settings', settings: st.settings });
     refreshPanel();
     save();
@@ -8524,7 +8695,7 @@
     $('#ctl-locktools').checked = s.lockTools;
     $('#ctl-lockview').checked = s.lockView;
     $('#ctl-paused').checked = s.paused;
-    $('#ctl-cardwrite').checked = !!s.cardWrite;
+    $('#ctl-carduse').checked = s.cardUse !== false;
   }
 
   // =====================================================================
@@ -8726,7 +8897,7 @@
       case 'denied': leave('Not right now', `${TEACHER} didn't let you in this time. Check with ${TEACHER}, then try again.`); return;
       case 'kicked': leave('You have left the classroom', `${TEACHER} closed your spot on the board. Thanks for working with me!`); return;
       case 'add': for (const o of m.strokes || []) if (!strokes.has(o.id)) strokes.set(o.id, mkStroke(o)); break;
-      case 'begin': if (m.s && !strokes.has(m.s.id)) { const s = mkStroke(m.s); strokes.set(s.id, s); cardLiveCheck(s); } break;
+      case 'begin': if (m.s && !strokes.has(m.s.id)) { const s = mkStroke(m.s); strokes.set(s.id, s); } break;
       case 'pts': { const s = strokes.get(m.id); if (s) addPts(s, numArr(m.p), m.ws ? numArr(m.ws) : null); break; }
       case 'repts': { const s = strokes.get(m.id); if (s) { setW(s, m.w); setPts(s, numArr(m.p), m.ws ? numArr(m.ws) : null); } break; }
       case 'move': moveStrokes((m.ids || []).map(id => strokes.get(id)).filter(Boolean), num(m.dx), num(m.dy)); break;
@@ -8814,35 +8985,25 @@
       case 'uncover': { const c = covers.get(String(m.id || '')); if (c) { covers.delete(c.id); coverFades.set(c.id, { c, t0: now() }); } break; }
       case 'card': {
         const c = cleanCard(m.c), was = c && cards.get(c.id);
-        if (c) { if (was) c.ft = was.flip !== c.flip ? now() : was.ft; cards.set(c.id, c); }
+        if (!c) break;
+        if (was) { was.pg = c.pg; was.pa = c.pa; was.r0 = c.r0; was.r1 = c.r1; cdApply([[was, c.ot, c.os]]); }
+        else { cards.set(c.id, c); if (cdOpen(c)) c.anim = { from: c.r0, t0: now() }; }
         break;
       }
-      case 'cardflip': {
-        const c = cards.get(String(m.id || ''));
-        if (c && c.flip !== !!m.flip) { c.flip = !!m.flip; c.ft = now(); }
+      case 'cardst': cardStates(m.l); break;
+      case 'cardr1': {
+        const c = cards.get(String(m.id || '')), r = cleanRect(m.r1);
+        if (!c || !r) break;
+        c.r1 = cdFit(r, c);
+        if (act && act.kind === 'cdsize' && act.c === c) act = { kind: 'none', pid: act.pid };     // the teacher wins
         break;
       }
-      case 'cardpoly': {
-        const c = cards.get(String(m.id || '')), p = cleanPoly(m.poly), bp = cleanPoly(m.bpoly);
-        if (c && p && bp) {
-          if (m.anim) c.sz = { from: sidePoly(c).slice(), t0: now() };     // the teacher dropping it: it goes back to size first
-          c.poly = p; c.bpoly = bp;
-        }
-        break;
-      }
-      case 'carddel': for (const id of m.ids || []) cards.delete(String(id)); break;
+      case 'lvset': lvSet(cleanKey(m.to), m); break;
+      case 'carddel': for (const id of m.ids || []) cards.delete(String(id)); if (cardMenu && !cards.has(cardMenu.id)) cardMenuHide(); break;
       case 'tt': {
         const s = m.s, ok = v => Number.isInteger(v) && v >= 0 && v <= 12, n = v => Number.isFinite(v);
         ttShow(s && ok(s.a) && ok(s.b) && Number.isInteger(s.pg) && n(s.x) && n(s.y) && s.w > 0 && s.h > 0
           ? { pg: s.pg, x: s.x, y: s.y, w: s.w, h: s.h, a: s.a, b: s.b, flip: !!s.flip } : null);
-        break;
-      }
-      case 'cardmv': {
-        const c = cards.get(String(m.id || ''));
-        if (!c) break;
-        c.dx = r2(clamp(num(m.dx), -1e5, 1e5)); c.dy = r2(clamp(num(m.dy), -1e5, 1e5));
-        // The teacher moved the card this student is holding: the teacher wins.
-        if (act && act.kind === 'card' && act.c === c) act = { kind: 'none', pid: act.pid };
         break;
       }
       case 'lvf': { const im = images.get(m.id); if (im && im.live && typeof m.src === 'string' && SRC_RE.test(m.src)) setLiveFrame(m.id, m.src); break; }
@@ -8874,7 +9035,7 @@
     if (locks.share && !wasShare) toast(`${TEACHER} is writing with you. You can erase what ${TEACHER} writes now.`, 5000);
     locks.tools = !!s.lockTools;
     locks.view = !!s.lockView;
-    locks.cardWrite = !!s.cardWrite;
+    locks.cardUse = s.cardUse !== false;
     locks.paused = !!s.paused;
     if (s.tool) {
       me.tool = STUDENT_TOOLS.includes(s.tool.type) ? s.tool.type : 'pen';
@@ -9064,7 +9225,7 @@
         <button type="button" data-tool="laser" aria-label="Laser pointer" title="Laser pointer (L)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg></button>
         <button type="button" data-tool="select" aria-label="Select writing" title="Select writing and math (S): drag a box (or draw a loop) around it, then drag, turn or resize it"><svg viewBox="0 0 24 24"><rect x="2.5" y="3" width="13" height="10.5" rx="1" stroke-dasharray="2.2 2.4"/><path d="M14.6 13.6l3.5 1.3 4.2 4.2a1.5 1.5 0 01-2.1 2.1l-4.2-4.2z"/><path d="M18.1 14.9l-2.1 2.1"/></svg></button>
         <button type="button" data-tool="win" aria-label="Window tool" title="Move, size and crop pictures, PDFs and shared tabs, and use widgets (W)"><svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="15" height="12" rx="1.5"/><path d="M3 8.5h15"/><path d="M14.5 14.5l6 6M20.5 16.5v4h-4"/></svg></button>
-        <button type="button" data-tool="card" class="host-only" aria-label="Cards" title="Cards: box writing to make a card you can both drag. Tap a card for its choices, or the page for all of them"><svg viewBox="0 0 24 24"><rect x="7" y="3.6" width="13.4" height="10.4" rx="2"/><path d="M4 8.2v9.6a2 2 0 002 2h11.2"/></svg></button>
+        <button type="button" data-tool="card" class="host-only" aria-label="Cards" title="Cards: drag a box round part of the board to make a card with room round it. Tap a card to open, close or delete it"><svg viewBox="0 0 24 24"><rect x="7" y="3.6" width="13.4" height="10.4" rx="2"/><path d="M4 8.2v9.6a2 2 0 002 2h11.2"/></svg></button>
         <button type="button" data-tool="skill" class="host-only" aria-label="Skill check" title="Skill check: mark the problem, then each step" hidden><svg viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/></svg></button>
         <button type="button" data-tool="hand" aria-label="Move the board" title="Move the board (V, or hold Space)"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/></svg></button>
       </div>
@@ -9085,23 +9246,16 @@
       <button type="button" data-k="discard" class="sk-m-x">Discard</button>
     </div>
 
-    <div id="card-menu" class="skill-menu card-menu host-only" role="menu" aria-label="Cards" hidden>
+    <div id="card-menu" class="skill-menu card-menu host-only" role="menu" aria-label="Card" hidden>
       <p class="card-m-t"></p>
-      <button type="button" data-k="flip" class="card-m-flip">Flip this card</button>
-      <button type="button" data-k="drop" class="card-m-drop"></button>
-      <button type="button" data-k="back" class="card-m-back"></button>
-      <button type="button" data-k="x" class="sk-m-x">Close</button>
+      <button type="button" data-k="open" class="card-m-open">Open it</button>
+      <button type="button" data-k="del" class="card-m-del" title="What is on it goes back on the board">Delete card</button>
+      <button type="button" data-k="x" class="sk-m-x">Never mind</button>
     </div>
 
     <div id="style-pop" class="pop" hidden>
       <div id="swatches" class="swatches" aria-label="Colour"></div>
       <div id="sizes" class="sizes" aria-label="Thickness"></div>
-    </div>
-
-    <div id="card-pop" class="pop sel-pop host-only" hidden>
-      <div class="region-pick" role="group" aria-label="Make cards with">
-        <button type="button" data-region="box">Box</button><button type="button" data-region="free">Free form</button>
-      </div>
     </div>
 
     <div id="sel-pop" class="pop sel-pop" hidden>
@@ -9246,7 +9400,7 @@
           <label class="toggle"><input type="checkbox" id="ctl-locktools"> Lock their tools</label>
           <label class="toggle"><input type="checkbox" id="ctl-lockview"> Lock their view (only you move it)</label>
           <label class="toggle"><input type="checkbox" id="ctl-paused"> Pencils down (pause their pen)</label>
-          <label class="toggle"><input type="checkbox" id="ctl-cardwrite"> They can write on cards</label>
+          <label class="toggle"><input type="checkbox" id="ctl-carduse"> They can open and resize cards</label>
         </div>
         <div class="ctl-card">
           <div class="ctl-label">Actions</div>
