@@ -146,7 +146,7 @@
               <!-- Drawn by teach.js: skill checks in any classroom with no tag yet -->
               <section id="untagged" class="card home-card" aria-labelledby="untagged-h" hidden>
                 <div class="card-top"><h2 id="untagged-h">Skills to tag</h2><span id="untagged-n" class="count-badge"></span></div>
-                <p id="untagged-note" class="muted card-note">Skill checks from every classroom with no tags yet. Click one to tag it.</p>
+                <p id="untagged-note" class="muted card-note">Skill checks from every classroom with no tags yet. Click one to tag it, then press Submit.</p>
                 <p id="untagged-done" class="untagged-done" hidden>All skills tagged.</p>
                 <ul id="untagged-list" class="sk-list untagged-list"></ul>
               </section>
@@ -609,6 +609,12 @@
   <dialog id="sk-dlg" class="sk-dlg" aria-label="Skill check">
     <div class="pv-head"><h2>Skill check</h2><button id="sk-dlg-close" type="button" class="x" aria-label="Close">×</button></div>
     <div id="sk-dlg-body"></div>
+    <div class="sk-dlg-foot"><button id="sk-dlg-submit" type="button" class="btn">Submit</button></div>
+  </dialog>
+  <!-- One strength, growth or weakness: its problems and steps -->
+  <dialog id="tag-dlg" class="sk-dlg tag-dlg" aria-labelledby="tag-dlg-title">
+    <div class="pv-head"><h2 id="tag-dlg-title"></h2><button id="tag-dlg-close" type="button" class="x" aria-label="Close">×</button></div>
+    <div id="tag-dlg-body"></div>
   </dialog>
   <!-- A captured picture, large -->
   <dialog id="lv-dlg" class="lv-dlg" aria-labelledby="lv-title">

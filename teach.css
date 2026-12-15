@@ -276,6 +276,40 @@ a.canvas-card{color:inherit;text-decoration:none}
 .tag-chip.t-grow{background:#fbf0c9}
 .tag-chip.t-weak{background:#fbe1e3}
 .side-panel .trait{grid-template-columns:1fr}
+/* Above the rows: look for a tag, which tags, and their order. Tags from skill checks have a dashed edge. */
+.trait-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.trait-q{flex:1 1 140px;min-width:0;padding:5px 9px;border:1px solid var(--line);border-radius:8px;font:inherit;font-size:14px;background:var(--card);color:var(--ink)}
+.trait-sel{padding:5px 8px;border:1px solid var(--line);border-radius:8px;font:inherit;font-size:13px;background:var(--card);color:var(--ink)}
+.trait-rows{display:flex;flex-direction:column;gap:8px}
+.trait .tag-chip{border:1px solid transparent}
+.trait .tag-chip.auto{border-style:dashed;background:var(--card)}
+.trait .tag-chip.auto.t-str{border-color:#3d9a63}
+.trait .tag-chip.auto.t-grow{border-color:#c89a1a}
+.trait .tag-chip.auto.t-weak{border-color:#d0606d}
+.trait .tag-chip{max-width:100%}
+/* A tag with skill-check data: its name, and under it the share correct, fixed and mistakes */
+.trait .tag-chip.has-pc{display:inline-grid;grid-template-columns:minmax(0,auto) auto;column-gap:4px;padding:3px 4px 3px 10px;border-radius:10px;line-height:1.3}
+.has-pc .trait-name{grid-column:1;grid-row:1}
+.has-pc>.more{grid-column:2;grid-row:1/3;align-self:center}
+/* A tag in these rows: click it to see its problems and steps, drag it to another row, ⋯ for the rest */
+.trait .tag-chip{cursor:grab}
+.trait .tag-chip.dragging{opacity:.4}
+.trait-name{cursor:pointer;border-radius:4px}
+.trait-name:hover{text-decoration:underline}
+.trait-name:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.trait .tag-chip .more-btn{width:22px;height:22px;padding:0 0 3px;border-radius:50%;font-size:15px}
+.trait .tag-chip .more-menu{cursor:auto;line-height:1.3}
+.trait .tag-chip .more-item{width:100%;height:auto;padding:8px 10px;border-radius:8px;color:var(--ink);font-size:14px}
+.trait .tag-chip .more-item:hover,.trait .tag-chip .more-item:focus-visible{background:var(--soft);color:var(--ink)}
+.trait .tag-chip .more-item.danger{color:var(--danger,#b3261e)}
+.trait.drop-on .tag-input{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
+.tp-moved{color:var(--muted);font-weight:500;font-style:italic}
+.trait-pc{grid-column:1;grid-row:2;display:flex;flex-wrap:wrap;column-gap:6px;font-size:11px;font-weight:600;font-variant-numeric:tabular-nums}
+.tp-ok{color:#1f7a45}.tp-fix{color:#9a6b00}.tp-miss{color:#b5404f}
+html[data-theme=dark] .auto .tp-ok{color:#6fd09a}html[data-theme=dark] .auto .tp-fix{color:#e6c35a}html[data-theme=dark] .auto .tp-miss{color:#f08a97}
+.trait-none{font-size:13px}
+.trait-foot{margin:0;font-size:12.5px}
+.trait-foot .link-btn{font-size:12.5px}
 
 /* Skill checks */
 .k-ok{--k:#2a9d55;--k-soft:#e3f5ea}
@@ -323,11 +357,6 @@ a.canvas-card{color:inherit;text-decoration:none}
 .sk-bar{display:flex;height:5px;border-radius:3px;overflow:hidden;background:var(--soft)}
 .sk-bar span{background:var(--k)}
 .sk-body h4{margin:14px 0 6px;font-size:15px}
-.sk-review{padding:12px;border:2px dashed #d9a400;border-radius:10px;background:#fffbea;display:flex;flex-direction:column;gap:8px}
-.sk-review h4{margin:0}
-.sk-review p{margin:0;font-size:13px}
-.sk-review .sk-problem{max-width:420px}
-.sk-rv-row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .sk-next:disabled{opacity:.45;cursor:default}
 .sk-graph-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .sk-graph-head h4{margin-right:auto}
@@ -352,6 +381,12 @@ a.canvas-card{color:inherit;text-decoration:none}
 .sk-dlg .pv-head h2{flex:1;margin:0;font-size:22px}
 #sk-dlg-body{display:flex;flex-direction:column;gap:10px;align-items:flex-start;padding:14px 20px 20px;overflow:auto}
 #sk-dlg-body .sk-edit{align-self:stretch}
+.sk-review{display:flex;flex-direction:column;gap:6px;min-width:0}
+.sk-review[hidden]{display:none}
+.sk-review .sk-sub-head{gap:8px;margin:0}
+.sk-review h4{margin:0}
+.sk-review .card-note{margin:0}
+.sk-dlg-foot{position:sticky;bottom:0;display:flex;justify-content:flex-end;padding:12px 20px;background:var(--card);border-top:1px solid var(--line)}
 .sk-dlg .sk-problem img{max-height:380px}
 .big-pic{max-width:94vw;max-height:92vh;padding:8px;border:0;border-radius:10px;background:var(--card);cursor:zoom-out}
 .big-pic img{display:block;max-width:calc(94vw - 16px);max-height:calc(92vh - 16px);object-fit:contain}
@@ -460,7 +495,6 @@ a.canvas-card{color:inherit;text-decoration:none}
 /* ---------- Dark ---------- */
 html[data-theme=dark] .dash-top,html[data-theme=dark] .dash-list{background:var(--card)}
 html[data-theme=dark] .import-bar{background:#3a3220;border-color:#5a4c2a}
-html[data-theme=dark] .sk-review{background:#2f2a1a}
 html[data-theme=dark] .sk-grid{stroke:#34324a}
 html[data-theme=dark] .sk-axis{stroke:#6b6880}
 html[data-theme=dark] .sk-lab{fill:#aeabc0}
@@ -564,7 +598,7 @@ html[data-theme=dark] .class-row:hover{box-shadow:0 3px 10px rgba(0,0,0,.35)}
    A navy-to-plum rail of icons on the left, a white column of classrooms, and white cards on a soft mist page.
    No top bar: Home opens with the date, a greeting and the day's quote. Magenta is the colour for the main
    buttons and the selected classroom's edge; navy for headings. The board keeps its own colours. */
-html:not([data-theme=dark]) :is(#dash,#preview,#sk-dlg,#big-pic){--soft:#f4f3f9;--card:#fff;--line:#ebe9f3;--sel:#f1f0fb;--sel-line:#d6d3ee;--head:#232b6b}
+html:not([data-theme=dark]) :is(#dash,#preview,#sk-dlg,#tag-dlg,#big-pic){--soft:#f4f3f9;--card:#fff;--line:#ebe9f3;--sel:#f1f0fb;--sel-line:#d6d3ee;--head:#232b6b}
 html[data-theme=dark] #dash{--head:var(--ink)}
 :root{--rtn-magenta:#980453}
 html[data-theme=dark]{--rtn-magenta:#d9468f}
@@ -1110,26 +1144,12 @@ html[data-theme=dark] .qt-check.on{background:rgba(70,170,110,.18);color:#8fd6a8
 .cg-sec .toggle{display:flex;margin:8px 0 2px}
 .cg-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:14px}
 /* ---------- tagging a problem and its steps, in the yellow box ---------- */
-.sk-rv-grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:12px;align-items:start}
-.sk-rv-grid .sk-problem{max-width:none;width:100%}
-.sk-rv-ptags{display:flex;flex-direction:column;gap:6px}
-.sk-rv-lab{font-size:13px;font-weight:700;color:var(--muted)}
-.sk-rv-steps{list-style:none;margin:0;padding:0 4px 0 0;display:flex;flex-direction:column;gap:8px;max-height:340px;overflow:auto}
-.sk-rv-step{display:grid;grid-template-columns:minmax(90px,150px) minmax(0,1fr);gap:10px;align-items:start;padding:8px;border-radius:8px;background:var(--card);border-left:4px solid var(--k,var(--line))}
-.sk-rv-spic{padding:0;border:1px solid var(--line);border-radius:6px;background:#fff;cursor:zoom-in;overflow:hidden}
-.sk-rv-spic img{display:block;width:100%;height:auto;max-height:110px;object-fit:contain}
-.sk-rv-sside{display:flex;flex-direction:column;gap:4px;min-width:0}
-.sk-rv-none{padding:6px 0}
 .untagged-done{margin:4px 0 0;font-weight:600;color:#2a9d55}
-@media(max-width:560px){.sk-rv-grid{grid-template-columns:1fr}}
 .rp-del{position:absolute;top:10px;left:10px;padding:1px 8px;border:1px solid var(--line);border-radius:999px;background:rgba(255,255,255,.95);font-size:12px;font-weight:600;color:var(--danger);cursor:pointer;opacity:0;transition:opacity .15s}
 .rp-items li:hover .rp-del,.rp-del:focus-visible{opacity:1}
 @media(hover:none){.rp-del{opacity:1}}
 html[data-theme=dark] .rp-del{background:rgba(32,31,43,.92)}
 /* In a narrow card the review box stacks: each picture full width, its tag box under it. */
-.sk-review{container-type:inline-size;min-width:0}
-.sk-rv-ptags .tag-input,.sk-rv-sside .tag-input{min-width:0}
-@container (max-width:440px){.sk-rv-grid{grid-template-columns:1fr}.sk-rv-step{grid-template-columns:1fr}.sk-rv-spic img{max-height:140px}}
 /* notes on mistakes */
 .sk-note{width:100%;min-height:44px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font:inherit;font-size:13px;resize:vertical}
 .sk-note::placeholder{color:var(--muted)}
@@ -1196,3 +1216,28 @@ html[data-theme=dark] .rp-del{background:rgba(32,31,43,.92)}
 .wg-size input{width:100%;accent-color:#232b6b}
 .wg-size output{font-size:12.5px;color:var(--muted, #7d7a90);text-align:right}
 .wg-axes input{min-width:0;padding:6px 9px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font:inherit;font-size:14px}
+
+/* One strength, growth or weakness in a large window: its problems and steps, then one problem with all its steps */
+.tag-dlg{width:min(1000px,96vw)}
+#tag-dlg-body{display:flex;flex-direction:column;gap:10px;max-height:calc(90vh - 64px);padding:14px 20px 20px;overflow:auto}
+.tw-sum{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:0;font-size:14px}
+.tw-pc{font-size:14px;gap:10px}
+.tw-h{margin:8px 0 0;font-size:16px}
+.tw-grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+.tw-card{display:flex;flex-direction:column;gap:3px;width:100%;height:100%;padding:6px 8px 8px;border:1px solid var(--line);border-left:5px solid var(--k);border-radius:10px;background:var(--k-soft);color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.tw-card:hover{box-shadow:0 2px 10px rgba(40,30,90,.14)}
+.tw-card img{display:block;width:100%;height:150px;margin-bottom:3px;border-radius:6px;background:var(--card);object-fit:contain}
+.tw-meta{margin:0;font-size:13.5px;font-weight:700}
+.tw-sub{font-size:12.5px}
+.tw-note{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;font-size:13px;white-space:pre-wrap}
+.tw-top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.tw-prob{display:flex;flex-direction:column;gap:8px;padding:8px;border:1px solid var(--line);border-left:5px solid var(--k);border-radius:10px;background:var(--k-soft)}
+.tw-prob .sk-problem img{max-height:420px}
+.tag-chip.tw-on{box-shadow:0 0 0 2px var(--accent);font-weight:700}
+.tw-prob .tag-input,.tw-side .tag-input{align-self:stretch;min-width:0}
+.tw-steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.tw-step{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:10px;padding:8px;border:1px solid var(--line);border-left:5px solid var(--k);border-radius:10px;background:var(--k-soft)}
+.tw-step.tw-hit{box-shadow:0 0 0 3px var(--accent)}
+.tw-step .sk-step-pic img{max-height:280px}
+.tw-side{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-width:0;font-size:14px}
+@media (max-width:640px){.tw-step{grid-template-columns:1fr}}

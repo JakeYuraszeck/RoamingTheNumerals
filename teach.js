@@ -248,6 +248,9 @@
       lessons: Array.isArray(c.lessons) ? c.lessons.filter(l => l && l.start > 0) : [],
       facts: tidyFacts(c.facts),
       traits: Object.fromEntries(['str', 'grow', 'weak'].map(k => [k, c.traits && Array.isArray(c.traits[k]) ? c.traits[k].map(cleanTag).filter(Boolean) : []])),
+      // When each of those went in ('str|fractions' -> time), and the skill-check tags you moved to another row.
+      traitAt: Object.fromEntries(Object.entries(c.traitAt && typeof c.traitAt === 'object' ? c.traitAt : {}).filter(([, v]) => typeof v === 'number' && v > 0)),
+      traitMove: Object.fromEntries(Object.entries(c.traitMove && typeof c.traitMove === 'object' ? c.traitMove : {}).filter(([, v]) => ['str', 'grow', 'weak'].includes(v))),
     };
   }
   // To-dos added on Home that belong to no classroom ("Main"), and RTNC ideas: kept in main.json.
@@ -1327,8 +1330,10 @@
     sug.hidden = true;
     let opts = [], hi = -1, typed = '';
     const draw = () => {
+      // o.chips: chips of the caller's own (it gets this draw, to call after a change it makes).
+      if (o.chips) { chips.replaceChildren(...o.chips(draw)); return; }
       chips.replaceChildren(...get().map(t => {
-        const ch = el('span', { class: 'tag-chip' + (o.chip ? ' ' + o.chip : '') }, t);
+        const ch = el('span', { class: 'tag-chip' + (o.chip ? ' ' + o.chip : '') + (o.chipCls && o.chipCls(t) ? ' ' + o.chipCls(t) : '') }, t);
         // Out of the Tab order, so Tab goes from box to box (Backspace in an empty box removes the last tag).
         const x = el('button', { type: 'button', 'aria-label': `Remove ${t}`, title: 'Remove', tabindex: '-1' }, '×');
         x.addEventListener('click', () => { set(get().filter(v => tagKey(v) !== tagKey(t))); draw(); });
@@ -1398,7 +1403,7 @@
         e.preventDefault(); e.stopPropagation();
         if (hi >= 0) { inp.value = typed; hi = -1; render(); } else hideSug();
       }
-      else if (e.key === 'Backspace' && !inp.value && get().length) { set(get().slice(0, -1)); draw(); }
+      else if (e.key === 'Backspace' && !inp.value && get().length && !o.keepOnBackspace) { set(get().slice(0, -1)); draw(); }
     });
     inp.addEventListener('input', () => { typed = inp.value; showSug(); });
     inp.addEventListener('focus', () => { typed = inp.value; showSug(); });
@@ -1714,14 +1719,336 @@
   const moveIn = (arr, from, to) => { const [x] = arr.splice(from, 1); arr.splice(to, 0, x); };
 
   // ---------- strengths, growths and weaknesses ----------
+  // Each row has two kinds of tag. Yours: typed in, kept in c.traits (and the day each went in, in c.traitAt).
+  // The skill checks': worked out afresh from the steps each time (never saved), so a refresh can't take yours away
+  // or put a tag in twice. Each tag counts as correct, corrected or mistake: once for every step tagged with it, and
+  // once for every problem tagged with it (correct if every step was; otherwise corrected if more of its mistakes
+  // were corrected than not, else mistake). Its row is whichever share is biggest: correct is a strength, corrected
+  // is growing, mistake is a weakness; a tie goes to the lower row. One count is enough.
+  // Any tag can be dragged to another row, only for your own order: yours moves with it, and a skill-check tag stays
+  // where you put it (c.traitMove: tagKey -> row) until its ⋯ menu puts it back where the skill checks place it.
   const TRAITS = [['str', 'Strengths', 't-str'], ['grow', 'Growths', 't-grow'], ['weak', 'Weaknesses', 't-weak']];
+  const TRAIT_OF = { ok: 'str', fix: 'grow', miss: 'weak' };
+  const traitLabel = k => (TRAITS.find(t => t[0] === k) || [k, k])[1];
+  // How a whole problem went: correct if every step was; otherwise corrected if more of its mistakes were, else mistake.
+  const probKind = k => { const n = countSteps(k); return !n.fix && !n.miss ? 'ok' : n.fix > n.miss ? 'fix' : 'miss'; };
+  // tagKey -> { tag, ok, fix, miss, total, last, kind }: how it went, and the row the skill checks put it in.
+  function traitStats(S) {
+    const m = new Map();
+    const count = (t, kind, date) => {
+      const key = tagKey(t);
+      if (!m.has(key)) m.set(key, { tag: t, ok: 0, fix: 0, miss: 0, total: 0, last: '' });
+      const r = m.get(key);
+      r[kind]++; r.total++;
+      if ((date || '') > r.last) r.last = date || '';
+    };
+    for (const k of S ? S.checks : []) {
+      for (const s of k.steps) for (const t of new Map(s.tags.map(t => [tagKey(t), t])).values()) count(t, s.kind, k.date);
+      if (!k.steps.length || !k.tags.length) continue;
+      const kind = probKind(k);
+      for (const t of new Map(k.tags.map(t => [tagKey(t), t])).values()) count(t, kind, k.date);
+    }
+    // The biggest share wins; on a tie the lower row (mistake, then corrected, then correct).
+    for (const r of m.values()) r.kind = TRAIT_OF[['miss', 'fix', 'ok'].reduce((a, b) => (r[b] > r[a] ? b : a))];
+    return m;
+  }
+  const pctTxt = (r, k) => `${Math.round((r[k] / Math.max(1, r.total)) * 100)}%`;
+  // The three shares, coloured: 50% ✓ 25% fixed 25% ✗.
+  function pctLine(r, cls = 'trait-pc') {
+    const pc = el('span', { class: cls, 'aria-label': `${pctTxt(r, 'ok')} correct, ${pctTxt(r, 'fix')} corrected, ${pctTxt(r, 'miss')} mistakes` });
+    pc.append(el('span', { class: 'tp-ok' }, `${pctTxt(r, 'ok')} ✓`), el('span', { class: 'tp-fix' }, `${pctTxt(r, 'fix')} fixed`), el('span', { class: 'tp-miss' }, `${pctTxt(r, 'miss')} ✗`));
+    return pc;
+  }
+  const traitAtKey = (k, t) => k + '|' + tagKey(t);
+  const isoMs = iso => { const [y, m, d] = String(iso || '').split('-').map(Number); return y ? new Date(y, m - 1, d).getTime() : 0; };
+  // Where a skill-check tag shows: where you moved it, or else where the skill checks place it.
+  const autoRow = (c, key, r) => (c.traitMove && c.traitMove[key]) || r.kind;
+  // One row's tags, yours and the skill checks' together (a tag in both shows once, as yours).
+  function traitItems(c, k, stats) {
+    const out = [], mine = new Set();
+    for (const t of c.traits[k]) {
+      const key = tagKey(t), r = stats.get(key) || null, auto = !!r && autoRow(c, key, r) === k;
+      mine.add(key);
+      out.push({ tag: t, mine: true, auto, moved: auto && r.kind !== k, r, at: c.traitAt[traitAtKey(k, t)] || 0 });
+    }
+    for (const [key, r] of stats) if (autoRow(c, key, r) === k && !mine.has(key)) out.push({ tag: r.tag, mine: false, auto: true, moved: r.kind !== k, r, at: isoMs(r.last) });
+    return out;
+  }
+  // The tags of each row as plain text (for the lesson view).
+  const traitTags = (c, k, stats) => traitItems(c, k, stats).map(i => i.tag);
+  // A tag to another row: yours goes with it; a skill-check tag stays there (or, back in its own row, forgets the move).
+  function moveTrait(c, i, from, to) {
+    if (from === to) return;
+    const key = tagKey(i.tag);
+    if (i.mine) {
+      c.traits[from] = c.traits[from].filter(t => tagKey(t) !== key);
+      if (!c.traits[to].some(t => tagKey(t) === key)) c.traits[to].push(i.tag);
+      const at = c.traitAt[traitAtKey(from, key)];
+      delete c.traitAt[traitAtKey(from, key)];
+      if (at && !c.traitAt[traitAtKey(to, key)]) c.traitAt[traitAtKey(to, key)] = at;
+    }
+    if (i.auto) { if (i.r.kind === to) delete c.traitMove[key]; else c.traitMove[key] = to; }
+    saveSoon(c);
+  }
+  // How the tags are shown, on every page: from where, and in what order (the words to look for are per page).
+  let traitView = { src: 'all', sort: 'az' };
+  try { traitView = { ...traitView, ...JSON.parse(localStorage.getItem('rtn-teach-traits') || '{}') }; } catch { /* the default */ }
+  const TRAIT_SRC = [['all', 'All tags'], ['auto', 'From skill checks'], ['mine', 'Added by me']];
+  const TRAIT_SORT = {
+    az: ['A to Z', () => 0],
+    new: ['Newest first', (a, b) => b.at - a.at],
+    often: ['Most often', (a, b) => (b.r ? b.r.total : 0) - (a.r ? a.r.total : 0)],
+  };
+  const TRAIT_TYPE = 'application/x-rtn-trait';
+  const traitBoxes = new Set();
+  let traitDrag = null;                    // { c, i, from }: the tag being dragged
+  function traitTip(i) {
+    const r = i.r, bits = [];
+    if (i.mine) bits.push(i.at ? `Added by you on ${dateText(i.at)}.` : 'Added by you.');
+    if (r) bits.push(`Skill checks: ${r.ok} correct, ${r.fix} corrected, ${r.miss} mistake${r.miss === 1 ? '' : 's'} (tagged steps and whole problems)${r.last ? `, last on ${dayText(r.last)}` : ''}.`);
+    if (i.moved) bits.push(`You moved it here; the skill checks put it in ${traitLabel(r.kind)}.`);
+    else if (i.auto && !i.mine) bits.push('Filled in from the skill checks.');
+    bits.push('Click to see its problems and steps; drag to move it.');
+    return bits.join(' ');
+  }
+  // A ⋯ menu in these rows sits over everything, beside its button (the Notes panel on a board is narrow and
+  // scrolls, and would cut it off). Scrolling anywhere closes it.
+  function placeMenu(wrap) {
+    const m = wrap.querySelector('.more-menu');
+    if (m.hidden) return;
+    const b = wrap.querySelector('.more-btn').getBoundingClientRect();
+    m.classList.remove('up');
+    Object.assign(m.style, { position: 'fixed', right: 'auto', bottom: 'auto', top: '0px', left: '0px' });
+    const w = m.offsetWidth, h = m.offsetHeight;
+    m.style.left = `${Math.max(8, Math.min(b.right - w, innerWidth - w - 8))}px`;
+    m.style.top = `${b.bottom + 6 + h > innerHeight - 8 ? Math.max(8, b.top - 6 - h) : b.bottom + 6}px`;
+    const off = () => { removeEventListener('scroll', off, true); if (!m.hidden) closeMenus(); };
+    addEventListener('scroll', off, true);
+  }
+  // The rows, with a bar above to look for a tag, show only yours or the skill checks', and put them in order.
   function renderTraits(box, c) {
-    box.replaceChildren(...TRAITS.map(([k, label, cls]) => {
-      const row = el('div', { class: 'trait ' + cls });
-      row.append(el('span', { class: 'trait-label' }, label),
-        tagInput(() => c.traits[k], v => { c.traits[k] = v; saveSoon(c); }, { c, chip: cls, label: `Add a tag to ${label.toLowerCase()}`, placeholder: 'Add a tag…' }));
-      return row;
-    }));
+    if (!c.traitAt || typeof c.traitAt !== 'object') c.traitAt = {};
+    if (!c.traitMove || typeof c.traitMove !== 'object') c.traitMove = {};
+    traitBoxes.add(box);
+    box.traitClass = c;
+    box.traitStale = false;
+    const st = { q: '', stats: traitStats(skillSets.get(c.code)) };
+    const bar = el('div', { class: 'trait-bar' });
+    const q = el('input', { type: 'search', class: 'trait-q', placeholder: 'Look for a tag…', 'aria-label': 'Look for a strength, growth or weakness', maxlength: '40' });
+    const src = el('select', { class: 'trait-sel', 'aria-label': 'Which tags to show' });
+    for (const [v, label] of TRAIT_SRC) src.append(el('option', { value: v }, label));
+    const sort = el('select', { class: 'trait-sel', 'aria-label': 'Order of the tags' });
+    for (const [v, [label]] of Object.entries(TRAIT_SORT)) sort.append(el('option', { value: v }, label));
+    if (!TRAIT_SORT[traitView.sort]) traitView.sort = 'az';
+    if (!TRAIT_SRC.some(s => s[0] === traitView.src)) traitView.src = 'all';
+    src.value = traitView.src;
+    sort.value = traitView.sort;
+    bar.append(q, src, sort);
+    const rows = el('div', { class: 'trait-rows' });
+    const foot = el('p', { class: 'muted trait-foot' }, 'Dashed tags come from the skill checks: each goes where its biggest share is. Drag any tag to another row; ⋯ puts a moved one back. Click a tag to see its problems and steps.');
+    const keepView = () => { localStorage.setItem('rtn-teach-traits', JSON.stringify(traitView)); drawRows(); };
+    q.addEventListener('input', () => { st.q = q.value; drawRows(); });
+    q.addEventListener('keydown', e => { if (e.key === 'Escape' && q.value) { e.preventDefault(); e.stopPropagation(); q.value = st.q = ''; drawRows(); } });
+    src.addEventListener('change', () => { traitView.src = src.value; keepView(); });
+    sort.addEventListener('change', () => { traitView.sort = sort.value; keepView(); });
+    const chipOf = (k, cls, i) => {
+      const ch = el('span', { class: `tag-chip ${cls}${i.mine ? '' : ' auto'}${i.r ? ' has-pc' : ''}`, title: traitTip(i), draggable: 'true' });
+      const name = el('span', { class: 'trait-name', role: 'button', tabindex: '0', 'aria-label': `${i.tag}: see its problems and steps` }, i.tag);
+      name.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openTagWindow(c, i.tag); } });
+      ch.append(name);
+      if (i.r) {
+        const pc = pctLine(i.r);
+        if (i.moved) pc.append(el('span', { class: 'tp-moved' }, 'moved'));
+        ch.append(pc);
+      }
+      // ⋯: see it, move it (the same as dragging), put a moved one back, or take off one of yours.
+      const items = [['See its problems and steps', () => openTagWindow(c, i.tag)]];
+      for (const [to, label] of TRAITS) if (to !== k) items.push([`Move to ${label}`, () => { moveTrait(c, i, k, to); drawRows(); }]);
+      if (i.moved) items.push([`Back to ${traitLabel(i.r.kind)}, where the skill checks put it`, () => { moveTrait(c, i, k, i.r.kind); drawRows(); }]);
+      if (i.mine) items.push([i.auto ? 'Remove the tag I added (the skill checks keep theirs)' : 'Remove this tag', () => {
+        const key = tagKey(i.tag);
+        c.traits[k] = c.traits[k].filter(t => tagKey(t) !== key);
+        delete c.traitAt[traitAtKey(k, key)];
+        saveSoon(c);
+        drawRows();
+      }, true]);
+      const mm = moreMenu(items, `More for ${i.tag}`);
+      mm.querySelector('.more-btn').addEventListener('click', () => placeMenu(mm));
+      ch.append(mm);
+      ch.addEventListener('click', e => { if (!e.target.closest('.more')) openTagWindow(c, i.tag); });
+      ch.addEventListener('dragstart', e => {
+        traitDrag = { c, i, from: k };
+        e.dataTransfer.setData(TRAIT_TYPE, i.tag);
+        e.dataTransfer.effectAllowed = 'move';
+        closeMenus();
+        requestAnimationFrame(() => ch.classList.add('dragging'));
+      });
+      ch.addEventListener('dragend', () => {
+        traitDrag = null;
+        ch.classList.remove('dragging');
+        for (const r of $$('.trait.drop-on')) r.classList.remove('drop-on');
+      });
+      return ch;
+    };
+    function drawRows() {
+      const look = tagKey(st.q), by = TRAIT_SORT[traitView.sort][1];
+      const keep = i => (traitView.src === 'all' || (traitView.src === 'auto' ? i.auto : i.mine)) && (!look || tagKey(i.tag).includes(look));
+      rows.replaceChildren(...TRAITS.map(([k, label, cls]) => {
+        const row = el('div', { class: 'trait ' + cls });
+        const set = v => {
+          const had = new Set(c.traits[k].map(tagKey)), now = new Set(v.map(tagKey));
+          for (const t of v) if (!had.has(tagKey(t))) c.traitAt[traitAtKey(k, t)] = Date.now();
+          for (const t of c.traits[k]) if (!now.has(tagKey(t))) delete c.traitAt[traitAtKey(k, t)];
+          c.traits[k] = v;
+          saveSoon(c);
+        };
+        row.append(el('span', { class: 'trait-label' }, label), tagInput(() => c.traits[k], set, {
+          c, chip: cls, label: `Add a tag to ${label.toLowerCase()}`, placeholder: 'Add a tag…', keepOnBackspace: true,
+          chips: () => {
+            const all = traitItems(c, k, st.stats), shown = all.filter(keep).sort((a, b) => by(a, b) || a.tag.localeCompare(b.tag));
+            if (!shown.length && all.length) return [el('span', { class: 'muted trait-none', title: `${all.length} tag${all.length > 1 ? 's' : ''} here, none of them shown` }, 'None match')];
+            return shown.map(i => chipOf(k, cls, i));
+          },
+        }));
+        // A tag dropped here moves to this row.
+        const ours = e => traitDrag && traitDrag.c === c && [...e.dataTransfer.types].includes(TRAIT_TYPE);
+        row.addEventListener('dragover', e => {
+          if (!ours(e)) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'move';
+          row.classList.toggle('drop-on', traitDrag.from !== k);
+        });
+        row.addEventListener('dragleave', e => { if (!row.contains(e.relatedTarget)) row.classList.remove('drop-on'); });
+        row.addEventListener('drop', e => {
+          if (!ours(e)) return;
+          e.preventDefault();
+          e.stopPropagation();
+          const { i, from } = traitDrag;
+          traitDrag = null;
+          row.classList.remove('drop-on');
+          moveTrait(c, i, from, k);
+          drawRows();
+        });
+        return row;
+      }));
+    }
+    box.traitRedraw = () => { st.stats = traitStats(skillSets.get(c.code)); drawRows(); };
+    // A change to the skill checks while you're typing here waits until you're done.
+    if (!box.traitWired) {
+      box.traitWired = true;
+      box.addEventListener('focusout', () => setTimeout(() => { if (box.traitStale && !box.contains(document.activeElement)) { box.traitStale = false; box.traitRedraw(); } }));
+    }
+    box.replaceChildren(bar, rows, foot);
+    drawRows();
+    if (!skillSets.has(c.code)) skillsOf(c).then(() => { if (box.traitClass === c) box.traitRedraw(); }).catch(() => {});
+  }
+  // One tag in a large window: how it went, then every problem and every step tagged with it, newest first, with
+  // their pictures and notes. A problem or a step opens that problem with all its steps (the step picked marked).
+  let tagWin = null;                       // { c, tag, k: the problem open, or null for the list; s: the step picked }
+  async function openTagWindow(c, tag) {
+    await skillsOf(c);
+    tagWin = { c, tag, k: null, s: null };
+    drawTagWindow();
+    const d = $('#tag-dlg');
+    if (!d.open) d.showModal();
+    $('#tag-dlg-body').scrollTop = 0;
+  }
+  const kindName = { ok: 'Correct', fix: 'Corrected mistake', miss: 'Mistake' };
+  const probName = { ok: 'Every step correct', fix: 'Mistakes mostly corrected', miss: 'Mistakes mostly left' };
+  function drawTagWindow() {
+    const W = tagWin;
+    if (!W) return;
+    const { c, tag } = W, key = tagKey(tag), S = skillSets.get(c.code) || { checks: [] }, body = $('#tag-dlg-body');
+    if (W.k && !S.checks.includes(W.k)) W.k = null;
+    body.replaceChildren();
+    if (W.k) { drawTagProblem(W, S, key, body); return; }
+    $('#tag-dlg-title').textContent = tag;
+    const r = traitStats(S).get(key);
+    const sum = el('p', { class: 'tw-sum' });
+    if (r) {
+      const where = c.traitMove && c.traitMove[key] && c.traitMove[key] !== r.kind ? ` (you moved it to ${traitLabel(c.traitMove[key])})` : '';
+      sum.append(pctLine(r, 'trait-pc tw-pc'), el('span', { class: 'muted' }, `${r.total} counted · the skill checks put it in ${traitLabel(r.kind)}${where}`));
+    } else sum.append(el('span', { class: 'muted' }, 'No skill check has this tag yet.'));
+    body.append(sum);
+    const byNew = (a, b) => (b.k.date || '').localeCompare(a.k.date || '') || b.k.created - a.k.created || a.n - b.n;
+    const probs = S.checks.filter(k => k.steps.length && k.tags.some(t => tagKey(t) === key)).map(k => ({ k, n: 0 })).sort(byNew);
+    const steps = [];
+    for (const k of S.checks) k.steps.forEach((s, n) => { if (s.tags.some(t => tagKey(t) === key)) steps.push({ k, s, n }); });
+    steps.sort(byNew);
+    const card = (cls, pic, alt, lines, note, open) => {
+      const b = el('button', { type: 'button', class: 'tw-card ' + cls });
+      b.append(picImg(c, pic, alt));
+      for (const l of lines) b.append(l);
+      if (note) b.append(el('span', { class: 'tw-note' }, note));
+      b.addEventListener('click', open);
+      const li = el('li');
+      li.append(b);
+      return li;
+    };
+    const go = (k, s) => { W.k = k; W.s = s; drawTagWindow(); };
+    if (probs.length) {
+      const ul = el('ul', { class: 'tw-grid' });
+      for (const { k } of probs) {
+        const n = countSteps(k), pk = probKind(k);
+        ul.append(card(KINDS[pk][1], k.pic, 'The problem', [el('span', { class: 'tw-meta' }, probName[pk]),
+          el('span', { class: 'tw-sub muted' }, `${dayText(k.date)} · ${n.ok} ✓ · ${n.fix} fixed · ${n.miss} ✗`)], k.note, () => go(k, null)));
+      }
+      body.append(el('h3', { class: 'tw-h' }, `Problems tagged ${tag} (${probs.length})`), ul);
+    }
+    if (steps.length) {
+      const ul = el('ul', { class: 'tw-grid' });
+      for (const { k, s, n } of steps) ul.append(card(KINDS[s.kind][1], s.pic, `Step ${n + 1}`, [el('span', { class: 'tw-meta' }, kindName[s.kind]),
+        el('span', { class: 'tw-sub muted' }, `${dayText(k.date)} · step ${n + 1} of ${k.steps.length}`)], s.note, () => go(k, s)));
+      body.append(el('h3', { class: 'tw-h' }, `Steps tagged ${tag} (${steps.length})`), ul);
+    }
+    if (!probs.length && !steps.length && r == null) body.append(el('p', { class: 'muted' }, 'Tag a problem or a step with it in a skill check, and it shows here.'));
+  }
+  // One problem from that list, with all its steps: pictures large, tags, and a note on each to add or change.
+  function drawTagProblem(W, S, key, body) {
+    const { c, k } = W, n = countSteps(k), pk = probKind(k);
+    $('#tag-dlg-title').textContent = `${W.tag}: a problem from ${dayText(k.date)}`;
+    const top = el('div', { class: 'tw-top' });
+    const back = el('button', { type: 'button', class: 'link-btn' }, `← Everything tagged ${W.tag}`);
+    back.addEventListener('click', () => { W.k = W.s = null; drawTagWindow(); });
+    const edit = el('button', { type: 'button', class: 'chip' }, 'Change its tags or steps');
+    edit.addEventListener('click', () => openCheck(c, k));
+    top.append(back, edit);
+    const prob = el('button', { type: 'button', class: 'sk-problem', title: 'See it larger' });
+    prob.append(picImg(c, k.pic, 'The problem'));
+    prob.addEventListener('click', () => bigPic(c, k.pic, 'The problem', k.note));
+    const head = el('div', { class: 'tw-prob ' + KINDS[pk][1] });
+    // Its tags and its steps' tags can be changed here (the tag this window is for has a ring round it).
+    const on = t => (tagKey(t) === key ? 'tw-on' : '');
+    const changed = () => { dirtySk = true; saveSkills(c); };
+    head.append(el('p', { class: 'tw-meta' }, `The problem · ${probName[pk]} · ${n.ok} ✓ · ${n.fix} fixed · ${n.miss} ✗`), prob,
+      tagInput(() => k.tags, v => { k.tags = v; changed(); }, { c, chipCls: on, label: 'Tag this problem', placeholder: 'Tag this problem…' }), probNote(c, k));
+    body.append(top, head);
+    const ol = el('ol', { class: 'tw-steps' });
+    let hit = null;
+    k.steps.forEach((s, i) => {
+      const li = el('li', { class: 'tw-step ' + KINDS[s.kind][1] + (s === W.s ? ' tw-hit' : '') });
+      const th = el('button', { type: 'button', class: 'sk-step-pic', title: 'See it larger' });
+      th.append(picImg(c, s.pic, `Step ${i + 1}`));
+      th.addEventListener('click', () => bigPic(c, s.pic, `Step ${i + 1}: ${KINDS[s.kind][0]}`, s.note));
+      const side = el('div', { class: 'tw-side' });
+      side.append(el('strong', {}, `Step ${i + 1} · ${KINDS[s.kind][0]}`),
+        tagInput(() => s.tags, v => { s.tags = v; changed(); }, { c, cls: 'small', chipCls: on, label: `Tag step ${i + 1}`, placeholder: 'Tag this step…' }),
+        stepNote(c, s, `step ${i + 1}`));
+      li.append(th, side);
+      ol.append(li);
+      if (s === W.s) hit = li;
+    });
+    if (k.steps.length) body.append(el('h3', { class: 'tw-h' }, `Its steps (${k.steps.length})`), ol);
+    else body.append(el('p', { class: 'muted' }, 'No steps were marked on this problem.'));
+    requestAnimationFrame(() => { if (hit) hit.scrollIntoView({ block: 'center' }); else body.scrollTop = 0; });
+  }
+  // After the skill checks change: every place their tags show for this classroom.
+  function refreshTraits(c) {
+    for (const b of traitBoxes) {
+      if (!b.isConnected) { traitBoxes.delete(b); continue; }
+      if (b.traitClass !== c) continue;
+      if (b.contains(document.activeElement)) b.traitStale = true; else b.traitRedraw();
+    }
   }
 
   // ---------- RTNC ideas ----------
@@ -1811,18 +2138,35 @@
   const KINDS = { ok: ['Correct step', 'k-ok'], fix: ['Corrected mistake', 'k-fix'], miss: ['Mistake', 'k-miss'] };
   const skillSets = new Map();             // code -> { checks: [...] }
   const skillsDir = c => dirPath('classrooms', c.code, 'skills');
+  // One read of the file at a time per classroom: two parts of the page asking at once get the same problems, so a
+  // change made on one is the change that gets saved (two reads made two copies, and the wrong one was saved).
+  const skillLoads = new Map();
   async function skillsOf(c) {
-    if (!skillSets.has(c.code)) {
+    if (skillSets.has(c.code)) return skillSets.get(c.code);
+    if (!skillLoads.has(c.code)) skillLoads.set(c.code, (async () => {
       const j = await readJson(await skillsDir(c), 'skills.json', null) || {};
       const checks = (Array.isArray(j.checks) ? j.checks : []).filter(k => k && k.id && k.pic).map(k => ({
         ...k, tags: Array.isArray(k.tags) ? k.tags : [], steps: (Array.isArray(k.steps) ? k.steps : []).filter(s => s && s.pic && KINDS[s.kind]).map(s => ({ ...s, tags: Array.isArray(s.tags) ? s.tags : [] })),
       }));
-      skillSets.set(c.code, { checks });
-    }
-    return skillSets.get(c.code);
+      if (!skillSets.has(c.code)) skillSets.set(c.code, { checks });
+      return skillSets.get(c.code);
+    })().finally(() => skillLoads.delete(c.code)));
+    return skillLoads.get(c.code);
   }
+  // Skills to tag: a problem with no tag anywhere (on it or a step), or one tagged but not yet sent off with Submit.
+  const noTags = k => !k.tags.length && k.steps.every(s => !s.tags.length);
+  const toTag = k => noTags(k) || !!k.toTag;
+  // Saves take turns, each writing the problems as they are when its turn comes, so an older save can't finish last.
+  const skillSaves = new Map();
   async function saveSkills(c) {
-    try { await writeJson(await skillsDir(c), 'skills.json', await skillsOf(c)); } catch { toast('Could not save the skill checks.', 5000); }
+    const set = skillsOf(c);                // the problems being changed now, even if they're read again meanwhile
+    const turn = (skillSaves.get(c.code) || Promise.resolve()).then(async () => {
+      try { await writeJson(await skillsDir(c), 'skills.json', await set); } catch { toast('Could not save the skill checks.', 5000); }
+    });
+    skillSaves.set(c.code, turn);
+    await turn;
+    if (skillSaves.get(c.code) === turn) skillSaves.delete(c.code);
+    refreshTraits(c);
   }
   async function savePic(c, blob) {
     const d = await dirIn(await skillsDir(c), 'pics'), name = B.randCode(10) + '.png';
@@ -1849,19 +2193,21 @@
     $('#big-pic-note').hidden = !note;
     if (!d.open) d.showModal();
   }
-  // A note on a mistake or a corrected mistake, only for you: under the step's tags wherever the step shows.
-  const noteKinds = new Set(['fix', 'miss']);
-  function stepNote(c, s, label) {
-    const ta = el('textarea', { class: 'sk-note', rows: '2', maxlength: '600', placeholder: 'Note for you: what went wrong, what to come back to…', 'aria-label': `Note on ${label}` });
-    ta.value = s.note || '';
+  // A note only for you, on any step or on a whole problem: under its tags wherever it shows.
+  const NOTE_PH = { ok: 'Note for you: what went well, how they did it…', fix: 'Note for you: what went wrong, what to come back to…',
+    miss: 'Note for you: what went wrong, what to come back to…', problem: 'Note for you on this problem…' };
+  function noteBox(c, o, label, ph) {
+    const ta = el('textarea', { class: 'sk-note', rows: '2', maxlength: '600', placeholder: ph, 'aria-label': label });
+    ta.value = o.note || '';
     let t = null;
-    const keep = () => { clearTimeout(t); t = null; const v = ta.value.replace(/\s+$/, ''); if (v === (s.note || '')) return; if (v) s.note = v; else delete s.note; saveSkills(c); };
+    const keep = () => { clearTimeout(t); t = null; const v = ta.value.replace(/\s+$/, ''); if (v === (o.note || '')) return; if (v) o.note = v; else delete o.note; saveSkills(c); };
     ta.addEventListener('input', () => { clearTimeout(t); t = setTimeout(keep, 700); });
     ta.addEventListener('blur', keep);
     ta.addEventListener('keydown', e => e.stopPropagation());
-    ta.hidden = !noteKinds.has(s.kind);
     return ta;
   }
+  const stepNote = (c, s, label) => noteBox(c, s, `Note on ${label}`, NOTE_PH[s.kind] || NOTE_PH.ok);
+  const probNote = (c, k) => noteBox(c, k, 'Note on the problem', NOTE_PH.problem);
   const isoDay = (t = Date.now()) => { const d = new Date(t), p = v => String(v).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
   const dayText = iso => { const [y, m, d] = String(iso).split('-').map(Number); return y ? dateText(new Date(y, m - 1, d)) : ''; };
   const countSteps = k => { const n = { ok: 0, fix: 0, miss: 0 }; for (const s of k.steps) n[s.kind]++; return n; };
@@ -1880,7 +2226,7 @@
     const changed = () => { saveSkills(c); if (o.changed) o.changed(); };
     const prob = el('button', { type: 'button', class: 'sk-problem', title: 'See it larger' });
     prob.append(picImg(c, chk.pic, 'The problem'));
-    prob.addEventListener('click', () => bigPic(c, chk.pic, 'The problem'));
+    prob.addEventListener('click', () => bigPic(c, chk.pic, 'The problem', chk.note));
     const date = el('input', { type: 'date', class: 'sk-date', 'aria-label': 'Date of this skill check' });
     date.value = chk.date;
     date.addEventListener('change', () => { chk.date = date.value || isoDay(); changed(); });
@@ -1890,7 +2236,7 @@
     dl.append(date);
     if (o.n) meta.append(el('span', { class: 'sk-num-badge' }, `Problem ${o.n}`));
     meta.append(dl, el('span', { class: 'sk-counts' }, `${n.ok} correct · ${n.fix} corrected · ${n.miss} mistake${n.miss === 1 ? '' : 's'}`));
-    box.append(prob, meta, tagInput(() => chk.tags, v => { chk.tags = v; changed(); }, { c, label: 'Tag the skill', placeholder: 'Tag the skill (optional)…' }));
+    box.append(prob, meta, tagInput(() => chk.tags, v => { chk.tags = v; changed(); }, { c, label: 'Tag the skill', placeholder: 'Tag the skill (optional)…' }), probNote(c, chk));
     if (o.board) box.append(o.board);
     const ol = el('ol', { class: 'sk-steps' });
     chk.steps.forEach((s, i) => {
@@ -1902,7 +2248,7 @@
       const kind = el('select', { 'aria-label': `What step ${i + 1} was` });
       for (const [k, [label]] of Object.entries(KINDS)) kind.append(el('option', { value: k }, label));
       kind.value = s.kind;
-      kind.addEventListener('change', () => { s.kind = kind.value; li.className = 'sk-step ' + KINDS[s.kind][1]; note.hidden = !noteKinds.has(s.kind); changed(); if (o.redraw) o.redraw(); });
+      kind.addEventListener('change', () => { s.kind = kind.value; li.className = 'sk-step ' + KINDS[s.kind][1]; note.placeholder = NOTE_PH[s.kind]; changed(); if (o.redraw) o.redraw(); });
       const x = el('button', { type: 'button', class: 'x small-x', 'aria-label': `Remove step ${i + 1}`, title: 'Remove this step' }, '×');
       x.addEventListener('click', async () => { if (!await ask('Remove this step?')) return; chk.steps = chk.steps.filter(v => v !== s); changed(); if (o.redraw) o.redraw(); });
       const side = el('div', { class: 'sk-step-side' });
@@ -2020,8 +2366,10 @@
     const n = countSteps(k);
     const bar = el('span', { class: 'sk-bar', 'aria-hidden': 'true' });
     for (const kind of ['ok', 'fix', 'miss']) if (n[kind]) bar.append(el('span', { class: KINDS[kind][1], style: `flex:${n[kind]}` }));
+    // Its own tags; with none, its steps' tags (so a problem tagged only on its steps doesn't read as untagged).
+    const stepTags = [...new Map(k.steps.flatMap(s => s.tags).map(t => [tagKey(t), t])).values()];
     b.append(picImg(c, k.pic, ''), el('span', { class: 'sk-card-date' }, dayText(k.date)),
-      el('span', { class: 'sk-card-tags' }, k.tags.length ? k.tags.join(', ') : 'No tags yet'),
+      el('span', { class: 'sk-card-tags' }, k.tags.length ? k.tags.join(', ') : stepTags.length ? `Steps: ${stepTags.join(', ')}` : 'No tags yet'),
       el('span', { class: 'sk-card-n' }, `${n.ok} ✓ · ${n.fix} fixed · ${n.miss} ✗`), bar);
     b.addEventListener('click', open);
     li.append(b);
@@ -2150,56 +2498,17 @@
     q('.sk-empty').hidden = checks.length > 0;
     q('.sk-body').hidden = !checks.length;
     if (!checks.length) return;
-    // Problems with no tag anywhere, one at a time: the problem's picture, its tags at the top right, then each step
-    // (scrolling) with tags of its own. Tab goes from box to box; nothing is kept until Submit, which moves on.
-    const untagged = checks.filter(k => !k.tags.length && k.steps.every(s => !s.tags.length)), rv = q('.sk-review');
-    rv.hidden = !untagged.length;
+    // Skills to tag, the same as on Home: a card for each problem with no tags yet (or tagged and not yet submitted);
+    // click one to tag it in the Skill check window, and Submit there takes it off the list.
+    const untagged = checks.filter(noTags), rv = q('.sk-review'), pending = checks.filter(toTag);
+    rv.hidden = !pending.length;
     rv.replaceChildren();
-    if (untagged.length) {
-      P.reviewAt = Math.min(P.reviewAt, untagged.length - 1);
-      const k = untagged[P.reviewAt];
-      const draft = { p: k.tags.slice(), s: new Map(k.steps.map(s => [s, s.tags.slice()])) };
-      const submit = el('button', { type: 'button', class: 'btn sk-next' }, 'Submit');
-      const ready = () => { submit.disabled = !(draft.p.length || [...draft.s.values()].some(v => v.length)); };
-      ready();
-      const skip = el('button', { type: 'button', class: 'link-btn' }, 'Skip for now');
-      const pic = el('button', { type: 'button', class: 'sk-problem', title: 'See it larger', tabindex: '-1' });
-      pic.append(picImg(c, k.pic, 'The problem'));
-      pic.addEventListener('click', () => bigPic(c, k.pic, 'The problem'));
-      const ptags = el('div', { class: 'sk-rv-ptags' });
-      ptags.append(el('span', { class: 'sk-rv-lab' }, 'The problem'),
-        tagInput(() => draft.p, v => { draft.p = v; ready(); }, { c, label: 'Tag this problem', placeholder: 'What skill is this? Add a tag…' }));
-      const steps = el('ol', { class: 'sk-rv-steps' });
-      k.steps.forEach((s, i) => {
-        const kind = KINDS[s.kind] || ['Step', ''];
-        const li = el('li', { class: 'sk-rv-step ' + kind[1] });
-        const sp = el('button', { type: 'button', class: 'sk-rv-spic', title: 'See it larger', tabindex: '-1' });
-        sp.append(picImg(c, s.pic, `Step ${i + 1}`));
-        sp.addEventListener('click', () => bigPic(c, s.pic, `Step ${i + 1}`, s.note));
-        const side = el('div', { class: 'sk-rv-sside' });
-        side.append(el('span', { class: 'sk-rv-lab' }, `Step ${i + 1} · ${kind[0]}`),
-          tagInput(() => draft.s.get(s), v => { draft.s.set(s, v); ready(); }, { c, label: `Tag step ${i + 1}`, placeholder: 'Tag this step…' }));
-        if (noteKinds.has(s.kind)) side.append(stepNote(c, s, `step ${i + 1}`));
-        li.append(sp, side);
-        steps.append(li);
-      });
-      if (!k.steps.length) steps.append(el('li', { class: 'muted sk-rv-none' }, 'No steps were marked on this problem.'));
-      submit.addEventListener('click', async () => {
-        k.tags = draft.p.slice();
-        for (const [s, v] of draft.s) s.tags = v.slice();
-        await saveSkills(c);
-        again();
-        if (typeof renderUntagged === 'function') renderUntagged();
-      });
-      skip.addEventListener('click', () => { P.reviewAt = (P.reviewAt + 1) % untagged.length; again(); });
-      const open = el('button', { type: 'button', class: 'link-btn' }, 'Open the whole problem');
-      open.addEventListener('click', () => openCheck(c, k));
-      const row = el('div', { class: 'sk-rv-row' });
-      row.append(submit, skip, open);
-      const grid = el('div', { class: 'sk-rv-grid' });
-      grid.append(pic, ptags);
-      rv.append(el('h4', {}, `${untagged.length} problem${untagged.length > 1 ? 's' : ''} without a tag${untagged.length > 1 ? ` · ${P.reviewAt + 1} of ${untagged.length}` : ''}`),
-        el('p', { class: 'muted' }, `${dayText(k.date)} · ${k.steps.length} step${k.steps.length === 1 ? '' : 's'}`), grid, steps, row);
+    if (pending.length) {
+      const head = el('div', { class: 'sk-sub-head' });
+      head.append(el('h4', {}, 'Skills to tag'), el('span', { class: 'count-badge' }, String(pending.length)));
+      const ul = el('ul', { class: 'sk-list untagged-list' });
+      for (const k of pending.slice().reverse()) ul.append(checkCard(c, k, () => openCheck(c, k)));
+      rv.append(head, el('p', { class: 'muted card-note' }, 'Skill checks with no tags yet. Click one to tag it, then press Submit.'), ul);
     }
     // The graph, and its filters: by problem tag, and along the bottom (lesson days, or problem numbers).
     const ptags = new Map();
@@ -2405,12 +2714,15 @@
   let untagRun = 0;
   async function renderUntagged() {
     const run = ++untagRun, out = [];
-    // Another tab may have added checks: read them again, unless a board in this tab is keeping them.
+    // Another tab may have added checks: read them again (once this tab's saves are written), unless a board in this
+    // tab is keeping them.
+    await Promise.all([...skillSaves.values()]);
+    if (run !== untagRun) return;
     if (!boardClass) skillSets.clear();
     for (const c of [...classrooms.values()].filter(c => !c.archived)) {
       let S;
       try { S = await skillsOf(c); } catch { continue; }
-      for (const k of S.checks) if (!k.tags.length && k.steps.every(s => !s.tags.length)) out.push({ c, k });
+      for (const k of S.checks) if (toTag(k)) out.push({ c, k });
     }
     if (run !== untagRun) return;
     out.sort((a, b) => String(b.k.date || '').localeCompare(String(a.k.date || '')));
@@ -2425,8 +2737,12 @@
     $('#untagged-done').hidden = out.length > 0;
     $('#untagged').hidden = false;
   }
+  // The problem open in the Skill check window: whether it was in Skills to tag when it opened, and whether Submit
+  // closed it. Clicking out keeps a listed problem in Skills to tag (with its tags) until it's submitted.
+  let skOpen = null;
   function openCheck(c, k) {
     const d = $('#sk-dlg');
+    if (!d.open || !skOpen || skOpen.k !== k) skOpen = { c, k, listed: toTag(k), submitted: false };
     const redraw = () => {
       const go = el('button', { type: 'button', class: 'chip' }, 'Open its whiteboard');
       go.hidden = !k.canvas;
@@ -3225,7 +3541,19 @@
     }
     for (const c of classrooms.values()) {
       let ch = false;
-      if (c.traits) for (const [k] of TRAITS) { const nt = fix(c.traits[k]); if (nt) { c.traits[k] = nt; ch = true; } }
+      if (c.traits) for (const [k] of TRAITS) {
+        const nt = fix(c.traits[k]); if (nt) { c.traits[k] = nt; ch = true; }
+        // The day it went in goes with the new name.
+        const at = c.traitAt && c.traitAt[traitAtKey(k, fk)];
+        if (at) { delete c.traitAt[traitAtKey(k, fk)]; if (to && !c.traitAt[traitAtKey(k, to)]) c.traitAt[traitAtKey(k, to)] = at; ch = true; }
+      }
+      // A skill-check tag you moved stays moved under its new name.
+      if (c.traitMove && c.traitMove[fk]) {
+        const row = c.traitMove[fk];
+        delete c.traitMove[fk];
+        if (to && !c.traitMove[tagKey(to)]) c.traitMove[tagKey(to)] = row;
+        ch = true;
+      }
       if (ch) await saveClass(c, false);
     }
     // The bank: the old name goes, the new one stays (in the same folder).
@@ -4265,7 +4593,7 @@
     const n = countSteps(k);
     const pic = el('button', { type: 'button', class: 'qk-pic', title: 'See it larger' });
     pic.append(picImg(c, k.pic, 'The problem'));
-    pic.addEventListener('click', () => bigPic(c, k.pic, 'The problem'));
+    pic.addEventListener('click', () => bigPic(c, k.pic, 'The problem', k.note));
     const tags = el('div', { class: 'qk-tags' });
     if (k.tags.length) for (const t of k.tags) tags.append(el('span', { class: 'res-tag' }, t));
     else tags.append(el('span', { class: 'muted' }, 'No problem tag yet: it can be tagged once it is in the question bank.'));
@@ -4948,9 +5276,11 @@
         if (cls !== c || tab !== 'skills') return;
         // Strengths, growths and weaknesses, then each skill with how its steps went, then the problems themselves.
         const traits = el('div', { class: 'lv-traits' });
+        const stats = traitStats(S);
         for (const [k, n] of [['str', 'Strengths'], ['grow', 'Growing'], ['weak', 'Weaknesses']]) {
-          if (!c.traits[k].length) continue;
-          traits.append(el('h4', {}, n), elWith('p', { class: 'lv-trait' }, c.traits[k].join(', ')));
+          const list = traitTags(c, k, stats);
+          if (!list.length) continue;
+          traits.append(el('h4', {}, n), elWith('p', { class: 'lv-trait' }, list.join(', ')));
         }
         if (traits.childNodes.length) box.append(traits);
         const rows = skillRows(S.checks);
@@ -5724,17 +6054,51 @@
   $('#cz-files-add').addEventListener('click', () => { const c = current, id = shownCanvas.id; chooseFiles(async f => addFiles(await classLib(c), f, null, id)); });
   $('#cz-files-q').addEventListener('input', () => renderCanvasFiles(shownCanvas.id));
   $('#sk-dlg-close').addEventListener('click', () => $('#sk-dlg').close());
-  $('#sk-dlg').addEventListener('close', () => {
+  // Submit: done with this problem. A tag still being typed is kept first (leaving its box adds it).
+  $('#sk-dlg-submit').addEventListener('click', () => {
+    if (document.activeElement && $('#sk-dlg').contains(document.activeElement)) document.activeElement.blur();
+    if (skOpen) skOpen.submitted = true;
+    $('#sk-dlg').close();
+  });
+  $('#sk-dlg').addEventListener('close', async () => {
+    if ($('#sk-dlg').open) return;
+    const o = skOpen;
+    skOpen = null;
     $('#sk-dlg-body').replaceChildren();
+    // A problem from Skills to tag stays there, tags and all, until it's submitted (or has no tags again).
+    if (o && o.listed) {
+      const S = await skillsOf(o.c), wait = !o.submitted && !noTags(o.k);
+      if (S.checks.includes(o.k) && !!o.k.toTag !== wait) {
+        if (wait) o.k.toTag = true; else delete o.k.toTag;
+        dirtySk = true;
+        await saveSkills(o.c);
+      }
+    }
+    if (!dirtySk) return;
+    // Under the tag window: it shows the change now, and the page under both once it closes too.
+    if ($('#tag-dlg').open) { drawTagWindow(); return; }
+    skRedrawPage();
+  });
+  // After the skill checks were changed in a window: the page under it (Home, a classroom or a canvas).
+  function skRedrawPage() {
     if (!dirtySk) return;
     if (!$('#home').hidden) { dirtySk = false; renderUntagged(); return; }
     if (!current) return;
     dirtySk = false;
     if (!$('#class-view').hidden) renderSkills();
     if (!$('#canvas-view').hidden && shownCanvas) renderCanvasSkills(shownCanvas.id);
-  });
+  }
   $('#big-pic').addEventListener('click', () => $('#big-pic').close());
-  for (const d of [$('#sk-dlg')]) d.addEventListener('click', e => { if (e.target === d) d.close(); });
+  $('#tag-dlg-close').addEventListener('click', () => $('#tag-dlg').close());
+  $('#tag-dlg').addEventListener('close', () => {
+    if ($('#tag-dlg').open) return;
+    // A tag still being typed is kept (leaving its box adds it) before the window empties.
+    if (document.activeElement && $('#tag-dlg').contains(document.activeElement)) document.activeElement.blur();
+    tagWin = null;
+    $('#tag-dlg-body').replaceChildren();
+    if (!$('#sk-dlg').open) skRedrawPage();
+  });
+  for (const d of [$('#sk-dlg'), $('#tag-dlg')]) d.addEventListener('click', e => { if (e.target === d) d.close(); });
   tabbable($('#cv-notes'));
   wirePreview();
   wireFileDrop();
