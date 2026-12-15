@@ -26,9 +26,10 @@
   const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
   const COLORS = [
     ['#1d1b2e', 'Black'], ['#313b88', 'Blue'], ['#d62839', 'Red'], ['#2a9d55', 'Green'],
-    ['#cd6e14', 'Orange'], ['#c2185b', 'Pink'], ['#f5c400', 'Yellow'],
+    ['#cd6e14', 'Orange'], ['#7b3fb5', 'Purple'], ['#f5c400', 'Yellow'],
   ];
-  const COLOR_SET = new Set(COLORS.map(c => c[0]).concat('#f08c00'));   // and the old orange, for writing from before
+  const PICKABLE = c => (c === '#c2185b' ? '#7b3fb5' : c);   // a pen colour picked before pink became purple
+  const COLOR_SET = new Set(COLORS.map(c => c[0]).concat('#f08c00', '#c2185b'));   // and the old orange and pink, for writing from before
   const SIZES = { pen: [2, 4, 8], hl: [14, 24, 36] };   // line thickness on the board, the same at every zoom
   const SIZE_NAMES = ['Thin', 'Medium', 'Thick'];
   const BOX_COLORS = ['#c2185b', '#2a9d55', '#cd6e14', '#7b3fb5', '#0089b8', '#d62839'];
@@ -2426,7 +2427,7 @@
         if (role.host) { cardHeld = null; save(); }
         break;
       case 'ttmove': if (tt) hostBroadcast({ t: 'tt', s: ttWire() }); break;
-      case 'ttsize': if (tt) { hostBroadcast({ t: 'tt', s: ttWire() }); store.set('rtn-class-tt-w', r2(tt.at.w * cam.z)); } break;
+      case 'ttsize': if (tt) { hostBroadcast({ t: 'tt', s: ttWire() }); store.set('rtn-class-tt-w', r2(tt.at.w)); } break;
       case 'cardsize': if (cards.has(a.c.id)) { hostBroadcast({ t: 'cardpoly', id: a.c.id, poly: a.c.poly, bpoly: a.c.bpoly }); save(); } break;
       case 'tbox': tboxDone(a); break;
       case 'fbox': fboxDone(a); break;
@@ -3305,8 +3306,8 @@
       // On the page, in the middle of what the student sees (or, with no student here, of what the teacher sees).
       const sv = boxList().map(st => st.view)[0];
       const vx = sv ? sv.x : cam.x, vy = sv ? sv.y : cam.y, vw = sv ? sv.w : W / cam.z, vh = sv ? sv.h : H / cam.z;
-      const sw = num(store.get('rtn-class-tt-w', 0));          // the size the teacher last made it, on screen
-      const w = r2(Math.min(vw * (sw > 0 ? 0.9 : 0.5), vh * 0.8 * TT_R, sw > 0 ? sw / cam.z : 340 / cam.z * 1.6)), h = r2(w / TT_R);
+      const sw = num(store.get('rtn-class-tt-w', 0));          // the size the teacher last made it (as at 100% zoom)
+      const w = r2(Math.min(PAGE_W, sw > 0 ? sw : 544)), h = r2(w / TT_R);
       const at = ttCard && ttCard.pg === page.cur ? { pg: ttCard.pg, x: ttCard.x, y: ttCard.y, w: ttCard.w, h: ttCard.h }
         : { pg: page.cur, x: r2(vx + vw / 2 - w / 2), y: r2(vy + vh / 2 - h / 2), w, h };
       tt = { stack, flip: false, right: 0, wrong: 0, at };
@@ -4310,12 +4311,13 @@
     const dr = on && wgDrag && wgDrag.id === im.id && wgDrag.where === 'dock' ? wgDrag : null;
     WGG().draw(c, im, { ...o, edit: on ? wgEd(im) : null, drag: dr, naming: on && !!wgEdit && wgEdit.id === im.id && wgEdit.range === 'title' });
   }
-  // A new widget from the Widgets panel, at the size it would be on screen now.
+  // A new widget from the Widgets panel, at the size it is at 100% zoom (whatever the zoom now), centred where it
+  // was dropped (or in the middle of the view).
   // type: graph, or calc (a calculator: a graph's list on its own).
   function wgAdd(type, at) {
     if (!role.host || shareSid || !window.RTNWidgets || (type !== 'graph' && type !== 'calc')) return;
     closePops();
-    const va = visibleArea(), k = r2(1 / cam.z), calc = type === 'calc';
+    const va = visibleArea(), k = 1, calc = type === 'calc';
     const w0 = calc ? clamp(va.w * 0.3, 320, 440) : clamp(va.w * 0.62, 540, 860), h0 = calc ? w0 * 1.05 : w0 * 0.66;
     let w = w0 * k, h = h0 * k;
     if (w > PAGE_W * 0.9) { const f = PAGE_W * 0.9 / w; w *= f; h *= f; }
@@ -5087,7 +5089,7 @@
     closePops();
     if (!role.host) return;
     const va = visibleArea();
-    const w = r2(Math.min(PAGE_W, va.w * 0.6 / cam.z)), h = r2(w * 0.6);
+    const w = r2(Math.min(PAGE_W, va.w * 0.6)), h = r2(w * 0.6);          // its size at 100% zoom
     const cx = cam.x + (va.x + va.w / 2) / cam.z, cy = cam.y + H / 2 / cam.z;
     const im = { id: 'T:' + randCode(8), by: 'T', pg: page.cur, ly: curLayer() || undefined,
       x: r2(clamp(cx - w / 2, 0, PAGE_W - w)), y: r2(clamp(cy - h / 2, 0, Math.max(0, PAGE_H - h))), w, h,
@@ -6787,7 +6789,7 @@
   const stuPicsAllowed = () => !!(hostOpts && hostOpts.stuPics && hostOpts.stuPics());
   function newSettings() {
     const d = stuStart || {};
-    return { tool: { type: STUDENT_TOOLS.includes(d.tool) ? d.tool : 'laser', color: COLOR_SET.has(d.color) ? d.color : COLORS[0][0], size: [0, 1, 2].includes(d.size) ? d.size : 1 },
+    return { tool: { type: STUDENT_TOOLS.includes(d.tool) ? d.tool : 'laser', color: COLOR_SET.has(d.color) ? PICKABLE(d.color) : COLORS[0][0], size: [0, 1, 2].includes(d.size) ? d.size : 1 },
       lockTools: 'lockTools' in d ? !!d.lockTools : true, lockView: !!d.lockView, paused: !!d.paused, follow: !!d.follow };
   }
   function newStudent(sid, name) {
@@ -6812,7 +6814,7 @@
     role.sid = 'T';
     inks.pen.color = COLORS[1][0];
     { const k = store.get('rtn-class-inks', null); if (k && typeof k === 'object') for (const t of ['pen', 'hl']) {
-      if (k[t] && COLOR_SET.has(k[t].color)) inks[t].color = k[t].color;
+      if (k[t] && COLOR_SET.has(k[t].color)) inks[t].color = PICKABLE(k[t].color);
       if (k[t] && [0, 1, 2].includes(k[t].size)) inks[t].size = k[t].size;
     } }
     // The teacher's Settings: each canvas opens with these pens, this toolbar spot, and (for a new canvas) this paper.
@@ -7859,15 +7861,22 @@
       g.length = MAX_PICTURE_PAGES;
       if (toc) g.toc = toc.filter(c => c.p < MAX_PICTURE_PAGES);
     }
-    // About as big as it looks at 100% on screen, but no bigger than most of the view. Several pictures sit side by side.
-    const tv = visibleView(), gap = 16 / cam.z;
-    let x = at ? at[0] : tv.x + tv.w * 0.08;
-    const y = at ? at[1] : tv.y + tv.h * 0.06;
-    const added = [];
-    for (const g of groups) {
+    // The size it would be at 100% zoom, whatever the zoom now: its own size, but no bigger than most of the board
+    // area at 100%. Several pictures sit side by side, centred where they were dropped (or in the middle of the view).
+    const va = visibleArea(), tv = visibleView(), gap = 16;
+    const sizes = groups.map(g => {
       const p = g[0], k = p.h / p.w;
-      const w = Math.min(p.w / cam.z, tv.w * 0.6, tv.h * 0.8 / k);
-      const im = { id: 'T:' + randCode(8), by: 'T', pg: page.cur, ly: curLayer() || undefined, x: r2(x), y: r2(y), w: r2(w), h: r2(w * k), srcs: g.map(q => q.src), cur: 0, view: null, bc: nextBorder() };
+      const w = Math.min(p.w, va.w * 0.6, va.h * 0.8 / k, PAGE_W);
+      return [w, w * k];
+    });
+    const rowW = sizes.reduce((n, s) => n + s[0], 0) + gap * (sizes.length - 1), rowH = Math.max(...sizes.map(s => s[1]));
+    const c = at || [tv.x + tv.w / 2, tv.y + tv.h / 2];
+    let x = clamp(c[0] - rowW / 2, 0, Math.max(0, PAGE_W - rowW));
+    const y0 = clamp(c[1] - rowH / 2, 0, Math.max(0, PAGE_H - rowH));
+    const added = [];
+    for (const [gi, g] of groups.entries()) {
+      const [w, h] = sizes[gi], y = y0 + (rowH - h) / 2;
+      const im = { id: 'T:' + randCode(8), by: 'T', pg: page.cur, ly: curLayer() || undefined, x: r2(x), y: r2(y), w: r2(w), h: r2(h), srcs: g.map(q => q.src), cur: 0, view: null, bc: nextBorder() };
       const toc = cleanToc(g.toc, im.srcs.length);
       if (toc) im.toc = toc;
       if (g.pdf) {
