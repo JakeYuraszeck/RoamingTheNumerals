@@ -26,10 +26,10 @@
   const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
   const COLORS = [
     ['#1d1b2e', 'Black'], ['#313b88', 'Blue'], ['#d62839', 'Red'], ['#2a9d55', 'Green'],
-    ['#cd6e14', 'Orange'], ['#7b3fb5', 'Purple'], ['#f5c400', 'Yellow'],
+    ['#cd6e14', 'Orange'], ['#8b2fc0', 'Purple'], ['#f5c400', 'Yellow'],
   ];
-  const PICKABLE = c => (c === '#c2185b' ? '#7b3fb5' : c);   // a pen colour picked before pink became purple
-  const COLOR_SET = new Set(COLORS.map(c => c[0]).concat('#f08c00', '#c2185b'));   // and the old orange and pink, for writing from before
+  const PICKABLE = c => (c === '#c2185b' || c === '#7b3fb5' ? '#8b2fc0' : c);   // a pen colour picked before pink became purple
+  const COLOR_SET = new Set(COLORS.map(c => c[0]).concat('#f08c00', '#c2185b', '#7b3fb5'));   // and the old orange, pink and purple, for writing from before
   const SIZES = { pen: [2, 4, 8], hl: [14, 24, 36] };   // line thickness on the board, the same at every zoom
   const SIZE_NAMES = ['Thin', 'Medium', 'Thick'];
   const BOX_COLORS = ['#c2185b', '#2a9d55', '#cd6e14', '#7b3fb5', '#0089b8', '#d62839'];
