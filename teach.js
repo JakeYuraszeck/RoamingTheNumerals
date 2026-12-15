@@ -326,8 +326,21 @@
       lessonMin: Number.isFinite(+o.lessonMin) && +o.lessonMin >= 5 ? Math.min(240, Math.round(+o.lessonMin)) : 50,
       mouseTool: one(o.mouseTool, START_TOOLS.map(t => t[0]), 'pen'), rmTool: one(o.rmTool, START_TOOLS.map(t => t[0]), 'pen'),
       name: cleanName(o.name),
-      stu: tidyStu(o.stu, o.stuStart) };
+      stu: tidyStu(o.stu, o.stuStart),
+      // The sizes a new graph and a new calculator start with (Set default sizes in Graph settings), or none.
+      wgSizes: tidyWgSizes(o.wgSizes) };
   };
+  function tidyWgSizes(v) {
+    const R = { es: [0.6, 3], lw: [0.5, 12], pfs: [1, 40], nfs: [8, 32], efs: [12, 44] }, out = {};
+    for (const kind of ['graph', 'calc']) {
+      const s = v && typeof v === 'object' && v[kind] && typeof v[kind] === 'object' ? v[kind] : null;
+      if (!s) continue;
+      const o = {};
+      for (const q in R) if (Number.isFinite(+s[q])) o[q] = Math.min(R[q][1], Math.max(R[q][0], +s[q]));
+      if (Object.keys(o).length) out[kind] = o;
+    }
+    return out;
+  }
   async function loadMain() {
     const j = await readJson(data, 'main.json', null) || {};
     MAIN.actions = Array.isArray(j.actions) ? j.actions : [];
@@ -856,6 +869,35 @@
     else { const x = $('#' + id + ' .panel-head .x'); if (x) x.click(); }
   }
   const narrow = () => innerWidth <= 700;
+  // A panel dragged wider by its left edge keeps that width (in this browser), the next time it opens too. Its usual
+  // width is the narrowest it goes; a double-click on the edge puts it back.
+  const panelW = (() => { try { const o = JSON.parse(localStorage.getItem('rtn-panel-w')); return o && typeof o === 'object' ? o : {}; } catch { return {}; } })();
+  const keepPanelW = () => { try { localStorage.setItem('rtn-panel-w', JSON.stringify(panelW)); } catch { /* fine */ } };
+  const grips = new Map();                  // panel id -> the handle on its left edge
+  function gripFor(p) {
+    let g = grips.get(p.id);
+    if (g) return g;
+    g = el('div', { class: 'panel-grip', role: 'separator', 'aria-orientation': 'vertical', title: 'Drag to make it wider. Double-click: back to the usual width.' });
+    document.body.append(g);
+    g.addEventListener('pointerdown', e => {
+      if (e.button) return;
+      e.preventDefault();
+      try { g.setPointerCapture(e.pointerId); } catch { /* fine */ }
+      const x0 = e.clientX, w0 = p.getBoundingClientRect().width;
+      g.classList.add('on');
+      const move = ev => { panelW[p.id] = Math.round(w0 + x0 - ev.clientX); layoutPanels(); };
+      const up = () => {
+        g.classList.remove('on');
+        g.removeEventListener('pointermove', move); g.removeEventListener('pointerup', up); g.removeEventListener('pointercancel', up);
+        panelW[p.id] = Math.round(p.getBoundingClientRect().width);          // what it came to (no narrower than usual)
+        keepPanelW();
+      };
+      g.addEventListener('pointermove', move); g.addEventListener('pointerup', up); g.addEventListener('pointercancel', up);
+    });
+    g.addEventListener('dblclick', () => { delete panelW[p.id]; keepPanelW(); layoutPanels(); });
+    grips.set(p.id, g);
+    return g;
+  }
   function layoutPanels() {
     let open = PANELS.map(id => $('#' + id)).filter(p => p && !p.hidden);
     for (const id of [...openedAt.keys()]) if (!open.some(p => p.id === id)) openedAt.delete(id);
@@ -866,12 +908,22 @@
       for (const p of open.slice(0, -1)) closePanel(p.id);
       return;                                   // closing them lays the panels out again
     }
+    for (const [id, g] of grips) g.hidden = narrow() || !open.some(p => p.id === id);
     if (narrow()) {
       for (const p of PANELS.map(id => $('#' + id)).filter(Boolean)) { p.style.right = ''; p.style.width = ''; }
     } else {
       const w = Math.round(Math.max(240, Math.min(320, (innerWidth - 580) / Math.max(1, open.length) - 10)));     // leave room for the tools
+      const most = Math.max(w, innerWidth - 420);
       let right = 12;
-      for (const p of open) { p.style.width = w + 'px'; p.style.right = right + 'px'; right += w + 10; }
+      for (const p of open) {
+        // Its own width if it was dragged wider (never narrower than the usual one), its grip on its left edge.
+        const pw = Math.round(Math.min(most, Math.max(w, panelW[p.id] || 0)));
+        p.style.width = pw + 'px'; p.style.right = right + 'px';
+        const g = gripFor(p), r = p.getBoundingClientRect();
+        g.hidden = false;
+        g.style.right = (right + pw - 5) + 'px'; g.style.top = r.top + 'px'; g.style.height = r.height + 'px';
+        right += pw + 10;
+      }
       // A docked preview is two panels wide, over the panels on the right.
       const pv = $('#preview'), pvOn = !!(pv && pv.open && pv.classList.contains('docked'));
       if (pv) {
@@ -992,9 +1044,10 @@
             <div class="wg-sizes">
               <label class="wg-size"><span>Element size</span><input type="range" data-n="es" min="0.6" max="2.5" step="0.05" aria-label="Size of the graph's title, buttons and list header"><output></output></label>
               <label class="wg-size wg-gonly"><span>Line thickness</span><input type="range" data-n="lw" min="0.5" max="10" step="0.5"><output></output></label>
-              <label class="wg-size wg-gonly"><span>Label size</span><input type="range" data-n="pfs" min="9" max="32" step="1" aria-label="Size of the coordinates at points and the equations on the curves"><output></output></label>
+              <label class="wg-size wg-gonly"><span>Label size</span><input type="range" data-n="pfs" min="1" max="32" step="1" aria-label="Size of the coordinates at points and the equations on the curves"><output></output></label>
               <label class="wg-size wg-gonly"><span>Number size</span><input type="range" data-n="nfs" min="8" max="28" step="1"><output></output></label>
               <label class="wg-size"><span>Equation size</span><input type="range" data-n="efs" min="14" max="40" step="1"><output></output></label>
+              <button type="button" class="chip wg-defsz" title="Every new graph, in every classroom, starts with these sizes">Set default sizes</button>
             </div>
             <label class="wg-check"><input type="checkbox" data-k="lock"> Lock for the student <small class="muted">(they can look, not change)</small></label>
           </div>
@@ -1061,6 +1114,15 @@
     const sizes = $$('.wg-size input', panel);
     const shown = inp => { $('output', inp.parentElement).textContent = inp.dataset.n === 'lw' ? (+inp.value).toFixed(1) : inp.dataset.n === 'es' ? Math.round(inp.value * 100) + '%' : inp.value + ' pt'; };
     for (const inp of sizes) inp.addEventListener('input', () => { shown(inp); set({ [inp.dataset.n]: +inp.value }); });
+    // Set default sizes: this graph's sizes (a calculator's, for calculators) become the ones every new one starts with.
+    $('.wg-defsz', panel).addEventListener('click', () => {
+      if (!info) return;
+      const kind = info.calc ? 'calc' : 'graph', keep = info.calc ? ['es', 'efs'] : ['es', 'lw', 'pfs', 'nfs', 'efs'];
+      const s = {};
+      for (const q of keep) if (Number.isFinite(+info.st[q])) s[q] = +info.st[q];
+      setSetting('wgSizes', tidyWgSizes({ ...MAIN.settings.wgSizes, [kind]: s }));
+      toast(info.calc ? 'New calculators, in every classroom, now start with these sizes.' : 'New graphs, in every classroom, now start with these sizes.', 3500);
+    });
     new MutationObserver(() => B.wgRedraw()).observe(panel, { attributes: true, attributeFilter: ['hidden', 'style'] });
     B.wgPanel({
       canvas: $('.wg-eq-canvas', panel),
@@ -1831,6 +1893,7 @@
   }
   function renderSettings() {
     const S = MAIN.settings;
+    if (window.RTNWidgets && window.RTNWidgets.newSizes) window.RTNWidgets.newSizes(S.wgSizes);     // new graphs start so
     for (const b of $$('.praise-on')) b.checked = !!S.praise;
     const mark = (box, v) => { for (const b of $$('[data-v]', $(box))) b.setAttribute('aria-pressed', String(b.dataset.v === String(v))); };
     mark('#set-tb', S.tb);

@@ -33,7 +33,8 @@
   //   st: { name (its title; '' is "Graph"),
   //   ex: the list, in order. A line: { id, s (the text), c (colour), h (hidden), au (a slider made for a letter),
   //     lab (its label shows), lb ([x, y]: where its label was moved to, in graph numbers), tr ([lo, hi]: t's range,
-  //     for a curve drawn with t), in (the folder it's in) }. A folder: { id, fd: true, s (its name), h (everything
+  //     for a curve drawn with t), in (the folder it's in), hx (how far a line too long for its place is slid
+  //     sideways, in points: the same for teacher and student) }. A folder: { id, fd: true, s (its name), h (everything
   //     in it hidden), cl (closed), lk (locked: the student can't change what's in it), in }. A folder's lines (and
   //     folders) come straight after it.
   //   v: { cx, cy, sx, sy } (the middle of the view, and board units per 1 on each axis), deg, sl: { letter: [lo, hi] },
@@ -51,7 +52,21 @@
     const wg = { type: 'graph', k, st: { name: '', ex: [{ id: 'e1', s: '', c: COLORS[0] }], v: { cx: 0, cy: 0, sx: s, sy: s }, deg: false, sl: {}, n: 1,
       loc: 'panel', dk: 1, grid: true, nums: true, ax: ['', ''], lock: false, pins: [] } };
     if (kind === 'calc') { wg.st.calc = true; wg.st.loc = 'dock'; }
+    // The teacher's own default sizes (Set default sizes), if any: a new one starts with them.
+    const d = NEW_SIZES[kind === 'calc' ? 'calc' : 'graph'];
+    if (d) for (const q of SIZE_KEYS) if (Number.isFinite(d[q])) wg.st[q] = d[q];
     return wg;
+  }
+  // The sizes a new graph or calculator starts with, from the teacher's settings: { graph: { es, lw, pfs, nfs, efs }, calc }.
+  const SIZE_KEYS = ['es', 'lw', 'pfs', 'nfs', 'efs'];
+  const SIZE_R = { es: [0.6, 3], lw: [0.5, 12], pfs: [1, 40], nfs: [8, 32], efs: [12, 44] };
+  const NEW_SIZES = { graph: null, calc: null };
+  function newSizes(o) {
+    for (const kind of ['graph', 'calc']) {
+      const s = o && o[kind] && typeof o[kind] === 'object' ? o[kind] : null, out = {};
+      if (s) for (const q of SIZE_KEYS) if (Number.isFinite(+s[q])) out[q] = clamp(+s[q], SIZE_R[q][0], SIZE_R[q][1]);
+      NEW_SIZES[kind] = s && Object.keys(out).length ? out : null;
+    }
   }
   const NAME = st => st.name || (st.calc ? 'Calculator' : 'Graph');
   const ID_RE = /^[A-Za-z0-9]{1,12}$/;
@@ -84,6 +99,7 @@
       if (lb) out.lb = lb;
       const tr = pair(e.tr, -1e9, 1e9);
       if (tr && tr[1] > tr[0]) out.tr = tr;
+      if (Number.isFinite(+e.hx) && +e.hx > 0) out.hx = Math.min(+e.hx, 1e5);    // a long line slid sideways
       return out;
     });
     if (!ex.some(e => !e.fd)) ex.push({ id: 'e1' + (seen.has('e1') ? Date.now() % 1e4 : ''), s: '', c: COLORS[0] });
@@ -109,7 +125,7 @@
     };
     const S = out.st, opt = (q, lo, hi) => { if (st[q] != null && st[q] !== '' && Number.isFinite(+st[q])) S[q] = clamp(+st[q], lo, hi); };
     S.sc = clamp(fin(st.sc, 0), 0, 1e6);
-    opt('dh', 40, 5000); opt('lw', 0.5, 12); opt('lfs', 10, 72); opt('pfs', 8, 40); opt('es', 0.6, 3); opt('nfs', 8, 32); opt('efs', 12, 44);
+    opt('dh', 40, 5000); opt('lw', 0.5, 12); opt('lfs', 10, 72); opt('pfs', 1, 40); opt('es', 0.6, 3); opt('nfs', 8, 32); opt('efs', 12, 44);
     for (const q of ['xs', 'ys']) if (typeof st[q] === 'string' && st[q].trim()) S[q] = oneLine(st[q], 16).trim();
     if (typeof st.sv === 'string' && /^[A-Za-z0-9]{1,16}$/.test(st.sv)) S.sv = st.sv;     // the saved graph it came from
     if (st.calc) { S.calc = true; S.loc = 'dock'; S.dk = 1; delete S.dh; }
@@ -211,8 +227,10 @@
         return;
       }
       const L = r.an.lines[i] || {}, mx = lx + ind + 44 * k;
+      // Always the equations' size from the settings, and always tall enough for the whole equation: a line too
+      // long for its place slides sideways (hx) instead of getting smaller.
       const bx = edit && edit.i === i && edit.ed ? edit.ed.box(MC, fsz) : M.mathBox(e.s, MC, fsz);
-      const m = Math.max(rh * k, Math.min(bx.a + bx.d + 18 * k * ef / 21, ef * 10.5 * k));
+      const m = Math.max(rh * k, bx.a + bx.d + 18 * k * ef / 21);
       let hh = m / k;
       const row = { i, y, m, bx, L, d: w.d, ind, ro: lock };
       const sub = y + m + 4 * k;
@@ -232,6 +250,9 @@
       } else if (L.kind === 'error' || L.kind === 'ineq' || ((L.kind === 'value' || L.kind === 'define') && Number.isFinite(L.value))) hh += SUB;
       if (st.calc) delete row.lc;
       else if (labelable(L) && e.s.trim() && !row.lc) row.lc = labBox(lx, lw, y, m, k, can && !lock);
+      // Where the maths goes, and how wide its place is.
+      row.mx = mx;
+      row.mw = lw - ind - (can && !lock ? 72 : 52) * k - (row.lc ? (LCW + 6) * k : 0);
       row.h = hh * k;
       rows.push(row);
       y += hh * k;
@@ -325,7 +346,7 @@
       if (e.h) { c.lineWidth = 2 * k; c.strokeStyle = e.c; c.stroke(); } else { c.fillStyle = e.c; c.fill(); }
     } else uiText(c, String(row.i + 1), cx, cy, 11 * k, FAINT, 600, 'center');
     // The maths.
-    const mx = lx + ind + 44 * k, mw = lw - ind - (can ? 72 : 52) * k - (row.lc ? (LCW + 6) * k : 0), fs = lg.fs, bx = row.bx, m = row.m;
+    const mx = row.mx, mw = row.mw, fs = lg.fs, bx = row.bx, m = row.m;
     const base = top + (m - (bx.a + bx.d)) / 2 + bx.a;
     c.save();
     c.beginPath(); c.rect(mx - 4 * k, top, mw + 8 * k, row.h); c.clip();
@@ -333,20 +354,32 @@
     const ed = editing && lg.edit.ed;
     if (ed) {
       // Being typed in: drawn with its cursor; a long line slides sideways to keep the cursor in sight.
-      const cr = ed.caretRel == null ? bx.w : ed.caretRel;
-      let ox = ed.ox || 0;
-      if (cr - ox > mw - 6 * k) ox = cr - mw + 6 * k;
-      if (cr - ox < 6 * k) ox = cr - 6 * k;
+      // It starts where the line was slid to (the tap that opened it lands there); then it follows the cursor.
+      let ox = ed.slid ? ed.ox || 0 : (e.hx || 0) * k;
+      ed.slid = true;
+      if (ed.caretRel != null) {
+        const cr = ed.caretRel;
+        if (cr - ox > mw - 6 * k) ox = cr - mw + 6 * k;
+        if (cr - ox < 6 * k) ox = cr - 6 * k;
+      }
       ox = clamp(ox, 0, Math.max(0, bx.w - mw + 8 * k));
       ed.ox = ox;
+      if (ox > 0.01) e.hx = ox / k; else delete e.hx;          // done typing, it stays where it was left
       ed.draw(c, mx - ox, base, fs, bx);
       if (ed.tap) { ed.hit(ed.tap[0], ed.tap[1]); ed.tap = null; }
       const r = ed.drawCaret(c, INK);
       if (r) ed.caretRel = r.x - (mx - ox);
     } else if (e.s.trim()) {
-      const sc = bx.w > mw ? Math.max(0.55, mw / bx.w) : 1;
-      if (sc < 1) { c.save(); c.translate(mx, base); c.scale(sc, sc); bx.draw(c, 0, 0); c.restore(); }
-      else bx.draw(c, mx, base);
+      // Too long for its place: slid sideways as far as it was swiped, with a fade on the side there's more.
+      const ox = rowSlide(row, e, k);
+      bx.draw(c, mx - ox, base);
+      const fw = 26 * k;
+      for (const [on, x0, x1] of [[ox > 0.5, mx - 4 * k, mx - 4 * k + fw], [bx.w - ox > mw + 0.5, mx + mw + 4 * k, mx + mw + 4 * k - fw]]) {
+        if (!on) continue;
+        const gr = c.createLinearGradient(x0, 0, x1, 0);
+        gr.addColorStop(0, '#fff'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+        c.fillStyle = gr; c.fillRect(Math.min(x0, x1), top, fw, row.h);
+      }
     } else uiText(c, can ? 'Tap to type' : '', mx, top + m / 2, 14 * k, FAINT);
     c.restore();
     // A note under it. A value works itself out: 2 + 3 underneath says = 5.
@@ -387,6 +420,24 @@
   }
   // What a tap on the list means: { r, i }. r: del | dot | row | tlo | thi | slider | slo | shi | labchk | fcaret |
   // fdot | fname | flock | add | addf | list. Where nothing may be changed, only slider (or list).
+  // How far a line too long for its place is slid sideways now, in board units (never past its end).
+  const rowSlide = (row, e, k) => clamp((e.hx || 0) * k, 0, Math.max(0, row.bx.w - row.mw + 8 * k));
+  // A sideways swipe (or shift + wheel) of dx board units over the list at (x, y): a line too long for its place
+  // slides, the same for teacher and student. null: not over such a line. Otherwise whether it moved (may: may this
+  // person slide it; if not, the swipe is still used up).
+  function slideRow(gim, lg, x, y, dx, may) {
+    if (!lg) return null;
+    const [lx, ly, lw, lh] = lg.rect;
+    if (x < lx || x > lx + lw || y < ly || y > ly + lh) return null;
+    const row = lg.rows.find(r => !r.fd && y >= r.y && y < r.y + r.m);
+    if (!row || (lg.edit && lg.edit.i === row.i) || row.bx.w - row.mw + 8 * lg.k <= 0.5) return null;
+    const e = gim.wg.st.ex[row.i];
+    if (!may || !e) return false;
+    const was = rowSlide(row, e, lg.k), n = clamp(was + dx, 0, row.bx.w - row.mw + 8 * lg.k);
+    if (Math.abs(n - was) < 0.01) return false;
+    if (n > 0.01) e.hx = n / lg.k; else delete e.hx;
+    return true;
+  }
   function hitList(lg, x, y) {
     const k = lg.k, [lx, ly, lw, lh] = lg.rect;
     if (x < lx || x > lx + lw || y < ly || y > ly + lh) return null;
@@ -1520,6 +1571,7 @@
           if (TL && TL.kind === 'slider' && TL.name === L.name) e.s = t.s;
         }
         if (t.lb) e.lb = t.lb.slice(); else delete e.lb;
+        if (t.hx) e.hx = t.hx; else delete e.hx;
       });
     }
     tidy(st);
@@ -1548,7 +1600,7 @@
 
   const graph = {
     make, clean, draw, hit, geom, frame, onGrid, titleRect, extent, covers, forget, rt, minSize, locOf, hooks,
-    listGeom, drawList, hitList, listEditRect, listBoxRect, listReveal, listSlFrac, dropAt, moveTo,
+    listGeom, drawList, hitList, slideRow, listEditRect, listBoxRect, listReveal, listSlFrac, dropAt, moveTo,
     drawEqs, hitEqs, eqsGeom, scrollEqs, revealEqs, scrollDock, revealDock, dockScrolls, dockTo, listTotal, grow,
     addLine, addFolder, delLine, nextShown, mayEdit, addSliders, pruneSliders, setSlider, setRange, rangeOf,
     pan, zoom, zoomMid, home, axisStart, axisDrag, moveLabel, fromStudent,
@@ -1558,6 +1610,7 @@
     list: [{ type: 'graph', name: 'Graph', note: 'Type equations and see them drawn. Letters become sliders.' },
       { type: 'calc', name: 'Calculator', note: 'Work things out: each line shows its answer. Letters become sliders.' }],
     graph,
+    newSizes,
     clean(o) { return o && (o.type === 'graph' || o.type === 'eqs') ? clean(o) : null; },
   };
 })();

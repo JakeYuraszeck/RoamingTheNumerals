@@ -4679,6 +4679,13 @@
     const gim = isEqs(im) ? images.get(im.wg.of) : im;
     if (!isGraph(gim)) return false;
     const ed = wgEd(gim), may = role.host || (O.stu && !gim.wg.st.lock);
+    // Sideways (a swipe, or shift + wheel) over a line too long for its place: that line slides, for both of us.
+    const sx = e.deltaX || (e.shiftKey ? e.deltaY : 0), sy = e.shiftKey ? 0 : e.deltaY;
+    if (sx && Math.abs(sx) >= Math.abs(sy)) {
+      const lg = isEqs(im) ? G.eqsGeom(im, gim, ed, O).list : G.locOf(gim) === 'dock' ? G.geom(gim, ed, O).list : null;
+      const r = G.slideRow(gim, lg, x, y, sx * (e.deltaMode === 1 ? 20 : 1) / cam.z, may);
+      if (r !== null) { if (r) wgChanged(gim); return true; }
+    }
     if (isEqs(im)) {
       const h = G.hitEqs(im, gim, x, y, cam.z, ed, O), lg = G.eqsGeom(im, gim, ed, O).list;
       if (!h || h.r === 'top' || h.r.startsWith('dk') || !(lg.total > lg.rect[3] + 1)) return false;
@@ -5057,6 +5064,15 @@
     };
     cv.addEventListener('pointerup', up);
     cv.addEventListener('pointercancel', up);
+    // Sideways (a swipe, or shift + wheel) over a line too long for its place slides it; up and down scrolls the panel.
+    cv.addEventListener('wheel', e => {
+      const im = wgCur && images.get(wgCur), lg = wgPanelGeom(im), dx = e.deltaX || (e.shiftKey ? e.deltaY : 0);
+      if (!lg || !dx || Math.abs(dx) < Math.abs(e.shiftKey ? 0 : e.deltaY)) return;
+      const [x, y] = at(e), r = WGG().slideRow(im, lg, x, y, dx * (e.deltaMode === 1 ? 20 : 1), true);
+      if (r === null) return;
+      e.preventDefault();
+      if (r) wgChanged(im);
+    }, { passive: false });
     const sc = cv.closest('.panel');
     if (sc) sc.addEventListener('scroll', () => { if (wgEdit && wgEdit.where === 'panel') placeWgEdit(); }, { passive: true });
   }
@@ -9669,7 +9685,7 @@
         if (!isGraph(im) || !patch) return;
         const st = im.wg.st;
         for (const k of ['deg', 'grid', 'nums', 'lock']) if (k in patch) st[k] = !!patch[k];
-        const R = { lw: [0.5, 12], pfs: [8, 40], es: [0.6, 3], nfs: [8, 32], efs: [12, 44] };
+        const R = { lw: [0.5, 12], pfs: [1, 40], es: [0.6, 3], nfs: [8, 32], efs: [12, 44] };
         for (const k in R) if (k in patch && Number.isFinite(+patch[k])) st[k] = clamp(+patch[k], R[k][0], R[k][1]);
         for (const k of ['xs', 'ys']) if (k in patch) { const t = String(patch[k] || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 16); if (t) st[k] = t; else delete st[k]; }
         if (Array.isArray(patch.ax)) st.ax = patch.ax.slice(0, 2).map(t => String(t || '').replace(/[\r\n]+/g, ' ').slice(0, 24));
