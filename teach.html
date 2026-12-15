@@ -91,6 +91,7 @@
               <p id="hello-date" class="hello-date"></p>
               <h2 id="hello-h" class="hello-h">Hello</h2>
               <figure id="dash-quote" class="dash-quote" hidden><blockquote id="dq-text"></blockquote> <figcaption>— <a id="dq-who" target="_blank" rel="noopener"></a></figcaption></figure>
+              <p id="dq-acts" class="dq-acts" hidden><button id="dq-star" type="button" class="qt-star" aria-pressed="false"></button><button id="dq-all" type="button" class="dq-all">All quotes</button></p>
             </div>
             <section id="mday" class="card home-card mday mday-card" aria-labelledby="mday-h" hidden>
               <div class="card-top"><h2 id="mday-h">This day in mathematics</h2>
@@ -605,6 +606,19 @@
         <button id="cg-done" type="button" class="btn">Done</button>
       </div>
     </div>
+  </dialog>
+  <!-- Every quote of the day, with the teacher's favourites (from the quote on Home) -->
+  <dialog id="qt-dlg" class="sk-dlg qt-dlg" aria-labelledby="qt-title">
+    <div class="pv-head"><h2 id="qt-title">Quotes</h2>
+      <div id="qt-view" class="pv-select" role="group" aria-label="Which quotes">
+        <button type="button" class="seg" data-view="all" aria-pressed="true">All <span id="qt-n-all"></span></button>
+        <button type="button" class="seg" data-view="fav" aria-pressed="false">Favourites <span id="qt-n-fav"></span></button>
+      </div>
+      <button id="qt-close" type="button" class="x" aria-label="Close">×</button></div>
+    <div class="qt-tools"><input id="qt-search" class="search" type="search" list="qt-people" placeholder="Search words, people or sources" aria-label="Search quotes" autocomplete="off"><button id="qt-today" type="button" class="chip">Today</button></div>
+    <datalist id="qt-people"></datalist>
+    <ol id="qt-list" class="qt-list"></ol>
+    <p id="qt-none" class="muted qt-none" hidden></p>
   </dialog>
   <dialog id="sk-dlg" class="sk-dlg" aria-label="Skill check">
     <div class="pv-head"><h2>Skill check</h2><button id="sk-dlg-close" type="button" class="x" aria-label="Close">×</button></div>
