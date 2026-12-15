@@ -4255,7 +4255,9 @@
         closed.delete(id); saveClosed();
         await L.save(); L.redraw();
       };
-      const more = moreMenu([['+ Folder inside', () => newFolder(L, id)], ['Rename', rename], ['Delete folder', remove, true]], `More for the folder ${f.name}`);
+      // Files picked from the computer go straight into this folder (beside the canvas, on a canvas's page).
+      const addHere = () => chooseFiles(files => addFiles(L, files, id, o.canvas || null));
+      const more = moreMenu([['Add files here…', addHere], ['+ Folder inside', () => newFolder(L, id)], ['Rename', rename], ['Delete folder', remove, true]], `More for the folder ${f.name}`);
       more.classList.add('res-folder-more');
       head.append(more);
       head.addEventListener('dragstart', e => { e.stopPropagation(); e.dataTransfer.setData(FOLDER_TYPE, L.key + '#' + id); e.dataTransfer.effectAllowed = 'move'; sec.classList.add('dragging'); });
@@ -5331,7 +5333,8 @@
 
   // A classroom's Resources section: your resources (not the questions), and canvases kept as resources.
   function renderClassRes() {
-    mountLib(R, { box: $('#cv-res-files'), q: $('#cv-res-q'), none: $('#cv-res-none'), pool: 'class-res', keepQ: false, filter: it => !isClip(it) });
+    // narrow: false, so a folder just made here shows while it's still empty.
+    mountLib(R, { box: $('#cv-res-files'), q: $('#cv-res-q'), none: $('#cv-res-none'), pool: 'class-res', keepQ: false, narrow: false, filter: it => !isClip(it) });
     drawResCanvases();
   }
   // A copy of a resource in a classroom: in its own files (or beside a canvas), in folder, with the resource's tags.
@@ -6306,6 +6309,8 @@
   $('#str-new-folder').addEventListener('click', () => newFolder(R, null));
   $('#cv-files-add').addEventListener('click', () => { const c = current; chooseFiles(async f => addFiles(await classLib(c), f)); });
   $('#cv-files-q').addEventListener('input', () => renderClassFiles());
+  $('#cv-files-folder').addEventListener('click', async () => { const c = current; newFolder(await classLib(c), null); });
+  $('#cv-res-folder').addEventListener('click', () => newFolder(R, null));
   $('#cz-files-add').addEventListener('click', () => { const c = current, id = shownCanvas.id; chooseFiles(async f => addFiles(await classLib(c), f, null, id)); });
   $('#cz-files-q').addEventListener('input', () => renderCanvasFiles(shownCanvas.id));
   $('#sk-dlg-close').addEventListener('click', () => $('#sk-dlg').close());
