@@ -490,6 +490,7 @@
           <section class="card">
             <div class="card-head">
               <h3>Files</h3>
+              <button id="cv-files-folder" type="button" class="chip">+ Folder</button>
               <button id="cv-files-add" type="button" class="chip">Add files…</button>
             </div>
             <input id="cv-files-q" class="search res-q" type="search" placeholder="Search files by name or tag…" autocomplete="off" aria-label="Search this classroom's files">
@@ -504,7 +505,10 @@
             <h4 class="cv-res-h">Whiteboards</h4>
             <ul id="cv-res-canvases" class="res-canvases"></ul>
             <p id="cv-res-no-canvas" class="muted" hidden>No whiteboards saved as resources yet. On a whiteboard's page, press <b>Save as a resource</b>.</p>
-            <h4 class="cv-res-h">Files</h4>
+            <div class="cv-res-head">
+              <h4 class="cv-res-h">Files</h4>
+              <button id="cv-res-folder" type="button" class="chip">+ Folder</button>
+            </div>
             <input id="cv-res-q" class="search res-q" type="search" placeholder="Search your resources by name or tag…" autocomplete="off" aria-label="Search your resources">
             <div id="cv-res-files" class="res-folders"></div>
             <p id="cv-res-none" class="muted" hidden>No resources yet.</p>
