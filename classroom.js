@@ -34,8 +34,8 @@
   const SIZE_NAMES = ['Thin', 'Medium', 'Thick'];
   const BOX_COLORS = ['#c2185b', '#2a9d55', '#cd6e14', '#7b3fb5', '#0089b8', '#d62839'];
   const TOOL_NAMES = { pen: 'pen', hl: 'highlighter', eraser: 'eraser', laser: 'laser pointer', select: 'select tool', win: 'window tool', hand: 'move tool', text: 'text tool', snip: 'snip tool', skill: 'skill check', cover: 'hide tool', card: 'card tool' };
-  const STUDENT_TOOLS = ['pen', 'hl', 'eraser', 'laser', 'select', 'win', 'hand'];
-  const STUDENT_TOOL_NAMES = { pen: 'Pen', hl: 'Highlight', eraser: 'Eraser', laser: 'Laser', select: 'Select', win: 'Window', hand: 'Move' };
+  const STUDENT_TOOLS = ['pen', 'hl', 'eraser', 'laser', 'select', 'hand'];   // (no window tool: a student's tools work widgets)
+  const STUDENT_TOOL_NAMES = { pen: 'Pen', hl: 'Highlight', eraser: 'Eraser', laser: 'Laser', select: 'Select', hand: 'Move' };
   // Paper for each page. Spacing is in board units (a page is PAGE_W by PAGE_H).
   const PAPER = {
     blank: { name: 'Blank' },
@@ -465,7 +465,9 @@
     drawBoard(ctx, vr, true);
     ctx.restore();
     drawReview(ctx);
+    drawPeerSel(ctx);
     drawSelection(ctx);
+    selShare();
     drawDraft(ctx);
     drawSnip(ctx);
     drawLasers(ctx, t);
@@ -1088,7 +1090,7 @@
     const mouseWheel = e.deltaMode === 1 || (e.deltaX === 0 && Number.isInteger(e.deltaY) && Math.abs(e.deltaY) >= 40);
     if (role.host && imgCrop && wheelPicture(e, mouseWheel)) return;
     if (!(e.ctrlKey || e.metaKey) && wgListWheel(e)) return;      // a list of equations too long for its place
-    if (me.tool === 'win' && wgWheel(e, mouseWheel)) return;
+    if (wgUse(...toWorld(evX(e), evY(e))) && wgWheel(e, mouseWheel)) return;
     if (viewLocked()) return;
     if (e.ctrlKey || e.metaKey) zoomAt(evX(e), evY(e), cam.z * Math.exp(-e.deltaY * 0.01));   // trackpad pinch
     else if (mouseWheel) zoomAt(evX(e), evY(e), cam.z * Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0015)));
@@ -1116,7 +1118,7 @@
     if ((e.key === 'Delete' || e.key === 'Backspace') && (sel.ids.size || imgSel || shSel)) { e.preventDefault(); deleteSel(); return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const t = { p: 'pen', h: 'hl', e: 'eraser', l: 'laser', s: 'select', w: 'win', v: 'hand' }[e.key.toLowerCase()];
-    if (t) setTool(t);
+    if (t && (t !== 'win' || role.host)) setTool(t);
   }
 
   function startPinch(ids) {
@@ -1268,6 +1270,46 @@
       b[2] = Math.max(b[2], sb[2] + p); b[3] = Math.max(b[3], sb[3] + p);
     }
     return b;
+  }
+  // ---------- seeing each other select ----------
+  // The teacher sees a student's loop (or box) as they draw it with the select tool, and then the dashed box round
+  // what they picked, in their colour; a student sees the teacher's the same way (in the teacher's red).
+  const peerSel = new Map();         // who ('T', or a student's sid) -> { pg, p: the loop or null, b: the box or null, col }
+  let selSent = '', selSentT = 0, selSendT = 0;
+  function selShare() {
+    if (role.preview || (role.host ? !students.size || shareSid : !student.connected)) return;
+    const lasso = [act, rm.act].find(a => a && a.kind === 'lasso' && a.poly.length >= 4);
+    const box = sel.ids.size || sel.shapes.size ? selBox() : null;
+    const m = { t: 'selv', pg: page.cur, p: lasso ? lasso.poly.slice(0, 4000).map(r2) : null, b: box ? box.map(r2) : null };
+    const key = JSON.stringify(m);
+    if (key === selSent) return;
+    const wait = 50 - (Date.now() - selSentT);
+    if (wait > 0) { if (!selSendT) selSendT = setTimeout(() => { selSendT = 0; selShare(); }, wait); return; }
+    selSent = key; selSentT = Date.now();
+    if (role.host) hostBroadcast(m); else send(m);
+  }
+  function peerSelSet(who, m, col) {
+    const p = numArr(m.p), b = numArr(m.b);
+    if (p.length < 4 && b.length !== 4) peerSel.delete(who);
+    else peerSel.set(who, { pg: Math.round(num(m.pg)), p: p.length >= 4 ? p : null, b: b.length === 4 ? b : null, col });
+    dirty = true;
+  }
+  function drawPeerSel(c) {
+    for (const v of peerSel.values()) {
+      if (v.pg !== page.cur) continue;
+      c.save();
+      c.lineWidth = 1.5 / cam.z; c.strokeStyle = v.col; c.setLineDash([6 / cam.z, 4 / cam.z]);
+      if (v.p) {
+        c.beginPath();
+        c.moveTo(v.p[0], v.p[1]);
+        for (let i = 2; i + 1 < v.p.length; i += 2) c.lineTo(v.p[i], v.p[i + 1]);
+        c.closePath();
+        c.globalAlpha = 0.08; c.fillStyle = v.col; c.fill();
+        c.globalAlpha = 1; c.stroke();
+      }
+      if (v.b) { const m = 6 / cam.z, b = v.b; c.strokeRect(b[0] - m, b[1] - m, b[2] - b[0] + 2 * m, b[3] - b[1] + 2 * m); }
+      c.restore();
+    }
   }
   function clearSel() { endCrop(); if (sel.ids.size || sel.shapes.size || imgSel || shSel) { sel.ids.clear(); sel.shapes.clear(); imgSel = null; shSel = null; dirty = true; } }
   // The round handle above the selection that turns it (the teacher's selections only).
@@ -1816,7 +1858,8 @@
       const wg = window.RTNWidgets && window.RTNWidgets.clean(o.wg);
       return wg && { id: String(o.id), by: 'T', pg: clamp(Math.round(num(o.pg)), 0, MAX_PAGES - 1), x: num(o.x), y: num(o.y),
         w: clamp(num(o.w, 600), 40, 1e5), h: clamp(num(o.h, 400), 40, 1e5), srcs: [], cur: 0, view: null, wg,
-        bc: typeof o.bc === 'string' && /^#[0-9a-f]{6}$/i.test(o.bc) ? o.bc : undefined, ly: o.ly ? cleanLy(o.ly) : undefined, ...lvKc(o) };
+        bc: typeof o.bc === 'string' && /^#[0-9a-f]{6}$/i.test(o.bc) ? o.bc : undefined, ly: o.ly ? cleanLy(o.ly) : undefined, ...lvKc(o),
+        ...(o.dr ? { dr: 1 } : {}) };     // dr: the student writes on it (set by the teacher), not uses it
     }
     if (o.live) {
       const live = cleanLive(o.live);
@@ -2281,16 +2324,20 @@
     lvCur = lv;
     const st = inp.st, t = st.tool, k = inp.k, base = { pid: o.pid, inp, lv };
     const none = () => ({ ...base, kind: 'none' });
-    if (t === 'hand') return viewLocked() ? none() : { ...base, kind: 'pan', sx: sp.x, sy: sp.y, cx: cam.x, cy: cam.y };
-    // An open card's corner (more or less room) or its close button: the teacher's card tool, a student's window tool.
+    // A student's move tool on a widget they use works the widget (like their other tools).
+    if (t === 'hand' && (role.host || !wgUse(x, y, st))) return viewLocked() ? none() : { ...base, kind: 'pan', sx: sp.x, sy: sp.y, cx: cam.x, cy: cam.y };
+    // A student's box: drag its name tab to move it, a corner to zoom (before anything under it, a graph too).
+    if (role.host) { const hit = hitBox(sp); if (hit) return boxStart(hit, sp, base); }
+    // An open card's corner (more or less room) or its close button, or a closed card's open button: the teacher's
+    // card tool, any of a student's tools.
     if (cards.size && cdHandles(st)) {
       const g = cdGrab(x, y, k);
-      if (g) return g.h === 'x' ? { ...base, kind: 'cdx', c: g.c } : { ...base, kind: 'cdsize', c: g.c, h: g.h, r: g.c.r1.slice(), sentT: 0 };
+      if (g) return g.h === 'o' ? { ...base, kind: 'cdtap', c: g.c, sx: x, sy: y } : g.h === 'x' ? { ...base, kind: 'cdx', c: g.c } : { ...base, kind: 'cdsize', c: g.c, h: g.h, r: g.c.r1.slice(), sentT: 0 };
     }
-    if (t === 'win') { const w = wgDown(x, y, o); if (w) return { ...base, ...w }; }
+    // The teacher's window tool on a widget's Use / Draw switch (for the student).
+    if (role.host && t === 'win') { const sw = wgSwAt(x, y); if (sw) { wgSetDraw(sw, !sw.dr); return none(); } }
+    if (wgUse(x, y, st)) { const w = wgDown(x, y, o); if (w) return { ...base, ...w }; if (!role.host) return none(); }
     if (role.host) {
-      const hit = hitBox(sp);                       // a student's box: drag its name tab to move it, a corner to zoom
-      if (hit) return boxStart(hit, sp, base);
       // A text box is a window: the window tool does everything with it (the select tool leaves it alone).
       // Drag it to move it, drag the dot on its right to make it wider or narrower, or click in it to type, with the
       // cursor where it was clicked (as in Word). Clicking away finishes.
@@ -2326,8 +2373,6 @@
     if (t === 'eraser') { const a = { ...base, kind: 'erase', removed: [], last: null }; eraseWorld(x, y, ERASER_PX * k, a); return a; }
     if (t === 'laser') { const a = { ...base, kind: 'laser', key: randCode(6), out: [] }; laserWorld(x, y, a); return a; }
     if (t === 'select') return Object.assign(axesHandleGrab(x, y, 12 * k) || selHandleGrab(x, y, 4 * k) || shapeGrab(x, y, 12 * k) || selectStart(x, y, 4 * k), base);
-    // A student's window tool on a closed card opens it (when it lifts, if it hasn't moved).
-    if (t === 'win' && !role.host) { const c = lv && cards.get(lv); return c && !cdOpen(c) ? { ...base, kind: 'cdtap', c, sx: x, sy: y } : none(); }
     if (!role.host) return none();
     if (t === 'shape') {
       const q = snapPt(x, y, !!o.free);
@@ -2573,13 +2618,13 @@
     else if (act && act.kind === 'wg') c = ['graph', 'axx', 'axy', 'list'].includes(act.h.r) ? 'grabbing' : 'pointer';
     else if (act && act.kind === 'ttsize') c = 'nwse-resize';
     else if (act && act.kind === 'cdsize') c = act.h % 2 ? 'nesw-resize' : 'nwse-resize';
-    else if (cards.size && hover && cdHandles(me) && cdGrab(...toWorld(hover.x, hover.y), 1 / cam.z)) { const g = cdGrab(...toWorld(hover.x, hover.y), 1 / cam.z); c = g.h === 'x' ? 'pointer' : g.h % 2 ? 'nesw-resize' : 'nwse-resize'; }
+    else if (cards.size && hover && cdHandles(me) && cdGrab(...toWorld(hover.x, hover.y), 1 / cam.z)) { const g = cdGrab(...toWorld(hover.x, hover.y), 1 / cam.z); c = g.h === 'x' || g.h === 'o' ? 'pointer' : g.h % 2 ? 'nesw-resize' : 'nwse-resize'; }
     else if (act && act.kind === 'ttmove') c = 'grabbing';
     else if (role.host && tt && hover && !['laser', 'skill', 'snip', 'cover', 'card', 'shape'].includes(me.tool) && ttGrip(...toWorld(hover.x, hover.y))) c = 'nwse-resize';
     else if (role.host && tt && hover && !['laser', 'skill', 'snip', 'cover', 'card', 'shape'].includes(me.tool) && ttIn(...toWorld(hover.x, hover.y))) c = 'grab';
+    else if (role.host && me.tool === 'win' && hover && wgSwAt(...toWorld(hover.x, hover.y))) c = 'pointer';
+    else if (!spaceDown && hover && wgUse(...toWorld(hover.x, hover.y)) && wgHover(...toWorld(hover.x, hover.y))) c = wgHover(...toWorld(hover.x, hover.y));
     else if (spaceDown || me.tool === 'hand') c = viewLocked() ? 'default' : 'grab';
-    else if (me.tool === 'win' && hover && wgHover(...toWorld(hover.x, hover.y))) c = wgHover(...toWorld(hover.x, hover.y));
-    else if (me.tool === 'win' && !role.host) { const id = hover && cards.size && cardUse() ? lvAt(...toWorld(hover.x, hover.y)) : ''; c = id && !cdOpen(cards.get(id)) ? 'pointer' : 'default'; }
     else if (me.tool === 'win') {
       const [hx, hy] = hover ? toWorld(hover.x, hover.y) : [NaN, NaN];
       const g = hover && imgGrab(hx, hy, 12 / cam.z);
@@ -3314,7 +3359,7 @@
   // to the size it had last, with paper of its own covering the board round it, and everything works on it as on the
   // board: drag its corners for more (or less) room. Closing it shrinks it back to the box (the cards on it close
   // first). Cards can be made on cards. When the teacher opens or closes a card, it opens or closes for both; a student
-  // (with the window tool, when allowed) opens and closes cards on their own screen only, and the teacher sees those
+  // (any tool, by a card's open button, × and corners, when allowed) opens and closes cards on their own screen only, and the teacher sees those
   // see-through until opening them too.
   // Everything says which card it is on (lv: the card's id; none for the board itself), and the tools reach only what
   // is on the card (or the board) where they start.
@@ -3472,15 +3517,29 @@
     walk('');
     return out;
   }
-  // An open card's corners and close button: the teacher's card tool, or a student's window tool (when allowed).
-  const cdHandles = st => (role.host ? st.tool === 'card' : st.tool === 'win' && cardUse());
+  // An open card's corners and close button: the teacher's card tool, or any of a student's tools (when allowed).
+  // A student's closed cards have an open button too.
+  const cdHandles = st => (role.host ? st.tool === 'card' : cardUse());
   const handlesOn = () => cdHandles(me) || (role.host && rm.enabled && rmT.tool === 'card');
   const cdCloseAt = (c, k) => [c.r1[0] + c.r1[2] - 17 * k, c.r1[1] + 17 * k, 10 * k];
+  const cdOpenAt = (c, k) => { const rad = Math.max(4 * k, Math.min(10 * k, c.r0[2] / 4, c.r0[3] / 4)); return [c.r0[0] + c.r0[2] - rad - 5 * k, c.r0[1] + rad + 5 * k, rad]; };
+  // The cards this screen shows (open or closed), in the order they are drawn.
+  function cdShown() {
+    const kids = cardTree(), out = [];
+    const walk = p => { for (const c of kids.get(p) || []) { out.push(c); if (cdOpen(c)) walk(c.id); } };
+    walk('');
+    return out;
+  }
   function cdGrab(x, y, k) {
-    const list = cdOpenShown();
+    const list = role.host ? cdOpenShown() : cdShown();
     for (let i = list.length - 1; i >= 0; i--) {
       const c = list[i], r = c.r1, xb = cdCloseAt(c, k);
       if (c.anim) continue;
+      if (!cdOpen(c)) {
+        const ob = cdOpenAt(c, k);
+        if (Math.hypot(x - ob[0], y - ob[1]) <= ob[2] + 3 * k) return { c, h: 'o' };
+        continue;
+      }
       if (Math.hypot(x - xb[0], y - xb[1]) <= xb[2] + 3 * k) return { c, h: 'x' };
       const cs = [[r[0], r[1]], [r[0] + r[2], r[1]], [r[0] + r[2], r[1] + r[3]], [r[0], r[1] + r[3]]];
       for (let j = 0; j < 4; j++) if (Math.hypot(x - cs[j][0], y - cs[j][1]) <= 12 * k) return { c, h: j };
@@ -3750,6 +3809,20 @@
     c.strokeRect(r[0], r[1], r[2], r[3]);
     c.restore();
     if (c === ctx && cdOpen(k) && !k.anim && handlesOn()) drawCdHandles(c, k);
+    if (c === ctx && !cdOpen(k) && !k.anim && !role.host && cardUse()) drawCdOpenBtn(c, k);
+  }
+  // A student's closed card: a button in its top right that opens it (two arrows pointing out).
+  function drawCdOpenBtn(c, k) {
+    const u = 1 / cam.z, [x, y, rad] = cdOpenAt(k, u), d = rad * 0.45, h = rad * 0.3;
+    c.save();
+    c.lineWidth = Math.min(2 * u, rad / 4); c.strokeStyle = '#313b88'; c.fillStyle = '#fff'; c.lineCap = 'round'; c.lineJoin = 'round';
+    c.beginPath(); c.arc(x, y, rad, 0, Math.PI * 2); c.fill(); c.stroke();
+    c.beginPath();
+    c.moveTo(x - d, y + d); c.lineTo(x + d, y - d);
+    c.moveTo(x + d - h, y - d); c.lineTo(x + d, y - d); c.lineTo(x + d, y - d + h);
+    c.moveTo(x - d + h, y + d); c.lineTo(x - d, y + d); c.lineTo(x - d, y + d - h);
+    c.stroke();
+    c.restore();
   }
   // An open card's four corner dots (drag for more or less room) and its close button (top right).
   function drawCdHandles(c, k) {
@@ -4403,6 +4476,64 @@
     }
     return hit && hit.wg ? hit : null;
   }
+  // The widget a tool works at (x, y): the teacher's window tool on any widget; any of a student's tools on one the
+  // teacher has left on Use (on one set to Draw, the student's tools write on it, and it doesn't move).
+  function wgUse(x, y, st = me) {
+    if (role.host) return st.tool === 'win' ? wgAt(x, y) : null;
+    const im = wgAt(x, y);
+    return im && !im.dr ? im : null;
+  }
+  // The switch in a widget's top bar (the teacher's: Use or Draw, for the student; the student's: a word when it's
+  // Draw). { rect, u } in board units, or null.
+  function wgSw(im) {
+    const G = WGG(), O = wgO();
+    let top, u, x0;
+    if (isEqs(im)) {
+      const gim = images.get(im.wg.of);
+      if (!isGraph(gim)) return null;
+      const g = G.eqsGeom(im, gim, null, O);
+      top = g.top; u = g.u;
+      WG_MC.font = `700 ${15 * u}px ${WG_UI}`;
+      x0 = top[0] + 14 * u + WG_MC.measureText('Equations').width + 12 * u;
+    } else {
+      const g = G.geom(im, null, O);
+      top = g.top; u = g.u;
+      x0 = g.title[0] + g.title[2] + 8 * u;
+    }
+    if (!role.host && !im.dr) return null;
+    WG_MC.font = `600 ${12 * u}px ${WG_UI}`;
+    const t = role.host ? (im.dr ? 'Student: Draw' : 'Student: Use') : 'Draw on it';
+    const h = Math.min(26 * u, top[3] - 12 * u), w = WG_MC.measureText(t).width + 20 * u;
+    return { rect: [x0, top[1] + (top[3] - h) / 2, w, h], u, t };
+  }
+  const WG_MC = document.createElement('canvas').getContext('2d');
+  const WG_UI = '"Segoe UI", system-ui, -apple-system, sans-serif';
+  function wgSwAt(x, y) {
+    if (!role.host || !window.RTNWidgets) return null;
+    const im = wgAt(x, y), s = im && wgSw(im);
+    return s && x >= s.rect[0] && x <= s.rect[0] + s.rect[2] && y >= s.rect[1] && y <= s.rect[1] + s.rect[3] ? im : null;
+  }
+  function drawWgSw(c, im) {
+    const s = wgSw(im);
+    if (!s) return;
+    const [x, y, w, h] = s.rect, on = !!im.dr;
+    c.save();
+    c.beginPath(); c.roundRect(x, y, w, h, h / 2);
+    c.fillStyle = on ? '#313b88' : '#fff'; c.fill();
+    c.lineWidth = 1 / cam.z; c.strokeStyle = on ? '#313b88' : '#d6d2e3'; c.stroke();
+    c.font = `600 ${12 * s.u}px ${WG_UI}`; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillStyle = on ? '#fff' : '#313b88';
+    c.fillText(s.t, x + w / 2, y + h / 2);
+    c.restore();
+  }
+  // The teacher sets a widget to Draw (the student's tools write on it) or Use (they work it).
+  function wgSetDraw(im, on) {
+    if (on) im.dr = 1; else delete im.dr;
+    imgNet.put(im);
+    saveImages();
+    dirty = true;
+    toast(on ? 'Your student can write on this widget now (not use it).' : 'Your student can use this widget now (not write on it).', 2500);
+  }
   // Where a picture reaches on the board (a graph: its list under it and its labels too).
   function imReach(im) { return isGraph(im) ? WGG().extent(im, wgO()) : [im.x, im.y, im.x + im.w, im.y + im.h]; }
   function drawWidget(c, im) {
@@ -4410,10 +4541,12 @@
     if (isEqs(im)) {
       const g = images.get(im.wg.of), dr = on && wgDrag && wgDrag.where === 'apart' && wgDrag.at === im.id ? wgDrag : null;
       WGG().drawEqs(c, im, isGraph(g) ? g : null, { ...o, edit: on && isGraph(g) ? wgEd(g) : null, drag: dr });
+      if (on) drawWgSw(c, im);
       return;
     }
     const dr = on && wgDrag && wgDrag.id === im.id && wgDrag.where === 'dock' ? wgDrag : null;
     WGG().draw(c, im, { ...o, edit: on ? wgEd(im) : null, drag: dr, naming: on && !!wgEdit && wgEdit.id === im.id && wgEdit.range === 'title' });
+    if (on) drawWgSw(c, im);
   }
   // A new widget from the Widgets panel, at the size it is at 100% zoom (whatever the zoom now), centred where it
   // was dropped (or in the middle of the view).
@@ -4734,7 +4867,7 @@
   // interest, on whichever graph it's over.
   function wgPoiHover(x, y) {
     if (!window.RTNWidgets) return;
-    const G = WGG(), on = Number.isFinite(x) && me.tool === 'win' ? wgAt(x, y) : null, im = isGraph(on) ? on : null;
+    const G = WGG(), on = Number.isFinite(x) ? wgUse(x, y) : null, im = isGraph(on) ? on : null;
     if (wgPoi && (!im || im.id !== wgPoi)) { const q = images.get(wgPoi); if (isGraph(q) && G.hoverAt(q, NaN, NaN, cam.z)) dirty = true; wgPoi = null; }
     if (im) { if (G.hoverAt(im, x, y, cam.z)) dirty = true; wgPoi = im.id; }
   }
@@ -5625,6 +5758,7 @@
   function setTool(t) {
     if (!canChooseTools()) return;
     if ((t === 'skill' || t === 'card' || t === 'fill') && !role.host) t = 'select';
+    if (t === 'win' && !role.host) t = 'pen';                 // students have no window tool: their tools work widgets
     if (t === 'skill' && !skillHook) return;
     if (capture && t !== 'snip') { const cap = capture; capture = null; cap.resolve(null); }
     if (t !== 'skill') skillDrop();
@@ -7248,6 +7382,7 @@
     st.rtt = 0;
     st.q = []; st.loading = false; clearTimeout(st.pumpT);
     for (const k of [...lasers.keys()]) if (k.startsWith(st.sid + ':')) lasers.delete(k);
+    if (peerSel.delete(st.sid)) dirty = true;
     if (!st.admitted) students.delete(st.sid);
     refreshPanel();
     dirty = true;
@@ -7546,6 +7681,7 @@
         for (let i = 0; i + 1 < p.length; i += 2) pushLaser(k, p[i], p[i + 1], st.color);
         break;
       }
+      case 'selv': peerSelSet(st.sid, m, st.color || '#ff2d55'); break;
       case 'stupic': {
         if (!stuPicsAllowed()) { hostSendTo(st, { t: 'stupicno', off: true }); break; }
         const pics = (Array.isArray(m.pics) ? m.pics : []).filter(p => p && typeof p.src === 'string' && SRC_RE.test(p.src)).slice(0, 6)
@@ -8970,6 +9106,7 @@
         awayIds.clear();
         setTimeout(offerAway, 400);
         student.connected = true;
+        selSent = '';                       // (what this side has selected goes again)
         student.seen = true;
         student.away = false;
         student.ptrs = !!m.ptrs;
@@ -9108,6 +9245,7 @@
         for (let i = 0; i + 1 < p.length; i += 2) pushLaser('T:' + m.k, p[i], p[i + 1], '#ff2d55');
         break;
       }
+      case 'selv': peerSelSet('T', m, '#ff2d55'); break;
     }
     dirty = true;
   }
@@ -9310,7 +9448,7 @@
         <button type="button" data-tool="eraser" aria-label="Eraser" title="Eraser (E)"><svg viewBox="0 0 24 24"><path d="M8 20h12"/><path d="M4.5 15.5l9-9a2 2 0 012.8 0l2.2 2.2a2 2 0 010 2.8L11 19H8z"/><path d="M9.5 10.5l5 5"/></svg></button>
         <button type="button" data-tool="laser" aria-label="Laser pointer" title="Laser pointer (L)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg></button>
         <button type="button" data-tool="select" aria-label="Select writing" title="Select writing and math (S): drag a box (or draw a loop) around it, then drag, turn or resize it"><svg viewBox="0 0 24 24"><rect x="2.5" y="3" width="13" height="10.5" rx="1" stroke-dasharray="2.2 2.4"/><path d="M14.6 13.6l3.5 1.3 4.2 4.2a1.5 1.5 0 01-2.1 2.1l-4.2-4.2z"/><path d="M18.1 14.9l-2.1 2.1"/></svg></button>
-        <button type="button" data-tool="win" aria-label="Window tool" title="Move, size and crop pictures, PDFs and shared tabs, and use widgets (W)"><svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="15" height="12" rx="1.5"/><path d="M3 8.5h15"/><path d="M14.5 14.5l6 6M20.5 16.5v4h-4"/></svg></button>
+        <button type="button" data-tool="win" class="host-only" aria-label="Window tool" title="Move, size and crop pictures, PDFs and shared tabs, and use widgets (W)"><svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="15" height="12" rx="1.5"/><path d="M3 8.5h15"/><path d="M14.5 14.5l6 6M20.5 16.5v4h-4"/></svg></button>
         <button type="button" data-tool="card" class="host-only" aria-label="Cards" title="Cards: drag a box round part of the board to make a card with room round it. Tap a card to open, close or delete it"><svg viewBox="0 0 24 24"><rect x="7" y="3.6" width="13.4" height="10.4" rx="2"/><path d="M4 8.2v9.6a2 2 0 002 2h11.2"/></svg></button>
         <button type="button" data-tool="skill" class="host-only" aria-label="Skill check" title="Skill check: mark the problem, then each step" hidden><svg viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/></svg></button>
         <button type="button" data-tool="hand" aria-label="Move the board" title="Move the board (V, or hold Space)"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/></svg></button>
