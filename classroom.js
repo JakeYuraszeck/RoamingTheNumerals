@@ -362,7 +362,7 @@
   // graph's grid).
   function anchorFor(x, y) {
     // On a graph's list (under its grid, or its own window): kept with the line there (or the last one, below them).
-    const w = window.RTNWidgets && wgAt(x, y), gim = w && (isEqs(w) ? images.get(w.wg.of) : w);
+    const w = window.RTNWidgets && wgAt(x, y), gim = w && !(isEqs(w) && w.wg.sl) && (isEqs(w) ? images.get(w.wg.of) : w);
     if (isGraph(gim)) {
       const G = WGG(), lg = isEqs(w) ? G.eqsGeom(w, gim, wgEd(gim), wgO()).list : G.locOf(gim) === 'dock' ? G.geom(gim, wgEd(gim), wgO()).list : null;
       const R = lg && lg.rect;
@@ -1162,9 +1162,10 @@
     for (const s of strokes.values()) {
       if (!canErase(s) || !shown(s) || !onLayer(s)) continue;
       if (s.n) {
-        // Writing on a picture can only be rubbed out where it shows (inside the picture).
-        const im = images.get(s.im);
-        if (im && !(inBox(x, y, [im.x, im.y, im.w, im.h], rad) || inBox(prev[0], prev[1], [im.x, im.y, im.w, im.h], rad))) continue;
+        // Writing on a picture can only be rubbed out where it shows (inside the picture; writing on a graph's
+        // equations, inside their list, which can hang under the graph or be a window of its own).
+        const im = images.get(s.im), box = s.clip || (im && [im.x, im.y, im.w, im.h]);
+        if (box && !(inBox(x, y, box, rad) || inBox(prev[0], prev[1], box, rad))) continue;
       }
       const pad = rad + s.w / 2;
       if (Math.max(x, prev[0]) < s.bb[0] - pad || Math.min(x, prev[0]) > s.bb[2] + pad ||
@@ -4376,8 +4377,10 @@
   function isEqs(im) { return !!(im && im.wg && im.wg.type === 'eqs'); }
   // Who's working it: the teacher, or a student who may change things now (not while their pen is paused).
   function wgO() { return { host: !!role.host, stu: !role.host && !(student.connected && locks.paused) }; }
-  const eqsOf = gid => [...images.values()].filter(q => isEqs(q) && q.wg.of === gid);
-  if (window.RTNWidgets) window.RTNWidgets.graph.hooks.apart = gid => { for (const q of images.values()) if (isEqs(q) && q.wg.of === gid) return true; return false; };
+  // A graph's equations window (its list in a window of its own), and its student slider window (only its sliders).
+  const eqsOf = gid => [...images.values()].filter(q => isEqs(q) && q.wg.of === gid && !q.wg.sl);
+  const slwOf = gid => [...images.values()].filter(q => isEqs(q) && q.wg.of === gid && q.wg.sl);
+  if (window.RTNWidgets) window.RTNWidgets.graph.hooks.apart = gid => eqsOf(gid).length > 0;
   const wgIdx = () => { const im = wgEdit && images.get(wgEdit.id); return isGraph(im) ? im.wg.st.ex.findIndex(e => e.id === wgEdit.eid) : -1; };
   // What the list draws as being typed: a line (with its editor), or a folder's name.
   function wgEd(im) {
@@ -4651,7 +4654,8 @@
         wgOpen(im, st.ex[i].id, null, where, at);
         return true;
       }
-      case 'dot': case 'fdot': if (e) e.h = !e.h; wgChanged(im, true); return true;
+      case 'fdot': if (e) e.h = !e.h; wgChanged(im, true); return true;
+      case 'dot': if (e) wgLineMenu(im, h.i, where, tap); return true;
       case 'labchk': if (e) e.lab = !e.lab; wgChanged(im, true); return true;
       case 'flock': if (role.host && e && e.fd) { e.lk = !e.lk; if (!e.lk) delete e.lk; wgChanged(im, true); } return true;
       case 'fcaret': if (wgEdit && wgEdit.id === im.id) wgClose(); if (e) e.cl = !e.cl; wgChanged(im, true); return true;
@@ -4777,6 +4781,56 @@
     return [loc];
   }
   // May this person change entry i of the list here? (The student: not in the panel, nor what's in a locked folder.)
+  // A tap on a line's colour dot: a little menu of its colour, its thickness, and hiding it. tap: where, in the
+  // panel's own canvas (where 'panel') or on the board.
+  let wgLM = null;                       // { id, eid, m }
+  const WG_THICK_NAMES = ['Thin', 'Normal', 'Thick', 'Thicker'];
+  function wgLineMenuHide() { if (wgLM) { wgLM.m.remove(); wgLM = null; } }
+  function wgLineMenu(im, i, where, tap) {
+    wgLineMenuHide();
+    const G = WGG(), e = im.wg.st.ex[i];
+    if (!e || e.fd || !G.COLORS) return;
+    const line = () => { const im2 = images.get(im.id); return isGraph(im2) ? im2.wg.st.ex.find(q => q.id === e.id) : null; };
+    const m = el('div', { class: 'skill-menu wg-lmenu', role: 'menu', 'aria-label': 'This line' });
+    const sw = el('div', { class: 'wg-lm-row', 'aria-label': 'Colour' }), th = el('div', { class: 'wg-lm-row', 'aria-label': 'Thickness' });
+    const show = () => {
+      const q = line();
+      if (!q) { wgLineMenuHide(); return; }
+      for (const b of sw.children) b.classList.toggle('on', b.dataset.c === q.c);
+      for (const b of th.children) b.classList.toggle('on', +b.dataset.w === (q.w || 1));
+      hide.textContent = q.h ? 'Show this line' : 'Hide this line';
+    };
+    const set = f => { const q = line(); if (!q) return; f(q); wgChanged(images.get(im.id), true); show(); };
+    for (const c of G.COLORS) {
+      const b = el('button', { type: 'button', class: 'wg-lm-c', 'data-c': c, 'aria-label': 'This colour', style: '--c:' + c });
+      b.addEventListener('click', () => set(q => { q.c = c; }));
+      sw.append(b);
+    }
+    G.THICK.forEach((w, k) => {
+      const b = el('button', { type: 'button', class: 'wg-lm-w', 'data-w': String(w), title: WG_THICK_NAMES[k], 'aria-label': WG_THICK_NAMES[k], style: '--w:' + Math.max(1, w * 2.6).toFixed(1) + 'px' });
+      b.addEventListener('click', () => set(q => { if (w === 1) delete q.w; else q.w = w; }));
+      th.append(b);
+    });
+    const hide = el('button', { type: 'button', class: 'wg-lm-h' });
+    hide.addEventListener('click', () => { set(q => { q.h = !q.h; }); wgLineMenuHide(); });
+    m.append(sw, th, hide);
+    m.addEventListener('pointerdown', ev => ev.stopPropagation());
+    $('#app').append(m);
+    wgLM = { id: im.id, eid: e.id, m };
+    show();
+    // Beside the dot: from the panel's canvas, or from the board.
+    let x, y;
+    if (where === 'panel' && wgPanel && wgPanel.canvas) { const r = wgPanel.canvas.getBoundingClientRect(); x = r.left + tap[0]; y = r.top + tap[1]; }
+    else { x = (tap[0] - cam.x) * cam.z + cvL; y = (tap[1] - cam.y) * cam.z + cvT; }
+    const r = m.getBoundingClientRect();
+    if (x + 14 + r.width > innerWidth - 8) x -= r.width + 28;
+    m.style.left = Math.round(clamp(x + 14, 8, innerWidth - r.width - 8)) + 'px';
+    m.style.top = Math.round(clamp(y - 20, 8, innerHeight - r.height - 8)) + 'px';
+  }
+  // It goes when anything else is touched, on Esc, or when the board moves.
+  addEventListener('pointerdown', ev => { if (wgLM && !wgLM.m.contains(ev.target)) wgLineMenuHide(); }, true);
+  addEventListener('keydown', ev => { if (ev.key === 'Escape') wgLineMenuHide(); }, true);
+  addEventListener('wheel', () => wgLineMenuHide(), { capture: true, passive: true });
   function wgMay(im, i, where) {
     if (role.host) return true;
     return where !== 'panel' && WGG().mayEdit(im, i, wgO());
@@ -4837,16 +4891,16 @@
   function wgRange(im, i, which, where, at) {
     if (which === 'title' ? !role.host : !wgMay(im, i, where)) return;
     wgClose();
-    const text = which === 'fname' || which === 'title';
+    const text = which === 'fname' || which === 'title', maths = which === 'tlo' || which === 'thi';     // t's ends take maths
     let val;
     if (which === 'fname') { const e = im.wg.st.ex[i]; if (!e || !e.fd) return; val = e.s; }
     else if (which === 'title') val = WGG().NAME(im.wg.st);
     else {
       const rg = WGG().rangeOf(im, i, which);
       if (!rg) return;
-      val = window.MathKit.fmt(which === 'hi' || which === 'thi' ? rg[1] : rg[0]).replace('−', '-');
+      val = maths ? rg[which === 'thi' ? 1 : 0] : window.MathKit.fmt(which === 'hi' ? rg[1] : rg[0]).replace('−', '-');
     }
-    const inp = el('input', { class: 'wg-edit ' + (text ? 'wg-name' : 'wg-num') + (where === 'panel' ? ' in-panel' : ''), type: 'text', inputmode: text ? 'text' : 'decimal', spellcheck: 'false', autocomplete: 'off', maxlength: '40', 'aria-label': WG_NAMES[which] });
+    const inp = el('input', { class: 'wg-edit ' + (text ? 'wg-name' : 'wg-num') + (where === 'panel' ? ' in-panel' : ''), type: 'text', inputmode: text || maths ? 'text' : 'decimal', spellcheck: 'false', autocomplete: 'off', maxlength: '40', 'aria-label': WG_NAMES[which] });
     inp.value = val;
     wgEdit = { id: im.id, i, range: which, inp, where: where || 'board', at };
     $('#app').append(inp);
@@ -4878,6 +4932,13 @@
       st.name = t === (st.calc ? 'Calculator' : 'Graph') ? '' : t;
       wgChanged(im, true);
       wgNotify();
+      return 0;
+    }
+    if (f.range === 'tlo' || f.range === 'thi') {
+      // A number or maths (2pi, a + 1); a letter with no value yet gets a slider.
+      G.setRange(im, f.i, f.range, f.inp.value);
+      G.addSliders(im); G.pruneSliders(im);
+      wgChanged(im, true);
       return 0;
     }
     if (f.range) {
@@ -4980,7 +5041,7 @@
       const im = wgCur && images.get(wgCur);
       if (!isGraph(im)) { wgPanel.show(null); return; }
       const st = im.wg.st;
-      wgPanel.show({ id: im.id, name: WGG().NAME(st), calc: !!st.calc, sv: st.sv || '', loc: WGG().locOf(im), st: { deg: st.deg, grid: st.grid, nums: st.nums, lock: st.lock, ax: st.ax.slice(),
+      wgPanel.show({ id: im.id, name: WGG().NAME(st), calc: !!st.calc, sv: st.sv || '', loc: WGG().locOf(im), st: { deg: st.deg, grid: st.grid, nums: st.nums, lock: st.lock, slw: slwOf(im.id).length > 0, ax: st.ax.slice(),
         lw: WGG().LW(st), pfs: WGG().PFS(st), es: WGG().ES(st), nfs: WGG().NFS(st), efs: WGG().EFS(st), xs: st.xs || '', ys: st.ys || '' } });
       wgPanelDirty = true;
     });
@@ -5102,6 +5163,33 @@
     saveImages();
     imgsChanged();
     wgChanged(im, true);
+    wgNotify();
+  }
+
+  // The student's slider window (a tick in Graph settings): a window beside the graph with a copy of its sliders, to
+  // move (locked with the graph). Ticked again off, it goes.
+  function wgSliderWin(im, on) {
+    if (!role.host || !isGraph(im) || im.wg.st.calc) return;
+    const old = slwOf(im.id);
+    if (on && !old.length) {
+      const k = im.wg.k, w = 300 * k, h = Math.min(Math.max(WGG().slwHeight(im, k), 120 * k), 900 * k), gap = 24 * k;
+      // Beside the graph on the side its equations window isn't, else under it.
+      const busy = eqsOf(im.id)[0];
+      let x = im.x + im.w + gap, y = im.y;
+      if (busy && busy.x >= im.x + im.w - 1) x = busy.x + busy.w + gap;
+      if (x + w > PAGE_W) x = im.x - w - gap;
+      if (x < 0) { x = clamp(im.x, 0, Math.max(0, PAGE_W - w)); y = im.y + im.h + gap; }
+      const sim = { id: 'T:' + randCode(8), by: 'T', pg: im.pg, ly: im.ly, x: r2(x), y: r2(clamp(y, 0, Math.max(0, PAGE_H - h))), w: r2(w), h: r2(h),
+        srcs: [], cur: 0, view: null, wg: { type: 'eqs', of: im.id, k, sl: 1 }, bc: nextBorder(), ...(im.lv ? { lv: im.lv } : {}) };
+      images.set(sim.id, sim);
+      imgNet.put(sim);
+    } else if (!on && old.length) {
+      for (const q of old) { images.delete(q.id); WGG().forget(q.id); }
+      imgNet.del(old.map(q => q.id));
+      if (old.some(q => q.id === imgSel)) imgSel = null;
+    } else return;
+    saveImages();
+    imgsChanged();
     wgNotify();
   }
 
@@ -9698,6 +9786,7 @@
       wgAddSaved(sv, clientX, clientY) { wgFromSaved(sv, clientX == null ? null : toWorld(clientX - cvL, clientY - cvT)); },
       wgReplace(id, sv) { return wgReplace(id, sv); },
       wgLoc(id, loc) { wgLoc(images.get(id), loc); },
+      wgSliderWin(id, on) { wgSliderWin(images.get(id), !!on); },
       // The panel was shown or hidden, or got wider: its list is drawn again.
       wgRedraw() { wgPanelDirty = true; if (wgEdit && wgEdit.where === 'panel') placeWgEdit(); },
       // A picture of part of the board: the teacher drags a box (or, free, a loop). Resolves { blob, w, h, pg }, or

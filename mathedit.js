@@ -6,10 +6,13 @@
  *   ( [    a pair of brackets; )  steps out of them        |  absolute value bars
  *   sqrt   a square root sign   cbrt  a cube root   nthroot  a root with a box for which root
  *   pi theta tau   π θ τ        *  ·        <=  ≤        >=  ≥
+ *   {      a piecewise function: a big { with a box for each piece's maths and one for when it applies (its
+ *          condition: x < 2, 0 ≤ x < 3, with and / or). Tab goes from the maths to its condition, Enter makes the next
+ *          piece (Enter on an empty piece leaves). An empty condition means "otherwise".
  *   ← → move through it all; ↑ ↓ between the top and bottom of a fraction; Shift+← → selects; Ctrl+Z undoes
  *
  * What's typed is kept as plain text (MathKit reads it): fractions as {(top)/(bottom)}, powers as ^2 or ^(…),
- * roots as sqrt(…) and nthroot(n, …), bars as abs(…). Text typed in by hand, or pasted, is read into the same shapes.
+ * roots as sqrt(…) and nthroot(n, …), bars as abs(…), piecewise functions as cases(maths : when; maths : when). Text typed in by hand, or pasted, is read into the same shapes.
  *
  *   const ed = new MathKit.Editor('y = 2x + 1');
  *   ed.attach(input, { change() {...}, redraw() {...}, key(e) {...} });  // a hidden input gives it the keyboard
@@ -19,7 +22,7 @@
 (() => {
   'use strict';
   const MK = window.MathKit;
-  const { FN, WORDS, textBox } = MK._;
+  const { FN, WORDS, textBox, piecesBox, otherwise } = MK._;
   const FNSET = new Set(FN);
   const OPS = new Set(['+', '-', '=', '<', '>', '≤', '≥', '·', ',']);
   const BIN = new Set(['+', '-', '=', '<', '>', '≤', '≥', '·']);
@@ -30,7 +33,8 @@
 
   // ---------- the shape of what's typed ----------
   // A box (block) holds a row of items: a character { t: 'c', v } or a structure { t, blocks, parent }:
-  // frac [top, bottom], sup [power], sub [small below], sqrt [inside] or [which root, inside], paren [inside], abs [inside].
+  // frac [top, bottom], sup [power], sub [small below], sqrt [inside] or [which root, inside], paren [inside], abs [inside],
+  // pw [maths, when, maths, when, ...] (a piecewise function: two boxes a piece).
   const ch = v => ({ t: 'c', v });
   function node(t, lists) {
     const n = { t, blocks: [], parent: null };
@@ -120,6 +124,7 @@
       ws.forEach((w, k) => {
         i += w.s.length;
         if (GREEK[w.s]) list.push(ch(GREEK[w.s]));
+        else if (k === ws.length - 1 && w.s === 'cases' && s[i] === '(') list.push(pieces());
         else if (k === ws.length - 1 && ['sqrt', 'cbrt', 'nthroot', 'abs'].includes(w.s) && i < s.length && !/[+\-=<>≤≥,)\]}]/.test(s[i])) list.push(rootNode(w.s));
         else for (const q of w.s) list.push(ch(q));
       });
@@ -146,6 +151,22 @@
         return [ch(w.s)];
       }
       return [];
+    }
+    // cases(maths : when; maths : when): read to its ) into two boxes a piece.
+    function pieces() {
+      i++;
+      const lists = [];
+      let v = [], w = null, cur = v;
+      const end = () => { lists.push(v, w || []); v = []; w = null; cur = v; };
+      while (i < s.length) {
+        const c = s[i];
+        if (c === ')') { i++; break; }
+        if (c === ':') { i++; w = []; cur = w; continue; }
+        if (c === ';') { i++; end(); continue; }
+        item(cur);
+      }
+      end();
+      return node('pw', lists);
     }
     function num() { const m = /^[0-9]*\.?[0-9]*/.exec(s.slice(i)); i += m[0].length; return [...m[0]].map(ch); }
     function rootNode(name) {
@@ -180,6 +201,13 @@
           break;
         }
         case 'paren': out += `(${t0(0)})`; break;
+        case 'pw': {
+          if (prev && prev.t === 'c' && isL(prev.v)) out += ' ';
+          const rows = [];
+          for (let k = 0; k < x.blocks.length; k += 2) rows.push(`${t0(k)}:${t0(k + 1)}`);
+          out += `cases(${rows.join(';')})`;
+          break;
+        }
         default: break;
       }
     });
@@ -204,6 +232,8 @@
             // sin x: a little space after a function's name, unless a bracket or power follows.
             const nx = items[k + w.p + w.s.length];
             if (nx && !['paren', 'sup', 'sub'].includes(nx.t) && !(nx.t === 'c' && OPS.has(nx.v))) out[k + w.p + w.s.length - 1].gap = fs * 0.16;
+            // and / or in a condition: a space each side.
+            if (w.s === 'and' || w.s === 'or') { out[k + w.p].pre = fs * 0.3; out[k + w.p + w.s.length - 1].gap = fs * 0.3; }
           }
         }
         k = e - 1;
@@ -227,12 +257,15 @@
         if (st[k].op) bx = pad(bx, sp, sp);
         else if (x.v === ',') bx = pad(bx, 0, sp);
         if (st[k].gap) bx = pad(bx, 0, st[k].gap);
+        if (st[k].pre) bx = pad(bx, st[k].pre, 0);
       } else bx = layNode(x, c, fs, prev);
       boxes.push(bx);
       prev = bx;
     });
-    const ph = !items.length && b.node ? { w: fs * 0.62, a: fs * 0.64, d: fs * 0.06 } : null;
-    let w = ph ? ph.w : 0, a = fs * 0.7, d = fs * 0.2;
+    // An empty condition of a piecewise function reads "otherwise"; any other empty box is a little grey box.
+    const ow = !items.length && b.node && b.node.t === 'pw' && b.node.blocks.indexOf(b) % 2 === 1 ? otherwise(c, fs) : null;
+    const ph = !items.length && b.node && !ow ? { w: fs * 0.62, a: fs * 0.64, d: fs * 0.06 } : null;
+    let w = ph ? ph.w : ow ? ow.w : 0, a = fs * 0.7, d = fs * 0.2;
     for (const bx of boxes) { w += bx.w; a = Math.max(a, bx.a); d = Math.max(d, bx.d); }
     return {
       w, a, d,
@@ -242,6 +275,7 @@
           c2.fillRect(x0 + fs * 0.08, y - ph.a, ph.w - fs * 0.16, ph.a + ph.d);
           c2.restore();
         }
+        if (ow) ow.draw(c2, x0, y);
         if (rec) rec.push({ b, i: 0, x: ph ? x0 + ph.w / 2 : x0, top: y - a, bot: y + d });
         let p = x0;
         boxes.forEach((bx, k) => {
@@ -313,6 +347,11 @@
       }
       case 'paren': return wrap(c, B(0, fs), fs, false);
       case 'abs': return wrap(c, B(0, fs), fs, true);
+      case 'pw': {
+        const rows = [];
+        for (let k = 0; k < n.blocks.length; k += 2) rows.push([B(k, fs), B(k + 1, fs)]);
+        return piecesBox(rows, fs);
+      }
       default: return textBox(c, '?', fs);
     }
   }
@@ -363,12 +402,18 @@
 
     // One character typed. Returns true if anything changed.
     type(c) {
-      if (c === ' ' || c === '{' || c === '}') return false;
+      if (c === ' ' || c === '}') return false;
       if (c === '−') c = '-';
       if (c === '*' || c === '×') c = '·';
       if (c === '÷') c = '/';
-      if (!TYPEABLE.test(c) && !'/^_()[]|'.includes(c)) return false;
+      if (!TYPEABLE.test(c) && !'/^_()[]|{'.includes(c)) return false;
       this.keep();
+      if (c === '{') {
+        // A piecewise function: what's selected becomes the first piece's maths.
+        const n = node('pw', [this.cutSel() || [], []]);
+        this.put([n]); this.into(n, 0, true);
+        return true;
+      }
       if (c === '/') {
         let top = this.cutSel();
         if (!top) {
@@ -449,9 +494,63 @@
         return 'moved';
       }
       if (!b.node) return false;
+      if (b.node.t === 'pw') return this.pwBack(b);
       this.keep();
       this.unwrap(b, true);
       return true;
+    }
+    // Backspace at the start of a piecewise function's box: from a condition back to its maths; an empty piece goes;
+    // the whole thing goes once it's all empty. Its pieces are never run together.
+    pwBack(b) {
+      const n = b.node, k = n.blocks.indexOf(b), r = k - (k % 2), empty = !n.blocks[r].items.length && !n.blocks[r + 1].items.length;
+      if (k % 2) { this.into(n, k - 1, true); return 'moved'; }
+      if (n.blocks.every(q => !q.items.length)) {
+        this.keep();
+        const pb = n.parent, at = pb.items.indexOf(n);
+        pb.items.splice(at, 1);
+        this.cur = { b: pb, i: at };
+        return true;
+      }
+      if (empty && n.blocks.length > 2) {
+        this.keep();
+        n.blocks.splice(r, 2);
+        if (r) this.into(n, r - 1, true); else this.into(n, 0, false);
+        return true;
+      }
+      if (r) { this.into(n, r - 1, true); return 'moved'; }
+      this.before(n);
+      return 'moved';
+    }
+    // Where the cursor is in the piecewise function it's in (the nearest), or null.
+    pwAt() {
+      for (let b = this.cur.b; b.node; b = b.node.parent) if (b.node.t === 'pw') return { n: b.node, k: b.node.blocks.indexOf(b) };
+      return null;
+    }
+    // Enter in a piecewise function: a new piece under this one (on an empty piece: that piece goes, and the cursor
+    // goes on past the function).
+    pwEnter() {
+      const p = this.pwAt();
+      if (!p) return false;
+      const { n, k } = p, r = k - (k % 2);
+      this.sel = null;
+      this.keep();
+      if (!n.blocks[r].items.length && !n.blocks[r + 1].items.length && n.blocks.length > 2) { n.blocks.splice(r, 2); this.after(n); return 'change'; }
+      const fresh = node('pw', [[], []]).blocks;
+      for (const q of fresh) q.node = n;
+      n.blocks.splice(r + 2, 0, ...fresh);
+      this.into(n, r + 2, false);
+      return 'change';
+    }
+    // Tab: from a piece's maths to its condition, then on to the next piece (Shift+Tab back).
+    pwTab(back) {
+      const p = this.pwAt();
+      if (!p) return false;
+      const { n, k } = p;
+      this.sel = null;
+      if (back) { if (k > 0) this.into(n, k - 1, true); else this.before(n); }
+      else if (k + 1 < n.blocks.length) this.into(n, k + 1, true);
+      else this.after(n);
+      return 'moved';
     }
     del() {
       if (this.sel) { this.keep(); this.cutSel(); return true; }
@@ -463,6 +562,11 @@
         return 'moved';
       }
       if (!b.node) return false;
+      if (b.node.t === 'pw') {
+        const n = b.node, k = n.blocks.indexOf(b);
+        if (k + 1 < n.blocks.length) this.into(n, k + 1, false); else this.after(n);
+        return 'moved';
+      }
       this.keep();
       this.unwrap(b, false);
       return true;
@@ -510,6 +614,7 @@
         const n = b.node, k = n.blocks.indexOf(b);
         if (n.t === 'frac' && ((d < 0 && k === 1) || (d > 0 && k === 0))) { this.toBox(n.blocks[1 - k]); return true; }
         if ((n.t === 'sup' && d > 0) || (n.t === 'sub' && d < 0)) { this.sel = null; this.after(n); return true; }
+        if (n.t === 'pw' && k + 2 * d >= 0 && k + 2 * d < n.blocks.length) { this.toBox(n.blocks[k + 2 * d]); return true; }
         b = n.parent;
       }
       return false;
@@ -558,6 +663,8 @@
         case 'End': this.cur = { b: this.root, i: this.root.items.length }; this.sel = null; return 'moved';
         case 'Backspace': { const r = this.back(); return r === true ? 'change' : r; }
         case 'Delete': { const r = this.del(); return r === true ? 'change' : r || 'moved'; }
+        case 'Enter': return e.shiftKey ? false : this.pwEnter();
+        case 'Tab': return this.pwTab(e.shiftKey);
         default: break;
       }
       if (k.length === 1 && !e.altKey) return this.type(k) ? 'change' : 'moved';

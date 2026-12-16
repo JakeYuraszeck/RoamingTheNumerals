@@ -572,3 +572,12 @@ body.pv-outer .pv-tag.pv-side{left:12px;top:12px;transform:none;white-space:norm
 .wg-edit.in-panel{z-index:16}
 .wg-edit.wg-name{font-family:"Segoe UI",system-ui,sans-serif;font-weight:700;color:#232b6b;padding:0 .4em}
 .wg-keys{position:fixed;z-index:9;box-sizing:border-box;margin:0;padding:0;border:0;outline:0;opacity:0;pointer-events:none;background:transparent;color:transparent;caret-color:transparent;font-size:16px!important;resize:none}
+/* A graph line's colour, thickness and hiding: the menu its colour dot opens */
+.wg-lmenu{z-index:30;width:auto;gap:8px}
+.wg-lm-row{display:flex;gap:6px;align-items:center}
+.skill-menu .wg-lm-c{width:26px;height:26px;padding:0;border-radius:50%;background:var(--c);box-shadow:inset 0 0 0 2px #fff}
+.skill-menu .wg-lm-c.on{outline:2.5px solid var(--c);outline-offset:1px}
+.skill-menu .wg-lm-w{position:relative;width:44px;height:28px;padding:0;background:var(--soft)}
+.skill-menu .wg-lm-w::after{content:'';position:absolute;left:9px;right:9px;top:50%;height:var(--w);margin-top:calc(var(--w) / -2);border-radius:9px;background:#1d1b2e}
+.skill-menu .wg-lm-w.on{box-shadow:inset 0 0 0 2px #1d1b2e}
+.skill-menu .wg-lm-h{background:var(--soft);color:#1d1b2e}
