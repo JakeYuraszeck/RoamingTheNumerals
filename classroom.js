@@ -5874,8 +5874,9 @@
       bb[2] = Math.max(bb[2], s.bb[2] + s.w); bb[3] = Math.max(bb[3], s.bb[3] + s.w);
     }
     for (const im of pics) {
-      bb[0] = Math.min(bb[0], im.x); bb[1] = Math.min(bb[1], im.y);
-      bb[2] = Math.max(bb[2], im.x + im.w); bb[3] = Math.max(bb[3], im.y + im.h);
+      const q = im.wg ? imReach(im) : [im.x, im.y, im.x + im.w, im.y + im.h];
+      bb[0] = Math.min(bb[0], q[0]); bb[1] = Math.min(bb[1], q[1]);
+      bb[2] = Math.max(bb[2], q[2]); bb[3] = Math.max(bb[3], q[3]);
     }
     const out = [Math.max(0, bb[0] - pad), Math.max(0, bb[1] - pad), Math.min(PAGE_W, bb[2] + pad), Math.min(PAGE_H, bb[3] + pad)];
     if (out[2] - out[0] < 10) { out[0] = Math.max(0, out[0] - 10); out[2] = out[0] + 20; }
@@ -5934,6 +5935,7 @@
     }
     const pageObj = out.map(() => { objs.push(null); return objs.length; });
     const pics = new Map();            // picture id -> its image's object number (each picture goes in once)
+    const wgPics = new Map();          // widget id -> { n, r: where it goes } or null
     const kids = [];
     for (let pi = 0; pi < out.length; pi++) {
       const { P, open } = out[pi], { list, shs, pg, cds } = P;
@@ -5970,6 +5972,7 @@
         for (const im of P.pics) {
           if (lvOf(im) !== lv) continue;
           if (im.kc) ops.push(`q ${rect(im.kc)} W n`);
+          if (im.wg) { await widgetOps(im); if (im.kc) ops.push('Q'); continue; }
           let n = pics.get(im.id);
           if (n === undefined) {
             const jpg = await pictureJpeg(im);
@@ -6007,6 +6010,26 @@
           ops.push('Q', `q 0.6 0.63 0.78 RG ${f(1 / k)} w ${rect(r)} S Q`);
         }
       };
+      // A widget (a graph, a calculator, a graph's list in its own window): drawn as on the board, then put in as a
+      // picture with see-through parts; the writing on it stays sharp (on a graph's list: not cut off at the graph).
+      async function widgetOps(im) {
+        let w = wgPics.get(im.id);
+        if (w === undefined) {
+          w = await widgetImage(im);
+          if (w) {
+            const sm = w.alpha ? stream(`/Type /XObject /Subtype /Image /Width ${w.w} /Height ${w.h} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode`, w.alpha) : 0;
+            w.n = stream(`/Type /XObject /Subtype /Image /Width ${w.w} /Height ${w.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /${w.flate ? 'FlateDecode' : 'DCTDecode'}${sm ? ` /SMask ${sm} 0 R` : ''}`, w.bytes);
+            pics.set(im.id, w.n);
+            w.alpha = w.bytes = null;
+          }
+          wgPics.set(im.id, w);
+        }
+        if (w) ops.push(`q ${f(w.r[2])} 0 0 ${f(-w.r[3])} ${f(w.r[0])} ${f(w.r[1] + w.r[3])} cm /Im${w.n} Do Q`);
+        const on = list.filter(s => s.n && s.im === im.id), keys = isGraph(im) ? listKeys(im) : null;
+        const inside = keys ? on.filter(s => !keys.has(s.ok)) : on, onList = keys ? on.filter(s => keys.has(s.ok)) : [];
+        if (inside.length) { ops.push(`q ${f(im.x)} ${f(im.y)} ${f(im.w)} ${f(im.h)} re W n`); inkOps(inside); ops.push('Q'); }
+        if (onList.length) inkOps(onList);
+      }
       await levelOps('', [bx, by, bx + bw, by + bh]);
       function shapeOps(sh) {
         ops.push('q', `${rgb(sh.color)} RG ${rgb(sh.color)} rg`, `${f(sh.w)} w`);
@@ -6119,6 +6142,30 @@
   }
   // Text for a PDF string: plain characters only, with ( ) and \ escaped.
   const pdfText = t => String(t).replace(/[^\x20-\x7e]/g, '?').replace(/[()\\]/g, m => '\\' + m).slice(0, 2000);
+  // A widget as a picture for the PDF, drawn as on the board at about 300 dots an inch (less for a very big one):
+  // { w, h, r: the part of the board it covers, bytes, flate, alpha (its see-through parts, or null) }.
+  async function widgetImage(im) {
+    try {
+      const q = imReach(im), pad = 6, r = [q[0] - pad, q[1] - pad, q[2] - q[0] + pad * 2, q[3] - q[1] + pad * 2];
+      if (!(r[2] > 0 && r[3] > 0)) return null;
+      const s = Math.min(4, Math.sqrt(9e6 / (r[2] * r[3]))), w = Math.max(1, Math.ceil(r[2] * s)), h = Math.max(1, Math.ceil(r[3] * s));
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const x = c.getContext('2d');
+      x.setTransform(w / r[2], 0, 0, h / r[3], -r[0] * w / r[2], -r[1] * h / r[3]);
+      drawWidget(x, im);
+      if (typeof CompressionStream !== 'function') {           // no way to pack it see-through here: on white
+        x.globalCompositeOperation = 'destination-over'; x.setTransform(1, 0, 0, 1, 0, 0); x.fillStyle = '#fff'; x.fillRect(0, 0, w, h);
+        const blob = await new Promise(res => c.toBlob(res, 'image/jpeg', 0.92));
+        return { w, h, r, bytes: new Uint8Array(await blob.arrayBuffer()), flate: false, alpha: null };
+      }
+      const d = x.getImageData(0, 0, w, h).data, rgb = new Uint8Array(w * h * 3), a = new Uint8Array(w * h);
+      let solid = true;
+      for (let i = 0, j = 0, k = 0; i < d.length; i += 4, j += 3, k++) { rgb[j] = d[i]; rgb[j + 1] = d[i + 1]; rgb[j + 2] = d[i + 2]; a[k] = d[i + 3]; if (d[i + 3] !== 255) solid = false; }
+      const pack = async b => new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer());
+      return { w, h, r, bytes: await pack(rgb), flate: true, alpha: solid ? null : await pack(a) };
+    } catch { return null; }
+  }
   // A picture as JPEG bytes on white, for the PDF.
   async function pictureJpeg(im) {
     const e = im.live ? liveEl(im) : imgEl(im);
