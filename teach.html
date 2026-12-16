@@ -231,6 +231,19 @@
             <button id="set-phrase-reset" type="button" class="link-btn">Put back the default phrases</button>
           </section>
           <section class="card set-card">
+            <h3>Strengths, growths and weaknesses</h3>
+            <p class="muted card-note">Where a tag from the skill checks goes in a classroom's Notes, by its percentages. A classroom can have its own in its <b>⚙ Settings</b>; every other classroom uses these.</p>
+            <div class="set-grid">
+              <label class="set-l" for="set-cut-str">Strength</label>
+              <div class="set-num"><input id="set-cut-str" type="number" min="1" max="100" step="5" inputmode="numeric" class="set-select"> % correct or more</div>
+              <label class="set-l" for="set-cut-weak">Weakness</label>
+              <div class="set-num"><input id="set-cut-weak" type="number" min="1" max="100" step="5" inputmode="numeric" class="set-select"> % mistakes or more <span class="muted">· a tag past both is a weakness</span></div>
+              <span class="set-l">Growth</span>
+              <div class="set-num muted">Every other tag</div>
+            </div>
+            <button id="set-cut-reset" type="button" class="link-btn">Back to the usual: 70% correct and 40% mistakes</button>
+          </section>
+          <section class="card set-card">
             <h3>reMarkable pen</h3>
             <label class="toggle"><input type="checkbox" id="set-rm-auto"> Look for the reMarkable pen whenever a whiteboard opens</label>
             <p class="muted card-note">Off, the pen is switched on from the <strong>…</strong> menu on the whiteboard when you want it.</p>
@@ -594,6 +607,13 @@
           <input id="cg-phrase-text" maxlength="40" placeholder="Add a phrase, like Nice!" aria-label="New praise phrase">
           <button type="submit" class="chip">Add</button>
         </form>
+      </section>
+      <section class="cg-sec">
+        <h3>Strengths, growths and weaknesses</h3>
+        <label class="cg-num">A strength at <input id="cg-cut-str" type="number" min="1" max="100" step="5" inputmode="numeric" aria-label="Percent correct for a strength"> % correct or more</label>
+        <label class="cg-num">A weakness at <input id="cg-cut-weak" type="number" min="1" max="100" step="5" inputmode="numeric" aria-label="Percent mistakes for a weakness"> % mistakes or more</label>
+        <p class="muted card-note"><span id="cg-cut-note"></span> Every other tag is a growth; a tag past both is a weakness.</p>
+        <button id="cg-cut-main" type="button" class="link-btn">Use my main Settings again</button>
       </section>
       <section class="cg-sec">
         <h3>Pictures from the student</h3>

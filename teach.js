@@ -277,8 +277,19 @@
       phrases: Array.isArray(o.phrases) ? o.phrases.map(v => String(v || '').replace(/\s+/g, ' ').trim().slice(0, 40)).filter(Boolean) : PRAISE.slice(),
       showChecks: 'showChecks' in o ? !!o.showChecks : true, stuPics: 'stuPics' in o ? !!o.stuPics : true,
       // Times-table cards: how many of the last practice sessions the heat map is made from.
-      factDays: Math.max(1, Math.min(30, Math.round(Number(o.factDays)) || 3)) };
+      factDays: Math.max(1, Math.min(30, Math.round(Number(o.factDays)) || 3)),
+      // Its own cutoffs for strengths and weaknesses, or null: the main Settings' (so changing those changes this).
+      cut: tidyCut(o.cut, null) };
   }
+  // Strengths and weaknesses by percent: a strength at str% correct or more, a weakness at weak% mistakes or more.
+  const CUT_USUAL = { str: 70, weak: 40 };
+  function tidyCut(v, d) {
+    if (!v || typeof v !== 'object') return d;
+    const n = (x, u) => Math.max(1, Math.min(100, Math.round(Number(x)) || u));
+    return { str: n(v.str, CUT_USUAL.str), weak: n(v.weak, CUT_USUAL.weak) };
+  }
+  // The cutoffs a classroom uses: its own, else the main Settings'.
+  const cutOf = c => (c && c.prefs && c.prefs.cut) || MAIN.settings.cut || CUT_USUAL;
   // Times-table cards, practised in a classroom: { 'YYYY-MM-DD': { '7x8': [right, wrong] } }, the last 90 days kept.
   function tidyFacts(f) {
     if (!f || typeof f !== 'object') return {};
@@ -328,7 +339,9 @@
       name: cleanName(o.name),
       stu: tidyStu(o.stu, o.stuStart),
       // The sizes a new graph and a new calculator start with (Set default sizes in Graph settings), or none.
-      wgSizes: tidyWgSizes(o.wgSizes) };
+      wgSizes: tidyWgSizes(o.wgSizes),
+      // Where a skill-check tag goes: strengths and weaknesses by percent (each classroom can have its own).
+      cut: tidyCut(o.cut, { ...CUT_USUAL }) };
   };
   function tidyWgSizes(v) {
     const R = { es: [0.6, 3], lw: [0.5, 12], pfs: [1, 40], nfs: [8, 32], efs: [12, 44] }, out = {};
@@ -1779,6 +1792,10 @@
     $('#cg-praise').checked = P.praise;
     $('#cg-stu-pics').checked = P.stuPics;
     $('#cg-fact-days').value = String(P.factDays);
+    const u = cutOf(c), M = MAIN.settings.cut;
+    for (const [id, k] of [['#cg-cut-str', 'str'], ['#cg-cut-weak', 'weak']]) if (document.activeElement !== $(id)) $(id).value = String(u[k]);
+    $('#cg-cut-note').textContent = P.cut ? `This classroom's own. Your main Settings say ${M.str}% and ${M.weak}%.` : 'The same as your main Settings.';
+    $('#cg-cut-main').hidden = !P.cut;
     $('#cg-phrases').replaceChildren(...P.phrases.map((ph, i) => {
       const li = el('li', { class: 'tag-chip set-phrase' }, ph);
       const x = el('button', { type: 'button', 'aria-label': `Remove ${ph}`, title: 'Remove' }, '×');
@@ -1823,6 +1840,21 @@
       e.target.value = String(v);
       saveSoon(gearClass);
     });
+    // Strengths and weaknesses: a change here gives the classroom cutoffs of its own.
+    for (const [id, k] of [['#cg-cut-str', 'str'], ['#cg-cut-weak', 'weak']]) $(id).addEventListener('change', e => {
+      const c = gearClass, v = Math.round(Number(e.target.value));
+      if (!(v >= 1 && v <= 100)) { renderClassSettings(); return; }
+      classPrefs(c).cut = { ...cutOf(c), [k]: v };
+      saveSoon(c);
+      cutChanged(c);
+      renderClassSettings();
+    });
+    $('#cg-cut-main').addEventListener('click', () => {
+      classPrefs(gearClass).cut = null;
+      saveSoon(gearClass);
+      cutChanged(gearClass);
+      renderClassSettings();
+    });
     $('#cg-phrase-add').addEventListener('submit', e => {
       e.preventDefault();
       const t = $('#cg-phrase-text').value.replace(/\s+/g, ' ').trim().slice(0, 40);
@@ -1834,11 +1866,12 @@
       renderClassSettings();
     });
     $('#cg-main').addEventListener('click', async () => {
-      if (!await ask('Put this classroom back to your main Settings: how the student starts, and the praise?', { ok: 'Put back' })) return;
+      if (!await ask('Put this classroom back to your main Settings: how the student starts, the praise, and where strengths and weaknesses begin?', { ok: 'Put back' })) return;
       const c = gearClass, keep = classPrefs(c);
       c.prefs = { ...mainPrefs(), showChecks: keep.showChecks, stuPics: keep.stuPics, factDays: keep.factDays };
       saveSoon(c);
       if (boardClass === c && B.studentStart) B.studentStart(c.prefs.stu, { ...c.prefs.stu });
+      cutChanged(c);
       renderClassSettings();
     });
     const close = () => d.close();
@@ -1890,6 +1923,19 @@
       $(id).addEventListener('change', e => setSetting(k, e.target.value));
     }
     $('#set-rm-auto').addEventListener('change', e => setSetting('rmAuto', e.target.checked));
+    // Strengths and weaknesses: for every classroom without cutoffs of its own.
+    for (const [id, k] of [['#set-cut-str', 'str'], ['#set-cut-weak', 'weak']]) $(id).addEventListener('change', e => {
+      const v = Math.round(Number(e.target.value));
+      if (!(v >= 1 && v <= 100)) { renderSettings(); return; }
+      setSetting('cut', { ...MAIN.settings.cut, [k]: v });
+      cutChanged();
+    });
+    $('#set-cut-reset').addEventListener('click', () => { setSetting('cut', { ...CUT_USUAL }); cutChanged(); });
+  }
+  // New cutoffs (for one classroom, or the main ones for all): its strengths, growths and weaknesses again.
+  function cutChanged(c) {
+    for (const k of classrooms.values()) if (!c || k === c) refreshTraits(k);
+    if (tagWin && (!c || tagWin.c === c)) drawTagWindow();
   }
   function renderSettings() {
     const S = MAIN.settings;
@@ -1907,6 +1953,9 @@
     $('#set-lesson-min').value = S.lessonMin;
     $('#set-mouse-tool').value = S.mouseTool; $('#set-rm-tool').value = S.rmTool;
     $('#set-rm-auto').checked = !!S.rmAuto;
+    $('#set-cut-str').value = String(S.cut.str);
+    $('#set-cut-weak').value = String(S.cut.weak);
+    $('#set-cut-reset').hidden = S.cut.str === CUT_USUAL.str && S.cut.weak === CUT_USUAL.weak;
     const ul = $('#set-phrases');
     if (!ul) return;
     ul.replaceChildren(...S.phrases.map((ph, i) => {
@@ -2041,17 +2090,16 @@
   // The skill checks': worked out afresh from the steps each time (never saved), so a refresh can't take yours away
   // or put a tag in twice. Each tag counts as correct, corrected or mistake: once for every step tagged with it, and
   // once for every problem tagged with it (correct if every step was; otherwise corrected if more of its mistakes
-  // were corrected than not, else mistake). Its row is whichever share is biggest: correct is a strength, corrected
-  // is growing, mistake is a weakness; a tie goes to the lower row. One count is enough.
+  // were corrected than not, else mistake). Its row comes from the cutoffs in Settings (or the classroom's own): a
+  // weakness at weak% mistakes or more, else a strength at str% correct or more, else growing. One count is enough.
   // Any tag can be dragged to another row, only for your own order: yours moves with it, and a skill-check tag stays
   // where you put it (c.traitMove: tagKey -> row) until its ⋯ menu puts it back where the skill checks place it.
   const TRAITS = [['str', 'Strengths', 't-str'], ['grow', 'Growths', 't-grow'], ['weak', 'Weaknesses', 't-weak']];
-  const TRAIT_OF = { ok: 'str', fix: 'grow', miss: 'weak' };
   const traitLabel = k => (TRAITS.find(t => t[0] === k) || [k, k])[1];
   // How a whole problem went: correct if every step was; otherwise corrected if more of its mistakes were, else mistake.
   const probKind = k => { const n = countSteps(k); return !n.fix && !n.miss ? 'ok' : n.fix > n.miss ? 'fix' : 'miss'; };
   // tagKey -> { tag, ok, fix, miss, total, last, kind }: how it went, and the row the skill checks put it in.
-  function traitStats(S) {
+  function traitStats(S, cut = CUT_USUAL) {
     const m = new Map();
     const count = (t, kind, date) => {
       const key = tagKey(t);
@@ -2066,8 +2114,9 @@
       const kind = probKind(k);
       for (const t of new Map(k.tags.map(t => [tagKey(t), t])).values()) count(t, kind, k.date);
     }
-    // The biggest share wins; on a tie the lower row (mistake, then corrected, then correct).
-    for (const r of m.values()) r.kind = TRAIT_OF[['miss', 'fix', 'ok'].reduce((a, b) => (r[b] > r[a] ? b : a))];
+    // By the percentages as shown (rounded): mistakes first, so a tag past both cutoffs is a weakness.
+    const pc = (r, k) => Math.round((r[k] / Math.max(1, r.total)) * 100);
+    for (const r of m.values()) r.kind = pc(r, 'miss') >= cut.weak ? 'weak' : pc(r, 'ok') >= cut.str ? 'str' : 'grow';
     return m;
   }
   const pctTxt = (r, k) => `${Math.round((r[k] / Math.max(1, r.total)) * 100)}%`;
@@ -2150,7 +2199,7 @@
     traitBoxes.add(box);
     box.traitClass = c;
     box.traitStale = false;
-    const st = { q: '', stats: traitStats(skillSets.get(c.code)) };
+    const st = { q: '', stats: traitStats(skillSets.get(c.code), cutOf(c)) };
     const bar = el('div', { class: 'trait-bar' });
     const q = el('input', { type: 'search', class: 'trait-q', placeholder: 'Look for a tag…', 'aria-label': 'Look for a strength, growth or weakness', maxlength: '40' });
     const src = el('select', { class: 'trait-sel', 'aria-label': 'Which tags to show' });
@@ -2163,7 +2212,9 @@
     sort.value = traitView.sort;
     bar.append(q, src, sort);
     const rows = el('div', { class: 'trait-rows' });
-    const foot = el('p', { class: 'muted trait-foot' }, 'Dashed tags come from the skill checks: each goes where its biggest share is. Drag any tag to another row; ⋯ puts a moved one back. Click a tag to see its problems and steps.');
+    const foot = el('p', { class: 'muted trait-foot' });
+    const footText = () => { const u = cutOf(c); foot.textContent = `Dashed tags come from the skill checks: ${u.str}% correct or more is a strength, ${u.weak}% mistakes or more a weakness, the rest growths (change these in ⚙ Settings). Drag any tag to another row; ⋯ puts a moved one back. Click a tag to see its problems and steps.`; };
+    footText();
     const keepView = () => { localStorage.setItem('rtn-teach-traits', JSON.stringify(traitView)); drawRows(); };
     q.addEventListener('input', () => { st.q = q.value; drawRows(); });
     q.addEventListener('keydown', e => { if (e.key === 'Escape' && q.value) { e.preventDefault(); e.stopPropagation(); q.value = st.q = ''; drawRows(); } });
@@ -2250,7 +2301,7 @@
         return row;
       }));
     }
-    box.traitRedraw = () => { st.stats = traitStats(skillSets.get(c.code)); drawRows(); };
+    box.traitRedraw = () => { st.stats = traitStats(skillSets.get(c.code), cutOf(c)); footText(); drawRows(); };
     // A change to the skill checks while you're typing here waits until you're done.
     if (!box.traitWired) {
       box.traitWired = true;
@@ -2281,7 +2332,7 @@
     body.replaceChildren();
     if (W.k) { drawTagProblem(W, S, key, body); return; }
     $('#tag-dlg-title').textContent = tag;
-    const r = traitStats(S).get(key);
+    const r = traitStats(S, cutOf(c)).get(key);
     const sum = el('p', { class: 'tw-sum' });
     if (r) {
       const where = c.traitMove && c.traitMove[key] && c.traitMove[key] !== r.kind ? ` (you moved it to ${traitLabel(c.traitMove[key])})` : '';
@@ -5597,7 +5648,7 @@
         if (cls !== c || tab !== 'skills') return;
         // Strengths, growths and weaknesses, then each skill with how its steps went, then the problems themselves.
         const traits = el('div', { class: 'lv-traits' });
-        const stats = traitStats(S);
+        const stats = traitStats(S, cutOf(c));
         for (const [k, n] of [['str', 'Strengths'], ['grow', 'Growing'], ['weak', 'Weaknesses']]) {
           const list = traitTags(c, k, stats);
           if (!list.length) continue;
