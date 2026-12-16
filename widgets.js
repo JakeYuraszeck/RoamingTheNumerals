@@ -23,6 +23,9 @@
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const fin = (v, d) => (Number.isFinite(+v) ? +v : d);
   const COLORS = ['#c2185b', '#313b88', '#2a9d55', '#cd6e14', '#7b3fb5', '#0089b8', '#1d1b2e'];
+  // A line's own thickness, as a part of the graph's line thickness (Graph settings scales them all): thin to thicker.
+  const THICK = [0.5, 1, 1.75, 2.5];
+  const LWof = (st, i) => LW(st) * ((st.ex[i] && st.ex[i].w) || 1);
   const UI = '"Segoe UI", system-ui, -apple-system, sans-serif';
   const INK = '#1d1b2e', MUTED = '#7d7a90', LINE = '#e6e4ef', NAVY = '#232b6b', MAG = '#980453', FAINT = '#b9b6c8', GREY = '#4a475c';
   const LOCS = ['panel', 'dock', 'apart'];
@@ -32,7 +35,7 @@
   // { type: 'graph', k (board units per screen point when made),
   //   st: { name (its title; '' is "Graph"),
   //   ex: the list, in order. A line: { id, s (the text), c (colour), h (hidden), au (a slider made for a letter),
-  //     lab (its label shows), lb ([x, y]: where its label was moved to, in graph numbers), tr ([lo, hi]: t's range,
+  //     lab (its label shows), w (its own thickness: 0.5, 1.75 or 2.5 times the graph's; none: 1), lb ([x, y]: where its label was moved to, in graph numbers), tr ([lo, hi]: t's range,
   //     for a curve drawn with t), in (the folder it's in), hx (how far a line too long for its place is slid
   //     sideways, in points: the same for teacher and student) }. A folder: { id, fd: true, s (its name), h (everything
   //     in it hidden), cl (closed), lk (locked: the student can't change what's in it), in }. A folder's lines (and
@@ -44,13 +47,14 @@
   //   meet)), sc (how far the list is scrolled, in points: the same for teacher and student), dh (the height of the
   //   list under the grid, in points; none: as tall as the list), lw (curves' thickness), xs, ys (the grid's steps, as
   //   typed: '' is automatic, pi/2 counts in π), lfs (labels' size), nfs (the axes' numbers' size), efs (the
-  //   equations' size) } }
+  //   equations' size), pl (1: a typed point's coordinates show only with its Label box ticked) } }
   //   A calculator has calc: true (its list is always in it: loc 'dock').
-  // An equations window: { type: 'eqs', of (the graph's id), k }.
+  // An equations window: { type: 'eqs', of (the graph's id), k, sl (1: the student's slider window, with only the
+  // graph's sliders in it) }.
   function make(k, gw, kind) {
     const s = clamp(gw / 20, 1e-3, 1e6);
     const wg = { type: 'graph', k, st: { name: '', ex: [{ id: 'e1', s: '', c: COLORS[0] }], v: { cx: 0, cy: 0, sx: s, sy: s }, deg: false, sl: {}, n: 1,
-      loc: 'panel', dk: 1, grid: true, nums: true, ax: ['', ''], lock: false, pins: [] } };
+      loc: 'panel', dk: 1, grid: true, nums: true, ax: ['', ''], lock: false, pins: [], pl: 1 } };
     if (kind === 'calc') { wg.st.calc = true; wg.st.loc = 'dock'; }
     // The teacher's own default sizes (Set default sizes), if any: a new one starts with them.
     const d = NEW_SIZES[kind === 'calc' ? 'calc' : 'graph'];
@@ -76,7 +80,7 @@
     if (!o || typeof o !== 'object') return null;
     if (o.type === 'eqs') {
       const of = typeof o.of === 'string' ? o.of.replace(/[^\w:.-]/g, '').slice(0, 60) : '';
-      return of ? { type: 'eqs', of, k: clamp(fin(o.k, 1), 0.05, 50) } : null;
+      return of ? { type: 'eqs', of, k: clamp(fin(o.k, 1), 0.05, 50), ...(o.sl ? { sl: 1 } : {}) } : null;
     }
     if (o.type !== 'graph') return null;
     const st = o.st && typeof o.st === 'object' ? o.st : {};
@@ -94,11 +98,14 @@
         return out;
       }
       if (e.au) out.au = true;
+      if (THICK.includes(+e.w) && +e.w !== 1) out.w = +e.w;       // its own thickness (times the graph's line thickness)
       if (e.lab || (st.lab === true && e.lb)) out.lab = true;     // (a graph from before: a label it moved still shows)
       const lb = pair(e.lb, -1e12, 1e12);
       if (lb) out.lb = lb;
-      const tr = pair(e.tr, -1e9, 1e9);
-      if (tr && tr[1] > tr[0]) out.tr = tr;
+      if (Array.isArray(e.tr) && e.tr.length === 2) {           // t's range: each end a number, or maths as typed
+        const [a, b] = e.tr.map(q => (typeof q === 'string' ? oneLine(q, 40).trim() || null : q != null && Number.isFinite(+q) ? clamp(+q, -1e9, 1e9) : null));
+        if (a != null && b != null && (typeof a === 'string' || typeof b === 'string' || b > a)) out.tr = [a, b];
+      }
       if (Number.isFinite(+e.hx) && +e.hx > 0) out.hx = Math.min(+e.hx, 1e5);    // a long line slid sideways
       return out;
     });
@@ -129,6 +136,10 @@
     for (const q of ['xs', 'ys']) if (typeof st[q] === 'string' && st[q].trim()) S[q] = oneLine(st[q], 16).trim();
     if (typeof st.sv === 'string' && /^[A-Za-z0-9]{1,16}$/.test(st.sv)) S.sv = st.sv;     // the saved graph it came from
     if (st.calc) { S.calc = true; S.loc = 'dock'; S.dk = 1; delete S.dh; }
+    // pl: a typed point shows its coordinates only when its Label box is ticked. A graph from before that always
+    // showed them: its points get their box ticked, once, so they look the same.
+    if (!st.pl) { try { M.analyze(texts(S)).lines.forEach((L, i) => { if (L && L.kind === 'point' && S.ex[i] && !S.ex[i].fd) S.ex[i].lab = true; }); } catch { /* leave them */ } }
+    S.pl = 1;
     tidy(S);
     return out;
   }
@@ -136,7 +147,8 @@
   // The sizes a graph starts with (the teacher's choice): controls 100%, lines 2, coordinates 10pt, numbers 14pt, equations 18pt.
   const DEF = { es: 1, lw: 2, pfs: 10, nfs: 14, efs: 18 };
   // Label size sets the coordinates at points, and the equations on the curves grow with it (24pt at the usual 10pt).
-  const LW = st => st.lw || DEF.lw, PFS = st => st.pfs || DEF.pfs, LFS = st => PFS(st) * 2.4;
+  // Label size: the coordinates at points and the equations' labels on the curves, the same size.
+  const LW = st => st.lw || DEF.lw, PFS = st => st.pfs || DEF.pfs, LFS = st => PFS(st);
   const ES = st => st.es || DEF.es, NFS = st => st.nfs || DEF.nfs, EFS = st => st.efs || DEF.efs;
   // Everything in a folder comes straight after it, and folders go three deep: anything marked for a folder
   // anywhere else leaves it.
@@ -204,21 +216,23 @@
   const RH = 52, SUB = 18, ADD = 44, FS = 21, TB = 40, DH = 34, IND = 20, SLT = 34, FH = 42, LGAP = 40;
   // Lines are measured on a canvas of their own (sizes don't depend on where they're drawn).
   const MC = document.createElement('canvas').getContext('2d');
-  const labelable = L => ['y', 'x', 'implicit', 'param'].includes(L.kind) || (L.kind === 'fn' && L.plot);
+  const labelable = L => ['y', 'x', 'implicit', 'param', 'point'].includes(L.kind) || (L.kind === 'fn' && L.plot);
   // rect: where the list goes; k: board units per point there (1 in the panel); scroll: in points; edit: what's being
   // typed here, { i, ed } (a line) or { name: i } (a folder's name); can: lines can be typed, added, moved and taken
   // away here; ro: locked folders hold (the student's).
   // The Label tick box: at the right of the equation's line, just left of its ×.
   const LCW = 58;
   const labBox = (lx, lw, y, m, k, del) => [lx + lw - (del ? 40 : 14) * k - LCW * k, y + m / 2 - 8 * k, LCW * k, 16 * k];
-  function listGeom(gim, rect, k, scroll, edit, can, ro) {
+  // only 'sl': just the sliders (the student's slider window): no folders, no other lines, nothing to type in.
+  function listGeom(gim, rect, k, scroll, edit, can, ro, only) {
     const r = rt(gim), st = gim.wg.st, W = walk(st), [lx, ly, lw] = rect, ef = EFS(st), fsz = ef * k, rh = RH * ef / 21;   // rows as tall as their equations' size
     const rows = [];
     let y = ly - scroll * k;
     st.ex.forEach((e, i) => {
       const w = W[i];
-      if (w.cl && !(edit && edit.i === i)) return;
-      const ind = w.d * IND * k, lock = !!ro && w.lk;
+      if (only && (e.fd || (r.an.lines[i] || {}).kind !== 'slider')) return;
+      if (w.cl && !(edit && edit.i === i) && !only) return;
+      const ind = only ? 0 : w.d * IND * k, lock = !!ro && w.lk;
       if (e.fd) {
         let n = 0;
         for (let j = i + 1; j < st.ex.length && W[j].d > w.d; j++) if (!st.ex[j].fd) n++;
@@ -244,7 +258,7 @@
         hh += SUB + 6;
         const [lo, hi] = e.tr || [0, 1], fs = 13 * k;
         MC.font = `${fs}px ${UI}`;
-        const a = M.fmt(lo), b = M.fmt(hi), mid = ' ≤ t ≤ ', wa = MC.measureText(a).width, wm = MC.measureText(mid).width, wb = MC.measureText(b).width;
+        const a = trShow(lo), b = trShow(hi), mid = ' ≤ t ≤ ', wa = MC.measureText(a).width, wm = MC.measureText(mid).width, wb = MC.measureText(b).width;
         row.tr = { fs, y: sub + 9 * k, a, b, mid, lo: [mx - 4 * k, sub, wa + 8 * k, 18 * k], mx: mx + wa + 2 * k, hi: [mx + wa + wm, sub, wb + 8 * k, 18 * k] };
         row.lc = labBox(lx, lw, y, m, k, can && !lock);
       } else if (L.kind === 'error' || L.kind === 'ineq' || ((L.kind === 'value' || L.kind === 'define') && Number.isFinite(L.value))) hh += SUB;
@@ -259,7 +273,7 @@
     });
     const u = k * ES(st), add = can ? [lx, y, lw, ADD * u] : null;
     const total = y + (can ? ADD * u : 12 * k) - (ly - scroll * k);
-    return { k, u, rect, rows, add, total, scroll, can, ro: !!ro, edit, fs: fsz, calc: !!st.calc };
+    return { k, u, rect, rows, add, total, scroll, can, ro: !!ro, edit, fs: fsz, calc: !!st.calc, only: only || null };
   }
   // o: { z, drag: { i, drop } (a line or folder being moved: where it would land) }
   function drawList(c, gim, lg, o = {}) {
@@ -281,7 +295,7 @@
       uiText(c, '+  Add a line', lg.add[0] + 16 * u, lg.add[1] + lg.add[3] / 2, 14 * u, NAVY, 600);
       uiText(c, '+  Folder', lg.add[0] + lg.add[2] - 16 * u, lg.add[1] + lg.add[3] / 2, 14 * u, NAVY, 600, 'right');
     }
-    if (!lg.rows.length && !lg.add) uiText(c, 'No equations yet', lx + 16 * k, ly + 22 * k, 13 * k, FAINT);
+    if (!lg.rows.length && !lg.add) uiText(c, lg.only ? 'No sliders yet' : 'No equations yet', lx + 16 * k, ly + 22 * k, 13 * k, FAINT);
     if (lg.total > lh + k) {
       const f = lh / lg.total, th = Math.max(24 * k, lh * f), ty = ly + (lh - th) * clamp(lg.scroll * k / (lg.total - lh), 0, 1);
       rr(c, lx + lw - 6 * k, ty, 4 * k, th, 2 * k); c.fillStyle = 'rgba(35,43,107,0.28)'; c.fill();
@@ -344,7 +358,7 @@
     if (draws(L) && !lg.calc) {
       c.beginPath(); c.arc(cx, cy, 8 * k, 0, Math.PI * 2);
       if (e.h) { c.lineWidth = 2 * k; c.strokeStyle = e.c; c.stroke(); } else { c.fillStyle = e.c; c.fill(); }
-    } else uiText(c, String(row.i + 1), cx, cy, 11 * k, FAINT, 600, 'center');
+    } else if (!lg.only) uiText(c, String(row.i + 1), cx, cy, 11 * k, FAINT, 600, 'center');
     // The maths.
     const mx = row.mx, mw = row.mw, fs = lg.fs, bx = row.bx, m = row.m;
     const base = top + (m - (bx.a + bx.d)) / 2 + bx.a;
@@ -391,7 +405,7 @@
       // The slider's track, with its ends (tap one to change it).
       const s = row.sl, val = Number.isFinite(L.value) ? L.value : 0, [lo, hi] = slRange(gim.wg.st, L.name, val), f = clamp((val - lo) / (hi - lo), 0, 1);
       for (const [r, t, al] of [[s.lo, M.fmt(lo), 'right'], [s.hi, M.fmt(hi), 'left']]) {
-        if (can) { rr(c, r[0], r[1], r[2], r[3], 4 * k); c.fillStyle = '#f3f1f9'; c.fill(); }
+        if (can || (lg.only && !lg.ro)) { rr(c, r[0], r[1], r[2], r[3], 4 * k); c.fillStyle = '#f3f1f9'; c.fill(); }
         uiText(c, t, al === 'right' ? r[0] + r[2] - 4 * k : r[0] + 4 * k, r[1] + r[3] / 2, 12 * k, MUTED, 600, al);
       }
       rr(c, s.x0, s.ty - 2.5 * k, s.x1 - s.x0, 5 * k, 2.5 * k); c.fillStyle = '#e3e1ee'; c.fill();
@@ -445,6 +459,8 @@
       if (y < row.y || y > row.y + row.h) continue;
       if (row.sl && Math.abs(y - row.sl.ty) < 15 * k && x >= row.sl.x0 - 12 * k && x <= row.sl.x1 + 12 * k) return { r: 'slider', i: row.i };
       if (row.fd && !lg.ro && x > lx + lw - 64 * k && x <= lx + lw - 38 * k) return { r: 'flock', i: row.i };
+      // The slider window: the sliders move; only the teacher changes their ends.
+      if (lg.only) return row.sl && !lg.ro && inR(x, y, row.sl.lo, 2 * k) ? { r: 'slo', i: row.i } : row.sl && !lg.ro && inR(x, y, row.sl.hi, 2 * k) ? { r: 'shi', i: row.i } : { r: 'list' };
       if (!lg.can || row.ro) return { r: 'list' };
       const x0 = lx + row.ind;
       if (row.fd) {
@@ -479,7 +495,7 @@
     if (which === 'fname' && row.fd) return { x: lg.rect[0] + row.ind + 48 * k, y: row.y + 6 * k, w: Math.max(80 * k, lg.rect[2] - row.ind - 116 * k), h: row.h - 12 * k, fs: 15 * k, clip: lg.rect };
     if ((which === 'lo' || which === 'hi') && row.sl) r = which === 'lo' ? row.sl.lo : row.sl.hi;
     if ((which === 'tlo' || which === 'thi') && row.tr) r = which === 'tlo' ? row.tr.lo : row.tr.hi;
-    return r ? { x: r[0], y: r[1], w: Math.max(r[2], 44 * k), h: r[3], fs: 12 * k, clip: lg.rect } : null;
+    return r ? { x: r[0], y: r[1], w: Math.max(r[2], (which === 'tlo' || which === 'thi' ? 96 : 44) * k), h: r[3], fs: 12 * k, clip: lg.rect } : null;
   }
   // Scroll so line i shows whole. Returns the new scroll.
   function listReveal(lg, i) {
@@ -685,9 +701,35 @@
 
   // ---------- curves ----------
   // Sampled in graph numbers, again only when the lines, the view or the size change.
+  // The ends of a piecewise function's pieces: at each place it goes from one piece to the next, a filled dot where
+  // the point itself belongs to a piece, an open one where a piece stops short of it; none where they simply join.
+  // cuts: [a before, a after, the piece before]; at(a): the value there (pwMark() then says which piece). Returns
+  // [[a, value, open]].
+  function pieceEnds(cuts, at, eps, tol) {
+    const out = [], fin = Number.isFinite, pick = a => { const v = at(a); return [v, M.pwMark()]; };
+    for (const [b0, b1, p0] of cuts) {
+      let lo = b0, hi = b1;
+      for (let q = 0; q < 60 && hi - lo > eps * 1e-3; q++) { const m = (lo + hi) / 2; if (pick(m)[1] === p0) lo = m; else hi = m; }
+      // The boundary: the simplest number between lo and hi (x < 3 ends at 3, not 2.9999999).
+      let c = hi;
+      for (let d = 0; d <= 12; d++) { const f = 10 ** d, q = Math.ceil(lo * f) / f; if (q <= hi) { c = q; break; } }
+      const [yc, pc] = pick(c), [yl, pl] = pick(c - eps), [yr, pr] = pick(c + eps);
+      const inL = fin(yc) && pc === pl, inR = fin(yc) && pc === pr, near = (u, w) => fin(u) && fin(w) && Math.abs(u - w) < tol;
+      if ((inL || inR) && near(yl, yr)) continue;                      // the pieces meet: no dots
+      if (inL || inR) {
+        out.push([c, yc, false]);
+        const other = inL ? yr : yl;
+        if (fin(other) && !near(other, yc)) out.push([c, other, true]);
+      } else {
+        if (fin(yl)) out.push([c, yl, true]);
+        if (fin(yr) && !near(yr, yl)) out.push([c, yr, true]);
+      }
+    }
+    return out;
+  }
   function curves(im, g, z) {
     const r = rt(im), st = im.wg.st, v = st.v, an = r.an, W = walk(st);
-    const key = JSON.stringify([r.key, v, Math.round(g.graph[2]), Math.round(g.graph[3]), Math.round(Math.log2(z) * 2), st.ex.map((e, i) => (hiddenAt(st, i, W) ? 1 : 0) + (e.tr ? e.tr.join() : ''))]);
+    const key = JSON.stringify([r.key, v, Math.round(g.graph[2]), Math.round(g.graph[3]), Math.round(Math.log2(z) * 2), st.ex.map((e, i) => (hiddenAt(st, i, W) ? 1 : 0) + (e.tr ? e.tr.join() : '') + e.c)]);   // a line's colour too: it can change
     const hit = r.cc.get(key);
     if (hit) return hit;
     const out = { key, list: [] };
@@ -704,11 +746,14 @@
         const alongY = L.kind === 'x';
         const a0 = alongY ? ymin : xmin, a1 = alongY ? ymax : xmax, n = alongY ? ny : nx, span = alongY ? xr : yr;
         const segs = [];
-        let cur = null, pa = NaN, pv = NaN;
-        const at = a => { if (alongY) s.y = a; else s.x = a; try { return fn(s); } catch { return NaN; } };
+        let cur = null, pa = NaN, pv = NaN, pp = 0;
+        const at = a => { if (alongY) s.y = a; else s.x = a; M.pwMark(); try { return fn(s); } catch { return NaN; } };
+        const cuts = [];                    // where a piecewise function goes from one piece to the next: [a before, a after]
         for (let j = 0; j <= n; j++) {
-          const a = a0 + (a1 - a0) * j / n, val = at(a);
+          const a = a0 + (a1 - a0) * j / n, val = at(a), pc = M.pwMark();
           const ok = Number.isFinite(val);
+          if (j && pc !== pp && cuts.length < 40) cuts.push([pa, a, pp]);
+          if (ok && cur && pc !== pp) { segs.push(cur); cur = null; }     // a piecewise function: the next piece
           if (ok && cur && Number.isFinite(pv) && Math.abs(val - pv) > span * 0.5) {
             // A big jump: a break (tan at 90°) unless the middle lies between.
             const mid = at((a + pa) / 2);
@@ -719,14 +764,16 @@
             if (!cur) cur = [];
             if (alongY) cur.push(c, a); else cur.push(a, c);
           } else if (cur) { segs.push(cur); cur = null; }
-          pa = a; pv = val;
+          pa = a; pv = val; pp = pc;
         }
         if (cur) segs.push(cur);
+        const ends = pieceEnds(cuts, at, (a1 - a0) * 1e-9, span * 1e-6);
         delete s.x; delete s.y;
-        out.list.push({ i, kind: L.kind === 'fn' ? 'y' : L.kind, c: e.c, segs });
+        out.list.push({ i, kind: L.kind === 'fn' ? 'y' : L.kind, c: e.c, segs, ends: ends.map(([a, val, open]) => (alongY ? [val, a, open] : [a, val, open])) });
       } else if (L.kind === 'param') {
         // (f(t), g(t)) for t from lo to hi.
-        const [t0, t1] = e.tr || [0, 1], n = 1200, segs = [];
+        const [t0, t1] = trVals(im, i), n = 1200, segs = [];
+        if (!Number.isFinite(t0) || !Number.isFinite(t1)) return;
         let cur = null, px = NaN, py = NaN;
         for (let j = 0; j <= n; j++) {
           s.t = t0 + (t1 - t0) * j / n;
@@ -1271,15 +1318,24 @@
           if (j === 0) c.moveTo(X, Y); else c.lineTo(X, Y);
         }
       }
-      c.lineWidth = LW(st) * k; c.strokeStyle = cv.c; c.stroke();
+      const lw = LWof(st, cv.i);
+      c.lineWidth = lw * k; c.strokeStyle = cv.c; c.stroke();
+      // A piecewise function's ends: filled where the point is part of the piece, open where it isn't.
+      if (cv.ends) for (const [ex, ey, open] of cv.ends) {
+        const X = mx2g(g, v, ex), Y = my2g(g, v, ey), rad = Math.max(3.6, lw * 1.7) * k;
+        if (X < g.graph[0] - rad || X > g.graph[0] + g.graph[2] + rad || Y < g.graph[1] - rad || Y > g.graph[1] + g.graph[3] + rad) continue;
+        c.beginPath(); c.arc(X, Y, rad, 0, Math.PI * 2);
+        c.fillStyle = open ? '#fff' : cv.c; c.fill();
+        c.lineWidth = Math.max(1.4, lw * 0.8) * k; c.strokeStyle = cv.c; c.stroke();
+      }
     }
-    // Points typed in as points, over the curves: each with its coordinates in a box.
+    // Points typed in as points, over the curves: each with its coordinates in a box when its Label box is ticked.
     for (const cv of dots) {
       const X = mx2g(g, v, cv.pt[0]), Y = my2g(g, v, cv.pt[1]);
       c.beginPath(); c.arc(X, Y, 5.5 * k, 0, Math.PI * 2); c.fillStyle = cv.c; c.fill();
       c.lineWidth = 1.5 * k; c.strokeStyle = '#fff'; c.stroke();
     }
-    for (const cv of dots) coordBox(c, g, k, mx2g(g, v, cv.pt[0]), my2g(g, v, cv.pt[1]), `(${M.fmt(cv.pt[0], 4)}, ${M.fmt(cv.pt[1], 4)})`, PFS(st) * k);
+    for (const cv of dots) if (st.ex[cv.i] && st.ex[cv.i].lab) coordBox(c, g, k, mx2g(g, v, cv.pt[0]), my2g(g, v, cv.pt[1]), `(${M.fmt(cv.pt[0], 4)}, ${M.fmt(cv.pt[1], 4)})`, PFS(st) * k);
     // Points of interest (on the board itself, where they can be pointed at).
     if (main) { const r = rt(im); r.g = g; r.cs = cs; r.z = z; drawPois(c, im, g, z); }
     // Degrees, when angles are in degrees.
@@ -1335,17 +1391,17 @@
 
   // ---------- the equations' own window ----------
   function eqsGeom(eim, gim, edit, o = {}) {
-    const k = eim.wg.k, u = k * (gim ? ES(gim.wg.st) : DEF.es), tb = Math.min(TB * u, eim.h * 0.4);
-    const g = { k, u, top: [eim.x, eim.y, eim.w, tb], btns: [] };
-    if (o.host && gim) {
+    const k = eim.wg.k, u = k * (gim ? ES(gim.wg.st) : DEF.es), tb = Math.min(TB * u, eim.h * 0.4), sl = !!eim.wg.sl;
+    const g = { k, u, top: [eim.x, eim.y, eim.w, tb], btns: [], sl };
+    if (o.host && gim && !sl) {
       MC.font = `700 ${15 * u}px ${UI}`;
       g.btns = barButtons([['dkpanel', 'To panel'], ['dkdock', 'Under the grid']], eim.x + eim.w - 8 * u, eim.x + 14 * u + MC.measureText('Equations').width + 10 * u, eim.y + 7 * u, tb - 14 * u, u);
     }
     if (gim) {
-      const rect = [eim.x, eim.y + tb, eim.w, eim.h - tb], ed = edit && edit.where === 'apart' && edit.at === eim.id ? edit : null, sc = gim.wg.st.sc || 0;
-      g.list = listGeom(gim, rect, k, sc, ed, canOf(gim, o), !o.host);
+      const rect = [eim.x, eim.y + tb, eim.w, eim.h - tb], ed = edit && edit.where === 'apart' && edit.at === eim.id ? edit : null, sc = sl ? 0 : gim.wg.st.sc || 0;
+      g.list = listGeom(gim, rect, k, sc, ed, sl ? false : canOf(gim, o), !o.host, sl ? 'sl' : null);
       const max = listMax(g.list);
-      if (sc > max) g.list = listGeom(gim, rect.slice(), k, max, ed, canOf(gim, o), !o.host);
+      if (sc > max) g.list = listGeom(gim, rect.slice(), k, max, ed, sl ? false : canOf(gim, o), !o.host, sl ? 'sl' : null);
     }
     return g;
   }
@@ -1356,7 +1412,7 @@
     c.clip();
     if (g.list) drawList(c, gim, g.list, o);
     else uiText(c, 'Its graph has gone from the board.', eim.x + 16 * k, eim.y + g.top[3] + 24 * k, 13 * k, MUTED);
-    topBar(c, g.top[0], g.top[1], g.top[2], g.top[3], 'Equations', g.u, px);
+    topBar(c, g.top[0], g.top[1], g.top[2], g.top[3], g.sl ? 'Sliders' : 'Equations', g.u, px);
     for (const b of g.btns) pill(c, b.rect, b.t, b.u, px, false);
     c.restore();
     rr(c, eim.x, eim.y, eim.w, eim.h, 8 * k); c.lineWidth = Math.max(px * 1.5, k * 1.2); c.strokeStyle = o.border || '#cfcbe0'; c.stroke();
@@ -1422,7 +1478,7 @@
   }
   // Letters used but never given a value become sliders (at the end of the list).
   function addSliders(im) {
-    const r = rt(im), st = im.wg.st, free = r.an.free.filter(n => n.length === 1 || /^[A-Za-zθ]_/.test(n));
+    const r = rt(im), st = im.wg.st, free = [...new Set([...r.an.free, ...trLetters(im, true)])].filter(n => n.length === 1 || /^[A-Za-zθ]_/.test(n));
     for (const n of free) { const e = newLine(st, `${n} = 1`); e.au = true; st.ex.push(e); }
     if (free.length) rt(im);
     return free.length;
@@ -1436,6 +1492,7 @@
       const fd = L.kind === 'fn' && r.an.fns.get(L.name), own = fd ? fd.params : [];
       for (const n of M.letters(fd ? L.node.b : L.node)) if (!own.includes(n)) used.add(n);
     });
+    for (const n of trLetters(im, false)) used.add(n);              // letters in t's ranges keep their sliders
     let gone = 0;
     for (let i = st.ex.length - 1; i >= 0; i--) {
       const L = r.an.lines[i], e = st.ex[i];
@@ -1454,19 +1511,61 @@
   }
   function setRange(im, i, which, val) {
     const st = im.wg.st, r = rt(im), L = r.an.lines[i], e = st.ex[i];
-    if (!e || !Number.isFinite(val)) return;
+    if (!e) return;
     if (which === 'tlo' || which === 'thi') {
+      // A number, or maths (2pi, pi/2, a + 1): kept as typed, worked out with the graph's values when it's drawn.
+      if (typeof val === 'string') {
+        val = val.replace(/[\r\n]+/g, ' ').trim().slice(0, 40);
+        const P = M.parse(val);
+        if (!val || !P.ok || !P.node || ['rel', 'tuple'].includes(P.node.t)) return;
+        const u = M.letters(P.node);
+        if (u.has('t') || u.has('x') || u.has('y')) return;
+        if (/^-?(\d+\.?\d*|\.\d+)$/.test(val)) val = +val;
+      } else if (!Number.isFinite(val)) return;
       const [lo, hi] = e.tr || [0, 1], nr = which === 'tlo' ? [val, hi] : [lo, val];
-      if (nr[1] > nr[0]) e.tr = nr;
+      const a = trEnd(r.an, st.deg, nr[0]), b = trEnd(r.an, st.deg, nr[1]);
+      if (Number.isFinite(a) && Number.isFinite(b) && b <= a) return;     // (a letter with no slider yet: worked out later)
+      e.tr = nr;
       return;
     }
+    if (!Number.isFinite(val)) return;
     if (!L || L.kind !== 'slider') return;
     const [lo, hi] = slRange(st, L.name, L.value), nr = which === 'lo' ? [val, hi] : [lo, val];
     if (nr[1] > nr[0]) st.sl[L.name] = nr;
   }
+  // t's range on a curve drawn with t. Each end is a number or maths as typed; trEnd works one out with the graph's
+  // own values (NaN where it can't be, yet).
+  function trEnd(an, deg, q) {
+    if (typeof q === 'number') return q;
+    const P = M.parse(q);
+    if (!P.ok || !P.node) return NaN;
+    try { return +M.compile(P.node, { fns: an.fns, deg })(an.scope); } catch { return NaN; }
+  }
+  function trVals(im, i) {
+    const st = im.wg.st, e = st.ex[i], an = rt(im).an, [a, b] = (e && e.tr) || [0, 1];
+    return [trEnd(an, st.deg, a), trEnd(an, st.deg, b)];
+  }
+  // What an end looks like: a number as usual, maths a little tidied (2pi shows 2π).
+  const trShow = q => (typeof q === 'number' ? M.fmt(q) : q.replace(/\s+/g, ' ').replace(/pi(?![a-z])/g, 'π').replace(/\*/g, '·').replace(/-/g, '−'));
+  const trText = q => (typeof q === 'number' ? M.fmt(q).replace('−', '-') : q);
+  // The letters used in the t ranges of curves drawn with t (with free: only those with no value yet).
+  function trLetters(im, free) {
+    const st = im.wg.st, an = rt(im).an, out = new Set();
+    an.lines.forEach((L, i) => {
+      const e = st.ex[i];
+      if (!L || L.kind !== 'param' || !e || !e.tr) return;
+      for (const q of e.tr) {
+        if (typeof q !== 'string') continue;
+        const P = M.parse(q);
+        if (!P.ok || !P.node) continue;
+        for (const n of M.letters(P.node)) if (!['t', 'x', 'y'].includes(n) && !(n in M.CONST) && !an.fns.has(n) && (!free || !(n in an.scope))) out.add(n);
+      }
+    });
+    return out;
+  }
   function rangeOf(im, i, which) {
     const st = im.wg.st, L = rt(im).an.lines[i], e = st.ex[i];
-    if (which === 'tlo' || which === 'thi') return e ? e.tr || [0, 1] : null;
+    if (which === 'tlo' || which === 'thi') return e ? (e.tr || [0, 1]).map(trText) : null;
     return L && L.kind === 'slider' ? slRange(st, L.name, L.value) : null;
   }
   function pan(im, v0, dx, dy) { const v = im.wg.st.v; v.cx = v0.cx - dx / v.sx; v.cy = v0.cy + dy / v.sy; }
@@ -1522,7 +1621,12 @@
     st.sc = n;
     return Math.abs(n - was) > 0.01;
   }
-  function scrollEqs(eim, gim, dy, edit, o) { const g = eqsGeom(eim, gim, edit, o); return !!g.list && scrollTo(gim, g.list, g.list.scroll + dy); }
+  // How tall the slider window is to show all of a graph's sliders (k: its scale).
+  function slwHeight(gim, k) {
+    const u = k * ES(gim.wg.st), lg = listGeom(gim, [0, 0, 300 * k, 1e6], k, 0, null, false, true, 'sl');
+    return TB * u + Math.max(lg.total, 40 * k) + 8 * k;
+  }
+  function scrollEqs(eim, gim, dy, edit, o) { if (eim.wg.sl) return false; const g = eqsGeom(eim, gim, edit, o); return !!g.list && scrollTo(gim, g.list, g.list.scroll + dy); }
   function revealEqs(eim, gim, i, edit, o) { const g = eqsGeom(eim, gim, edit, o); return !!g.list && scrollTo(gim, g.list, listReveal(g.list, i)); }
   function scrollDock(gim, dy, edit, o) { const g = geom(gim, edit, o); return !!g.list && scrollTo(gim, g.list, g.list.scroll + dy); }
   function revealDock(gim, i, edit, o) { const g = geom(gim, edit, o); return !!g.list && scrollTo(gim, g.list, listReveal(g.list, i)); }
@@ -1585,6 +1689,7 @@
       if (!W[i].lk) continue;
       const e = A.ex[i], t = by.get(e.id);
       if (!t || !!t.fd !== !!e.fd || (t.in || '') !== (e.in || '') || !!t.h !== !!e.h || !!t.cl !== !!e.cl || !!t.lab !== !!e.lab) return false;
+      if (!e.fd && (t.c !== e.c || (t.w || 1) !== (e.w || 1))) return false;
       if (e.fd ? t.s !== e.s : sl(t.s) !== sl(e.s)) return false;
       if (!e.fd && JSON.stringify(t.tr || null) !== JSON.stringify(e.tr || null)) return false;
       locked.push(e.id);
@@ -1601,10 +1706,10 @@
   const graph = {
     make, clean, draw, hit, geom, frame, onGrid, titleRect, extent, covers, forget, rt, minSize, locOf, hooks,
     listGeom, drawList, hitList, slideRow, listEditRect, listBoxRect, listReveal, listSlFrac, dropAt, moveTo,
-    drawEqs, hitEqs, eqsGeom, scrollEqs, revealEqs, scrollDock, revealDock, dockScrolls, dockTo, listTotal, grow,
+    drawEqs, hitEqs, eqsGeom, scrollEqs, slwHeight, revealEqs, scrollDock, revealDock, dockScrolls, dockTo, listTotal, grow,
     addLine, addFolder, delLine, nextShown, mayEdit, addSliders, pruneSliders, setSlider, setRange, rangeOf,
     pan, zoom, zoomMid, home, axisStart, axisDrag, moveLabel, fromStudent,
-    hoverAt, focus, togglePin, dropPins, prunePins, listOk, LW, PFS, ES, NFS, EFS, NAME,
+    hoverAt, focus, togglePin, dropPins, prunePins, listOk, LW, PFS, ES, NFS, EFS, NAME, COLORS, THICK,
   };
   window.RTNWidgets = {
     list: [{ type: 'graph', name: 'Graph', note: 'Type equations and see them drawn. Letters become sliders.' },

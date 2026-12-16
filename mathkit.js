@@ -5,6 +5,8 @@
  *   MathKit.layout(node, c, fs)  -> a box to draw neatly on a canvas: { w, a, d, draw(c, x, baseline) }
  *
  * Text is typed the way it is said: 2x, 3sin x, sin^2(x), x^2, sqrt(x), |x|, pi, log_2(x), f(x) = ...
+ * A piecewise function: cases(x^2 : x < 0; 2x : 0 ≤ x < 3 and a > 1; 5) (each piece its maths, then : and when it
+ * applies; a piece with nothing after the : applies otherwise). Conditions join with and, or.
  * Nothing here runs typed text as code: it is read into a tree and worked out from that.
  */
 (() => {
@@ -16,7 +18,7 @@
   const FN = ['arcsin', 'arccos', 'arctan', 'arccsc', 'arcsec', 'arccot', 'nthroot', 'sinh', 'cosh', 'tanh',
     'sin', 'cos', 'tan', 'csc', 'sec', 'cot', 'sqrt', 'cbrt', 'floor', 'ceil', 'round', 'sign', 'exp', 'abs', 'mod', 'min', 'max',
     'nCr', 'nPr', 'ln', 'log'];
-  const WORDS = [...FN, 'theta', 'pi', 'tau'].sort((a, b) => b.length - a.length);
+  const WORDS = [...FN, 'theta', 'pi', 'tau', 'cases', 'and', 'or'].sort((a, b) => b.length - a.length);
   const INVERSE = { sin: 'arcsin', cos: 'arccos', tan: 'arctan', csc: 'arccsc', sec: 'arcsec', cot: 'arccot' };
   const TRIG = new Set(['sin', 'cos', 'tan', 'csc', 'sec', 'cot']);
   const ATRIG = new Set(['arcsin', 'arccos', 'arctan', 'arccsc', 'arcsec', 'arccot']);
@@ -55,6 +57,7 @@
             const at = i + p;
             if (w === 'pi' || w === 'tau') out.push({ k: 'id', v: w === 'pi' ? 'π' : 'τ', at });
             else if (w === 'theta') out.push({ k: 'id', v: 'θ', at });
+            else if (w === 'cases' || w === 'and' || w === 'or') out.push({ k: w, at });
             else out.push({ k: 'fn', v: w, at });
             p += w.length;
           } else { out.push({ k: 'id', v: run[p], at: i + p }); p++; }
@@ -74,7 +77,7 @@
       }
       if (ch === '_') { out.push({ k: '_', at: i }); i++; continue; }
       if ('≤≥<>='.includes(ch)) { out.push({ k: 'rel', v: ch, at: i }); i++; continue; }
-      if ('+-*/^!,|'.includes(ch)) { out.push({ k: ch, at: i }); i++; continue; }
+      if ('+-*/^!,|:;'.includes(ch)) { out.push({ k: ch, at: i }); i++; continue; }
       if (ch === '(' || ch === '{' || ch === '[') { out.push({ k: '(', b: ch, at: i }); i++; continue; }
       if (ch === ')' || ch === '}' || ch === ']') { out.push({ k: ')', b: ch, at: i }); i++; continue; }
       throw err(`"${ch}" isn't something I can read`, i);
@@ -85,7 +88,7 @@
 
   // ---------- reading tokens into a tree ----------
   // Nodes: num, var, neg, add, sub, mul (imp: written side by side), div, pow, fn (name, args, pw), call (name, args),
-  // abs, paren, fact, tuple, rel (op, a, b).
+  // abs, paren, fact, tuple, rel (op, a, b), pw (rows: [{ v, c }], c null: otherwise), and / or (a, b), cmp (ops, items).
   function parse(src) {
     try {
       const text = String(src == null ? '' : src);
@@ -131,7 +134,7 @@
       const t = this.peek();
       if (!t) return false;
       if (t.k === '|') return this.abs === 0;
-      return t.k === 'num' || t.k === 'id' || t.k === 'fn' || t.k === '(';
+      return t.k === 'num' || t.k === 'id' || t.k === 'fn' || t.k === '(' || t.k === 'cases';
     }
     term() {
       let a = this.unary();
@@ -175,6 +178,8 @@
         return { t: 'var', n: t.v };
       }
       if (t.k === 'fn') return this.fn();
+      if (t.k === 'cases') return this.cases();
+      if (t.k === 'and' || t.k === 'or') throw err(`"${t.k}" goes in a piecewise function's condition`, t.at);
       if (t.k === '(') {
         this.i++;
         const a = this.expr();
@@ -195,6 +200,43 @@
         return { t: 'abs', a };
       }
       throw err(t.k === ')' ? 'A bracket closes before it opens' : "Something doesn't fit here", t.at);
+    }
+    // cases(maths : condition; maths : condition; maths): the first piece whose condition holds; one with no
+    // condition holds otherwise. A piece with nothing in it at all is skipped (a new one, not typed in yet).
+    cases() {
+      const at = this.take('cases').at;
+      this.take('(');
+      const rows = [];
+      for (;;) {
+        const empty = this.is(':') || this.is(';') || this.is(')');
+        let v = null, c = null;
+        if (!empty) v = this.expr();
+        if (this.is(':')) { this.take(); if (!this.is(';') && !this.is(')')) c = this.cond(); }
+        if (v) rows.push({ v, c });
+        else if (c) throw err('A piece is missing its maths', at);
+        if (this.is(';')) { this.take(); continue; }
+        this.take(')');
+        break;
+      }
+      if (!rows.length) throw err('A piecewise function needs a piece', at);
+      return { t: 'pw', rows };
+    }
+    cond() {
+      let a = this.condAnd();
+      while (this.is('or')) { this.take(); a = { t: 'or', a, b: this.condAnd() }; }
+      return a;
+    }
+    condAnd() {
+      let a = this.compare();
+      while (this.is('and')) { this.take(); a = { t: 'and', a, b: this.compare() }; }
+      return a;
+    }
+    // x < 2, or a chain: 0 ≤ x < 3.
+    compare() {
+      const items = [this.expr()], ops = [];
+      while (this.is('rel')) { ops.push(this.take().v); items.push(this.expr()); }
+      if (!ops.length) throw err('A condition needs < > ≤ ≥ or =', this.peek() ? this.peek().at : -1);
+      return { t: 'cmp', ops, items };
     }
     args() {
       this.take('(');
@@ -243,6 +285,7 @@
     f(n);
     for (const k of ['a', 'b', 'pw', 'base']) if (n[k]) walk(n[k], f);
     for (const k of ['args', 'items']) if (n[k]) for (const c of n[k]) walk(c, f);
+    if (n.rows) for (const r of n.rows) { walk(r.v, f); if (r.c) walk(r.c, f); }
   }
   function letters(n) { const s = new Set(); walk(n, m => { if (m.t === 'var') s.add(m.n); if (m.t === 'call') s.add(m.n); }); return s; }
 
@@ -275,6 +318,13 @@
   const mod = (a, b) => a - b * Math.floor(a / b);
   function choose(n, r) { if (r < 0 || r > n) return 0; return Math.round(fact(n) / (fact(r) * fact(n - r))); }
 
+  // Which pieces of piecewise functions were used since the last pwMark(): a graph doesn't join one piece to the next.
+  let pwTrace = 0;
+  function pwMark() { const v = pwTrace; pwTrace = 0; return v; }
+  const CMP = {
+    '<': (a, b) => a < b, '>': (a, b) => a > b, '≤': (a, b) => a <= b, '≥': (a, b) => a >= b,
+    '=': (a, b) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b)),
+  };
   // Build a fast function of a scope (an object of letter values) from a tree.
   // env: { fns: name -> { params, body }, deg }
   function compile(n, env, depth = 0) {
@@ -299,6 +349,24 @@
       case 'paren': return C(n.a);
       case 'abs': { const a = C(n.a); return s => Math.abs(a(s)); }
       case 'fact': { const a = C(n.a); return s => fact(a(s)); }
+      case 'pw': {
+        const vs = n.rows.map(r => C(r.v)), cs = n.rows.map(r => (r.c ? C(r.c) : null)), m = vs.length;
+        return s => {
+          for (let k = 0; k < m; k++) if (!cs[k] || cs[k](s)) { pwTrace = (pwTrace * 7 + k + 1) % 1e9; return vs[k](s); }
+          pwTrace = (pwTrace * 7 + 9) % 1e9;
+          return NaN;
+        };
+      }
+      case 'and': { const a = C(n.a), b = C(n.b); return s => !!a(s) && !!b(s); }
+      case 'or': { const a = C(n.a), b = C(n.b); return s => !!a(s) || !!b(s); }
+      case 'cmp': {
+        const xs = n.items.map(C), fs = n.ops.map(o => CMP[o]);
+        return s => {
+          let p = xs[0](s);
+          for (let k = 0; k < fs.length; k++) { const q = xs[k + 1](s); if (!fs[k](p, q)) return false; p = q; }
+          return true;
+        };
+      }
       case 'tuple': throw err('A point goes on its own line', -1);
       case 'rel': throw err('Only one = per line', -1);
       case 'call': {
@@ -508,6 +576,39 @@
     return row([side(true, bar), inner, side(false, bar)]);
   }
   const strip = n => (n && n.t === 'paren' ? n.a : n);
+  // A big { from top to bottom, bw wide, in the canvas's colour.
+  function brace(c2, x, top, bot, bw, fs) {
+    const mid = (top + bot) / 2, r = Math.min(fs * 0.3, (mid - top) / 2), xr = x + bw * 0.9, xm = x + bw * 0.5, xl = x + bw * 0.08;
+    c2.save(); c2.lineWidth = Math.max(1, fs * 0.06); c2.lineCap = 'round'; c2.lineJoin = 'round'; c2.strokeStyle = c2.fillStyle; c2.beginPath();
+    c2.moveTo(xr, top); c2.quadraticCurveTo(xm, top, xm, top + r); c2.lineTo(xm, mid - r); c2.quadraticCurveTo(xm, mid, xl, mid);
+    c2.quadraticCurveTo(xm, mid, xm, mid + r); c2.lineTo(xm, bot - r); c2.quadraticCurveTo(xm, bot, xr, bot);
+    c2.stroke(); c2.restore();
+  }
+  // A piecewise function's pieces in two columns (the maths, then when) behind a big {. rows: [[maths box, when box]].
+  function piecesBox(rows, fs) {
+    const gapC = fs * 0.9, lead = fs * 0.3, bw = fs * 0.55, ind = bw + fs * 0.14;
+    const vw = Math.max(0, ...rows.map(r => r[0].w)), cw = Math.max(0, ...rows.map(r => r[1].w));
+    const H = rows.reduce((t, r) => t + Math.max(r[0].a, r[1].a) + Math.max(r[0].d, r[1].d), 0) + lead * (rows.length - 1);
+    const axis = fs * 0.3, pad = fs * 0.08, a = H / 2 + axis + pad, d = H / 2 - axis + pad;
+    return {
+      w: ind + vw + gapC + cw + fs * 0.1, a, d: Math.max(d, fs * 0.2),
+      draw(c2, x, y, rec) {
+        brace(c2, x, y - a, y + d, bw, fs);
+        let top = y - a + pad;
+        for (const [v, w] of rows) {
+          const base = top + Math.max(v.a, w.a);
+          v.draw(c2, x + ind, base, rec);
+          w.draw(c2, x + ind + vw + gapC, base, rec);
+          top = base + Math.max(v.d, w.d) + lead;
+        }
+      },
+    };
+  }
+  // "otherwise", lighter, for a piece with no condition.
+  function otherwise(c, fs) {
+    const t = textBox(c, 'otherwise', fs * 0.8);
+    return { w: t.w, a: t.a, d: t.d, draw(c2, x, y) { c2.save(); c2.globalAlpha *= 0.5; t.draw(c2, x, y); c2.restore(); } };
+  }
   function layout(n, c, fs = 20) {
     if (!n) return gap(0);
     const L = m => layout(m, c, fs), sp = fs * 0.22;
@@ -551,6 +652,13 @@
         return wrap(c, row(parts), fs, '(', ')');
       }
       case 'rel': return row([L(n.a), gap(sp * 1.3), textBox(c, OP[n.op] || n.op, fs), gap(sp * 1.3), L(n.b)]);
+      case 'pw': return piecesBox(n.rows.map(r => [L(r.v), r.c ? L(r.c) : otherwise(c, fs)]), fs);
+      case 'cmp': {
+        const parts = [L(n.items[0])];
+        n.ops.forEach((o, i) => parts.push(gap(sp * 1.3), textBox(c, OP[o] || o, fs), gap(sp * 1.3), L(n.items[i + 1])));
+        return row(parts);
+      }
+      case 'and': case 'or': return row([L(n.a), gap(sp * 1.6), textBox(c, n.t, fs), gap(sp * 1.6), L(n.b)]);
       case 'call': {
         const parts = [];
         n.args.forEach((m, i) => { if (i) parts.push(textBox(c, ',', fs), gap(sp)); parts.push(L(m)); });
@@ -627,6 +735,9 @@
         case 'abs': return { t: 'abs', a: P(n.a) };
         case 'tuple': return { t: 'tuple', items: n.items.map(P) };
         case 'rel': return { t: 'rel', op: n.op, a: P(n.a), b: P(n.b) };
+        case 'pw': return { t: 'pw', rows: n.rows.map(r => ({ v: P(r.v), c: r.c && P(r.c) })) };
+        case 'cmp': return { t: 'cmp', ops: n.ops, items: n.items.map(P) };
+        case 'and': case 'or': return { t: n.t, a: P(n.a), b: P(n.b) };
         case 'fn': return { ...n, args: n.args.map(P), pw: n.pw && P(n.pw), base: n.base && P(n.base) };
         default: return n;
       }
@@ -649,5 +760,5 @@
   }
 
   // _: the pieces the maths editor (mathedit.js) builds on.
-  window.MathKit = { parse, analyze, compile, layout, layoutText, letters, fmt, tokenize, plug, CONST, TRIG, ATRIG, _: { FN, WORDS, textBox, fontOf } };
+  window.MathKit = { parse, analyze, compile, layout, layoutText, letters, fmt, tokenize, plug, pwMark, CONST, TRIG, ATRIG, _: { FN, WORDS, textBox, fontOf, piecesBox, otherwise } };
 })();

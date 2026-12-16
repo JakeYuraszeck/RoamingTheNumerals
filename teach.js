@@ -1063,6 +1063,7 @@
               <button type="button" class="chip wg-defsz" title="Every new graph, in every classroom, starts with these sizes">Set default sizes</button>
             </div>
             <label class="wg-check"><input type="checkbox" data-k="lock"> Lock for the student <small class="muted">(they can look, not change)</small></label>
+            <label class="wg-check wg-gonly"><input type="checkbox" data-k="slw"> Slider window for the student <small class="muted">(a window beside the graph with its sliders)</small></label>
           </div>
         </div>
       </div>`);
@@ -1109,7 +1110,10 @@
         else set({ deg: b.dataset.val === '1' });
       });
     }
-    for (const cb of $$('.wg-check input', panel)) cb.addEventListener('change', () => set({ [cb.dataset.k]: cb.checked }));
+    for (const cb of $$('.wg-check input', panel)) cb.addEventListener('change', () => {
+      if (cb.dataset.k === 'slw') { if (info) B.wgSliderWin(info.id, cb.checked); }      // a window on the board, not a setting
+      else set({ [cb.dataset.k]: cb.checked });
+    });
     const axes = $$('.wg-axes input[data-ax]', panel);
     for (const inp of axes) inp.addEventListener('input', () => set({ ax: axes.map(q => q.value) }));
     // The grid's steps: taken when typed (a blank one is automatic); one that isn't a number turns red.
