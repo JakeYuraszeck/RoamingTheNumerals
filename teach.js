@@ -2797,7 +2797,6 @@
     const A = dayText(a), B = dayText(b);
     return a.slice(0, 4) === b.slice(0, 4) ? `${A.replace(/,? \d{4}$/, '')} – ${B}` : `${A} – ${B}`;
   }
-  let skStepSort = localStorage.getItem('rtn-teach-sk-sort') || 'used';
   const skPanels = {};
   // Redraw whichever panel is showing (after a change that touches every page, like the lesson days).
   function skAgain() { for (const P of Object.values(skPanels)) if (P.again && !P.box.closest('[hidden]')) P.again(); }
@@ -2830,15 +2829,22 @@
             <button type="button" class="link-btn sk-nall">All</button>
           </span>
         </div>
-        <div class="sk-graph"></div>
-        <div class="sk-tags"></div>
+        <div class="sk-graph-row">
+          <div class="sk-graph"></div>
+          <div class="sk-filters"></div>
+        </div>
         <div class="sk-order" hidden>
           <h4>Problems, in the order you did them</h4>
           <p class="muted card-note">The same order as the Skill check window on the board. Drag <span aria-hidden="true">⠿</span> to change it; click one to open it.</p>
           <div class="sk-order-list"></div>
         </div>
-        <h4>By tag</h4>
-        <div class="sk-bytag"></div>
+        <div class="sk-recent">
+          <div class="sk-sub-head sk-recent-head">
+            <h4>Recent skill checks</h4>
+            <input type="search" class="sk-q" placeholder="Look for a tag…" aria-label="Look for skill checks by tag" maxlength="40">
+          </div>
+          <div class="sk-days"></div>
+        </div>
       </div>`;
     const q = sel => box.querySelector(sel), again = () => P.again && P.again();
     for (const b of box.querySelectorAll('.sk-axis button')) b.addEventListener('click', () => {
@@ -2859,10 +2865,14 @@
       again();
     });
     q('.sk-nall').addEventListener('click', () => { P.nums.from = P.nums.to = 0; again(); });
+    // Looking for skill checks by tag redraws only the list, so the box keeps its place.
+    P.q = '';
+    q('.sk-q').addEventListener('input', e => { P.q = e.target.value; if (P.drawDays) P.drawDays(); });
+    q('.sk-q').addEventListener('keydown', e => { if (e.key === 'Escape' && e.target.value) { e.preventDefault(); e.target.value = P.q = ''; if (P.drawDays) P.drawDays(); } });
     return (skPanels[scope] = P);
   }
   // Fill a panel with these problems (in the order they were done): the untagged ones to tag, the graph with its
-  // filters (by problem tag, and along the bottom by lesson day or by problem), the tags, and the problems by tag.
+  // filters (by problem tag, beside it; along the bottom by lesson day or by problem), then the recent skill checks.
   // o: key (whose problems: a classroom or a canvas), name, empty (what to say with none), ordered (list them in order).
   function renderSkillPanel(P, c, S, checks, o) {
     const q = sel => P.box.querySelector(sel), again = () => P.again && P.again();
@@ -2873,7 +2883,7 @@
     if (!checks.length) return;
     // Skills to tag, the same as on Home: a card for each problem with no tags yet (or tagged and not yet submitted);
     // click one to tag it in the Skill check window, and Submit there takes it off the list.
-    const untagged = checks.filter(noTags), rv = q('.sk-review'), pending = checks.filter(toTag);
+    const rv = q('.sk-review'), pending = checks.filter(toTag);
     rv.hidden = !pending.length;
     rv.replaceChildren();
     if (pending.length) {
@@ -2921,28 +2931,7 @@
     // In order, as on the board (a canvas's page).
     q('.sk-order').hidden = !o.ordered;
     q('.sk-order-list').replaceChildren(...(o.ordered ? [checkList(c, S, checks, k => openCheck(c, k), again, 'cz-sk-list')] : []));
-    // Problems by tag.
-    const by = q('.sk-bytag');
-    by.replaceChildren();
-    const group = (label, list) => {
-      const det = el('details', { class: 'sk-tag' });
-      det.append(el('summary', {}, `${label} (${list.length})`));
-      const ul = el('ul', { class: 'sk-list' });
-      for (const k of list.slice().reverse()) ul.append(checkCard(c, k, () => openCheck(c, k)));
-      det.append(ul);
-      by.append(det);
-    };
-    for (const p of [...ptags.values()].sort((a, b) => a.tag.localeCompare(b.tag))) group(p.tag, checks.filter(k => k.tags.some(t => tagKey(t) === tagKey(p.tag))));
-    if (untagged.length) group('No tag yet', untagged);
-    // Every tag: on problems (each one a filter for the graph), and on steps (with how those steps went).
-    const stags = new Map();
-    for (const k of checks) for (const s of k.steps) for (const t of s.tags) {
-      const key = tagKey(t);
-      if (!stags.has(key)) stags.set(key, { tag: t, ok: 0, fix: 0, miss: 0 });
-      stags.get(key)[s.kind]++;
-    }
-    const all = q('.sk-tags');
-    all.replaceChildren();
+    // Filter by problem tag, beside the graph: each tag switches its problems in or out of the graph.
     const plist = el('ul', { class: 'sk-taglist' });
     for (const p of [...ptags.values()].sort((a, b) => b.n - a.n || a.tag.localeCompare(b.tag))) {
       const key = tagKey(p.tag), on = P.filters.has(key);
@@ -2959,33 +2948,30 @@
       allB.addEventListener('click', () => { P.filters.clear(); again(); });
       fhead.append(allB);
     }
-    // Step tags, in the order chosen.
-    const pct = (p, k) => p[k] / Math.max(1, p.ok + p.fix + p.miss);
-    const SORTS = {
-      used: ['Most used', (a, b) => (b.ok + b.fix + b.miss) - (a.ok + a.fix + a.miss)],
-      az: ['A to Z', () => 0],
-      ok: ['Most correct', (a, b) => pct(b, 'ok') - pct(a, 'ok')],
-      fix: ['Most corrected', (a, b) => pct(b, 'fix') - pct(a, 'fix')],
-      miss: ['Most mistakes', (a, b) => pct(b, 'miss') - pct(a, 'miss')],
+    q('.sk-filters').replaceChildren(fhead, ptags.size ? plist : el('p', { class: 'muted' }, 'No problem tags yet.'));
+    // The recent skill checks, newest first, a lesson day at a time, scrolling sideways. The box above them finds the
+    // ones with a tag (on the problem or any step) like what's typed. A new classroom or canvas starts it empty.
+    if (P.qKey !== o.key) { P.qKey = o.key; P.q = ''; }
+    if (document.activeElement !== q('.sk-q')) q('.sk-q').value = P.q;
+    P.drawDays = () => {
+      const look = tagKey(P.q || ''), like = t => tagKey(t).includes(look);
+      const list = checks.filter(k => !look || k.tags.some(like) || k.steps.some(s => s.tags.some(like)))
+        .sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.created - a.created);
+      const days = new Map();
+      for (const k of list) { if (!days.has(k.date)) days.set(k.date, []); days.get(k.date).push(k); }
+      const box = q('.sk-days');
+      if (!list.length) { box.replaceChildren(el('p', { class: 'muted sk-days-none' }, `No skill check has a tag like "${P.q.trim()}".`)); return; }
+      box.replaceChildren(...[...days].map(([d, ks]) => {
+        const day = el('section', { class: 'sk-day', 'aria-label': dayText(d) || 'No date' });
+        day.append(el('h5', { class: 'sk-day-h' }, `${dayText(d) || 'No date'} · ${ks.length} problem${ks.length > 1 ? 's' : ''}`));
+        const ul = el('ul', { class: 'sk-list sk-day-list' });
+        for (const k of ks) ul.append(checkCard(c, k, () => openCheck(c, k)));
+        day.append(ul);
+        return day;
+      }));
+      box.scrollLeft = 0;
     };
-    if (!SORTS[skStepSort]) skStepSort = 'used';
-    const sort = el('select', { 'aria-label': 'Order of the step tags', class: 'sk-sort' });
-    for (const [k, [label]] of Object.entries(SORTS)) sort.append(el('option', { value: k }, label));
-    sort.value = skStepSort;
-    sort.addEventListener('change', () => { skStepSort = sort.value; localStorage.setItem('rtn-teach-sk-sort', skStepSort); again(); });
-    const slist = el('ul', { class: 'sk-taglist' });
-    for (const p of [...stags.values()].sort((a, b) => SORTS[skStepSort][1](a, b) || a.tag.localeCompare(b.tag))) {
-      const li = el('li', { class: 'sk-steptag' });
-      const total = p.ok + p.fix + p.miss;
-      li.append(el('strong', {}, p.tag), el('span', { class: 'k-ok' }, `${p.ok} ✓`), el('span', { class: 'k-fix' }, `${p.fix} fixed`), el('span', { class: 'k-miss' }, `${p.miss} ✗`),
-        el('span', { class: 'sk-steptag-pc', title: 'Share of these steps that were correct' }, `${Math.round((p.ok / Math.max(1, total)) * 100)}%`));
-      slist.append(li);
-    }
-    const shead = el('div', { class: 'sk-sub-head' });
-    shead.append(el('h4', {}, 'Step tags'));
-    if (stags.size > 1) shead.append(sort);
-    all.append(fhead, ptags.size ? plist : el('p', { class: 'muted' }, 'No problem tags yet.'),
-      shead, stags.size ? slist : el('p', { class: 'muted' }, 'None yet. Tag a step when you capture it, or open a problem.'));
+    P.drawDays();
   }
   // The classroom's page: every problem of the classroom, in the order they were done.
   async function renderSkills() {
