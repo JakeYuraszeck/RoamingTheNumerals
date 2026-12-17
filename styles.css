@@ -206,7 +206,7 @@ body{padding-bottom:72px}
 .quick-bar a{flex:1;display:flex;align-items:center;justify-content:center;min-height:46px;padding:0 8px;border-radius:8px;border:2px solid var(--accent);background:#fff;color:var(--accent);font-weight:700;font-size:14px;white-space:nowrap;text-decoration:none}
 .quick-bar a.qb-primary{background:var(--accent);color:#fff;flex:1.6}
 .qb-label{display:none}
-/* On laptops the buttons keep a comfortable width, centred, instead of stretching across the screen. */
+/* On laptops the buttons keep a comfortable width, centered, instead of stretching across the screen. */
 @media(min-width:861px){
   .quick-bar{gap:12px}
   .quick-bar a{flex:0 1 220px;font-size:15px}
@@ -284,9 +284,9 @@ body{position:relative}
 .card{min-width:0}
 .card p,.card a{overflow-wrap:anywhere}
 
-/* ---------- Brand colour layer (colours from "Logo and Color Pallet/Color Pallet.png") ----------
+/* ---------- Brand color layer (colors from "Logo and Color Pallet/Color Pallet.png") ----------
    Navy #313B88 stays the main accent; magenta #980453 is the second accent; the palette's lightest
-   blue and pink tints add soft colour without hurting readability. */
+   blue and pink tints add soft color without hurting readability. */
 :root{--magenta:#980453;--blue-50:#F3F5FC;--blue-100:#CDD3EA;--pink-50:#FFF4F8;--pink-100:#FFD5E2;--coral:#FA847D;--muted:#68545F}
 
 /* Thin brand stripe under the header */
@@ -308,7 +308,7 @@ body{position:relative}
 /* Checkmarks in magenta */
 .ticks li::before{color:var(--magenta)}
 
-/* Coloured top edge on the three-card rows (approach and contact) */
+/* Colored top edge on the three-card rows (approach and contact) */
 .approach .card,#contact .card{border-top:4px solid var(--accent)}
 .approach .card:nth-child(2),#contact .card:nth-child(2){border-top-color:var(--magenta)}
 .approach .card:nth-child(3),#contact .card:nth-child(3){border-top-color:var(--coral)}
@@ -347,9 +347,9 @@ a:not(.btn):hover{color:var(--magenta)}
 #contact .card{container-type:inline-size;min-width:0}
 .contact-email{white-space:nowrap;font-size:min(1em,7.3cqi)}
 
-/* Contact options use one button style, each tinted with its card's colour:
+/* Contact options use one button style, each tinted with its card's color:
    navy = text or email, magenta = free consultation, red-coral = submit a question.
-   The sticky phone bar uses the same colours in the same order. */
+   The sticky phone bar uses the same colors in the same order. */
 :root{--red:#BD1A27;--red-50:#FFF8F7;--red-100:#FCC1BC}
 .quick-bar a,
 #contact .card .btn{border:2px solid var(--blue-100);background:var(--blue-50);color:var(--accent)}
@@ -360,7 +360,7 @@ a:not(.btn):hover{color:var(--magenta)}
 .quick-bar a:hover,#contact .card .btn:hover{border-color:currentColor;background:#fff}
 #contact .card:nth-child(3){border-top-color:var(--red)}
 
-/* Header links: the link for the section you're on gets an underline whose colour follows the stripe's gradient
+/* Header links: the link for the section you're on gets an underline whose color follows the stripe's gradient
    as you scroll (set by nav-scroll.js). No fade: it switches straight to the new link. */
 .nav-row nav a.is-current{text-decoration:underline;text-decoration-color:var(--nav-bg,var(--accent));
   text-decoration-thickness:3px;text-underline-offset:6px}

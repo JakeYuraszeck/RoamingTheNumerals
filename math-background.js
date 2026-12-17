@@ -16,7 +16,7 @@
   svg.appendChild(defs); svg.appendChild(layer); holder.appendChild(svg);
   document.body.insertBefore(holder, document.body.firstChild);
 
-  // One reusable drawing per equation, centred on (0,0) at 1 px = 1 unit.
+  // One reusable drawing per equation, centered on (0,0) at 1 px = 1 unit.
   Object.keys(data.levels).forEach(function (L) {
     data.levels[L].forEach(function (e, i) {
       var g = document.createElementNS(NS, 'g');

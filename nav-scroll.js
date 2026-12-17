@@ -1,4 +1,4 @@
-// Header links: underline the section you're scrolled to. The underline colour follows the header stripe's
+// Header links: underline the section you're scrolled to. The underline color follows the header stripe's
 // gradient (navy -> magenta -> coral) by how far down the page you are.
 (function () {
   var links = Array.prototype.slice.call(document.querySelectorAll('.nav-row nav a[href^="#"]'));
@@ -7,7 +7,7 @@
   var header = document.querySelector('.site-header');
   var root = document.documentElement;
 
-  // Same colour stops as the stripe under the header: navy at 0%, magenta at 65%, coral at 100%.
+  // Same color stops as the stripe under the header: navy at 0%, magenta at 65%, coral at 100%.
   var STOPS = [[0, [49, 59, 136]], [0.65, [152, 4, 83]], [1, [250, 132, 125]]];
   function mix(t) {
     for (var s = 1; s < STOPS.length; s++) {

@@ -1,18 +1,21 @@
-/* Roaming the Numerals: the maths editor, typing that builds the maths as you go (shared by the board's widgets).
+/* Roaming the Numerals: the math editor, typing that builds the math as you go (shared by the board's widgets).
  *
  * Typing works the way it does in Desmos:
  *   /      a fraction: what was just typed goes on top, and the cursor goes to the bottom
  *   ^  _   a power or a small number below (the cursor goes up into it; → comes back out)
  *   ( [    a pair of brackets; )  steps out of them        |  absolute value bars
  *   sqrt   a square root sign   cbrt  a cube root   nthroot  a root with a box for which root
- *   pi theta tau   π θ τ        *  ·        <=  ≤        >=  ≥
- *   {      a piecewise function: a big { with a box for each piece's maths and one for when it applies (its
- *          condition: x < 2, 0 ≤ x < 3, with and / or). Tab goes from the maths to its condition, Enter makes the next
+ *   pi theta tau   π θ τ        *  ·        <=  ≤        >=  ≥        a1  a₁ (a number right after a letter)
+ *   {      a piecewise function: a big { with a box for each piece's math and one for when it applies (its
+ *          condition: x < 2, 0 ≤ x < 3, with and / or). Tab goes from the math to its condition, Enter makes the next
  *          piece (Enter on an empty piece leaves). An empty condition means "otherwise".
  *   ← → move through it all; ↑ ↓ between the top and bottom of a fraction; Shift+← → selects; Ctrl+Z undoes
  *
  * What's typed is kept as plain text (MathKit reads it): fractions as {(top)/(bottom)}, powers as ^2 or ^(…),
- * roots as sqrt(…) and nthroot(n, …), bars as abs(…), piecewise functions as cases(maths : when; maths : when). Text typed in by hand, or pasted, is read into the same shapes.
+ * roots as sqrt(…) and nthroot(n, …), bars as abs(…), piecewise functions as cases(math : when; math : when), and a
+ * part that branches (a probability tree's split, from branch()) as ⟪branch¦branch¦…⟫, a branch whose chance was set
+ * starting ⦃1/4⦄ and a branch with a description ⦗like this⦘ (after its chance). A part to be calculated (calc(), its
+math worked out the way the calculator does it) is ⟦…⟧. Text typed in by hand, or pasted, is read into the same shapes.
  *
  *   const ed = new MathKit.Editor('y = 2x + 1');
  *   ed.attach(input, { change() {...}, redraw() {...}, key(e) {...} });  // a hidden input gives it the keyboard
@@ -34,7 +37,9 @@
   // ---------- the shape of what's typed ----------
   // A box (block) holds a row of items: a character { t: 'c', v } or a structure { t, blocks, parent }:
   // frac [top, bottom], sup [power], sub [small below], sqrt [inside] or [which root, inside], paren [inside], abs [inside],
-  // pw [maths, when, maths, when, ...] (a piecewise function: two boxes a piece).
+  // pw [math, when, math, when, ...] (a piecewise function: two boxes a piece), fk [branch, branch, ...] (a part that
+  // branches: each box one way it can go, and n.p each one's chance as typed, or null for an even share). A branching
+  // part shows its first branch, tinted, and is moved past and deleted whole: the cursor never goes inside it.
   const ch = v => ({ t: 'c', v });
   function node(t, lists) {
     const n = { t, blocks: [], parent: null };
@@ -84,7 +89,7 @@
       .replace(/[−–—]/g, '-').replace(/\*\*/g, '^').replace(/[×⋅∙*]/g, '·').replace(/÷/g, '/')
       .replace(/<=|=</g, '≤').replace(/>=|=>/g, '≥').replace(/²/g, '^2').replace(/³/g, '^3')
       .replace(/√/g, 'sqrt').replace(/∛/g, 'cbrt');
-    let i = 0;
+    let i = 0, forks = 0, calcs = 0;
     const out = [];
     seq(out, '');
     return root(out);
@@ -94,6 +99,8 @@
       while (i < s.length) {
         const c = s[i];
         if (close && (c === close || (close === ')' && c === ']'))) { i++; return; }
+        if (close && forks && (c === '¦' || c === '⟫')) return;        // a branch ends: whatever's open in it ends too
+        if (close && close !== '⟧' && calcs && c === '⟧') return;       // and a part to calculate
         item(list);
       }
     }
@@ -104,6 +111,8 @@
       if (c === '{') { const g = group(c); list.push(g.length === 1 && g[0].t === 'frac' ? g[0] : node('paren', [g])); return; }
       if (c === '(' || c === '[') { list.push(node('paren', [group(c)])); return; }
       if (c === '|') { list.push(node('abs', [group(c)])); return; }
+      if (c === '⟪') { list.push(fork()); return; }
+      if (c === '⟦') { i++; calcs++; const g = []; seq(g, '⟧'); calcs--; list.push(node('calc', [g])); return; }
       if (c === '^' || c === '_') { i++; list.push(node(c === '^' ? 'sup' : 'sub', [operand(c === '_')])); return; }
       if (c === '/') {
         i++;
@@ -114,7 +123,7 @@
         return;
       }
       if (isL(c)) { letters(list); return; }
-      if (')]}'.includes(c)) { i++; return; }        // a bracket that never opened
+      if (')]}¦⟫⦃⦄⦗⦘⟧'.includes(c)) { i++; return; }        // a bracket that never opened
       list.push(ch(c)); i++;
     }
     function letters(list) {
@@ -152,7 +161,7 @@
       }
       return [];
     }
-    // cases(maths : when; maths : when): read to its ) into two boxes a piece.
+    // cases(math : when; math : when): read to its ) into two boxes a piece.
     function pieces() {
       i++;
       const lists = [];
@@ -167,6 +176,32 @@
       }
       end();
       return node('pw', lists);
+    }
+    // ⟪branch¦branch⟫: a part that branches. A branch whose chance was set starts with it: ⦃1/4⦄.
+    function fork() {
+      i++;
+      forks++;
+      const lists = [], ps = [], ds = [];
+      const tag = (a, b) => {
+        if (s[i] !== a) return null;
+        const e = s.indexOf(b, i);
+        if (e < 0) return null;
+        const p = s.slice(i + 1, e).trim();
+        i = e + 1;
+        return p || null;
+      };
+      let g = [], p = tag('⦃', '⦄'), d = tag('⦗', '⦘');
+      while (i < s.length && s[i] !== '⟫') {
+        if (s[i] === '¦') { i++; lists.push(g); ps.push(p); ds.push(d); g = []; p = tag('⦃', '⦄'); d = tag('⦗', '⦘'); continue; }
+        item(g);
+      }
+      i++;
+      forks--;
+      lists.push(g); ps.push(p); ds.push(d);
+      const n = node('fk', lists);
+      n.p = ps;
+      if (ds.some(Boolean)) n.d = ds;
+      return n;
     }
     function num() { const m = /^[0-9]*\.?[0-9]*/.exec(s.slice(i)); i += m[0].length; return [...m[0]].map(ch); }
     function rootNode(name) {
@@ -208,6 +243,8 @@
           out += `cases(${rows.join(';')})`;
           break;
         }
+        case 'fk': out += '⟪' + x.blocks.map((q, k) => (x.p && x.p[k] ? '⦃' + x.p[k] + '⦄' : '') + (x.d && x.d[k] ? '⦗' + x.d[k] + '⦘' : '') + txt(q.items)).join('¦') + '⟫'; break;
+        case 'calc': out += '⟦' + t0(0) + '⟧'; break;
         default: break;
       }
     });
@@ -229,6 +266,9 @@
           const name = w.s.length > 1;
           for (let q = 0; q < w.s.length; q++) out[k + w.p + q] = { it: !name };
           if (name) {
+            // 4 sin x: a little space before a function's name too, after a number, a letter or a bracket.
+            const pv = items[k + w.p - 1];
+            if (pv && !(pv.t === 'c' && (OPS.has(pv.v) || pv.v === '(' || pv.v === '!')) && w.s !== 'and' && w.s !== 'or') out[k + w.p].pre = fs * 0.16;
             // sin x: a little space after a function's name, unless a bracket or power follows.
             const nx = items[k + w.p + w.s.length];
             if (nx && !['paren', 'sup', 'sub'].includes(nx.t) && !(nx.t === 'c' && OPS.has(nx.v))) out[k + w.p + w.s.length - 1].gap = fs * 0.16;
@@ -262,7 +302,7 @@
       boxes.push(bx);
       prev = bx;
     });
-    // An empty condition of a piecewise function reads "otherwise"; any other empty box is a little grey box.
+    // An empty condition of a piecewise function reads "otherwise"; any other empty box is a little gray box.
     const ow = !items.length && b.node && b.node.t === 'pw' && b.node.blocks.indexOf(b) % 2 === 1 ? otherwise(c, fs) : null;
     const ph = !items.length && b.node && !ow ? { w: fs * 0.62, a: fs * 0.64, d: fs * 0.06 } : null;
     let w = ph ? ph.w : ow ? ow.w : 0, a = fs * 0.7, d = fs * 0.2;
@@ -352,16 +392,76 @@
         for (let k = 0; k < n.blocks.length; k += 2) rows.push([B(k, fs), B(k + 1, fs)]);
         return piecesBox(rows, fs);
       }
+      case 'calc': {
+        // A part to calculate: in a box with a calculator's look (an = at its start), so it shows it will be worked out.
+        const inner = B(0, fs), eq = textBox(c, '=', fs * 0.85), gap = fs * 0.12;
+        const a = Math.max(inner.a, fs * 0.72) + fs * 0.1, d = Math.max(inner.d, fs * 0.2) + fs * 0.1, lead = eq.w + gap * 2;
+        const w = lead + inner.w + gap * 2;
+        return {
+          w, a, d,
+          draw(c2, x, y, rec) {
+            const ink = c2.fillStyle, r = fs * 0.18, x0 = x + fs * 0.04, w0 = w - fs * 0.08;
+            c2.save();
+            c2.beginPath();
+            if (c2.roundRect) c2.roundRect(x0, y - a, w0, a + d, r); else c2.rect(x0, y - a, w0, a + d);
+            c2.fillStyle = 'rgba(214,112,0,0.09)'; c2.fill();
+            c2.lineWidth = Math.max(1, fs * 0.05); c2.strokeStyle = 'rgba(214,112,0,0.75)'; c2.stroke();
+            c2.beginPath();
+            if (c2.roundRect) c2.roundRect(x0, y - a, lead, a + d, [r, 0, 0, r]); else c2.rect(x0, y - a, lead, a + d);
+            c2.fillStyle = 'rgba(214,112,0,0.85)'; c2.fill();
+            c2.fillStyle = '#fff'; eq.draw(c2, x0 + gap, y - fs * 0.02);
+            c2.restore();
+            c2.fillStyle = ink;
+            inner.draw(c2, x + lead + gap, y, rec);
+          },
+        };
+      }
+      case 'fk': {
+        // A part that branches: its first branch on a tint (n.hue: its color, as r,g,b), a line under it. The cursor
+        // doesn't go in: where it is drawn is noted (rec.fk), so a click on it can be found.
+        const inner = pad(B(0, fs), fs * 0.1, fs * 0.1), col = n.hue || '152,4,83';
+        const a = inner.a + fs * 0.05, d = inner.d + fs * 0.07, w = inner.w;
+        return {
+          w, a, d,
+          draw(c2, x, y, rec) {
+            c2.save();
+            c2.fillStyle = `rgba(${col},0.13)`;
+            c2.beginPath();
+            if (c2.roundRect) c2.roundRect(x + 1, y - a, w - 2, a + d, fs * 0.16); else c2.rect(x + 1, y - a, w - 2, a + d);
+            c2.fill();
+            c2.fillStyle = `rgba(${col},0.8)`;
+            c2.fillRect(x + fs * 0.12, y + d - Math.max(1.5, fs * 0.07), w - fs * 0.24, Math.max(1.5, fs * 0.07));
+            c2.restore();
+            inner.draw(c2, x, y);
+            if (rec) (rec.fk || (rec.fk = [])).push({ n, x0: x, x1: x + w, top: y - a, bot: y + d });
+          },
+        };
+      }
       default: return textBox(c, '?', fs);
     }
   }
+  // The parts that branch, in reading order (only those not inside another).
+  function forksOf(b) {
+    const out = [];
+    const go = items => { for (const x of items) { if (x.t === 'c') continue; if (x.t === 'fk') out.push(x); else for (const q of x.blocks) go(q.items); } };
+    go(b.items);
+    return out;
+  }
+  // Each part that branches given its color in turn: hues[0] for those in the math itself, hues[1] for those in the
+  // first branch that shows of one, and so on ('r,g,b' each).
+  function tint(b, hues, depth = 0) {
+    const row = hues && hues[Math.min(depth, hues.length - 1)];
+    if (!row || !row.length) return b;
+    forksOf(b).forEach((f, k) => { f.hue = row[k % row.length]; tint(f.blocks[0], hues, depth + 1); });
+    return b;
+  }
   // A line drawn neatly (not being typed in). Kept, so each line is worked out once.
   const boxes = new Map();
-  function mathBox(text, c, fs) {
-    const key = fs.toFixed(3) + '|' + text;
+  function mathBox(text, c, fs, hues) {
+    const key = fs.toFixed(3) + '|' + (hues ? JSON.stringify(hues) : '') + '|' + text;
     let b = boxes.get(key);
     if (!b) {
-      b = lay(fromText(text), c, fs);
+      b = lay(tint(fromText(text), hues), c, fs);
       if (boxes.size > 400) boxes.delete(boxes.keys().next().value);
       boxes.set(key, b);
     }
@@ -377,6 +477,8 @@
       this.rects = [];                      // where the cursor can go, from the last draw
       this.undo = []; this.redo = [];
       this.ox = 0;                          // how far a long line is scrolled sideways
+      this.hues = null;                     // the colors of the parts that branch, in turn
+      this.forks = [];                      // where those were drawn, last time
     }
     text() { return txt(this.root.items); }
     setText(t) { this.root = fromText(t); this.cur = { b: this.root, i: this.root.items.length }; this.sel = null; }
@@ -409,7 +511,7 @@
       if (!TYPEABLE.test(c) && !'/^_()[]|{'.includes(c)) return false;
       this.keep();
       if (c === '{') {
-        // A piecewise function: what's selected becomes the first piece's maths.
+        // A piecewise function: what's selected becomes the first piece's math.
         const n = node('pw', [this.cutSel() || [], []]);
         this.put([n]); this.into(n, 0, true);
         return true;
@@ -460,7 +562,22 @@
         return true;
       }
       this.cutSel();
+      // As in Desmos: a number typed right after a letter is its subscript (a1 is a₁, x12 is x₁₂). More digits go on
+      // in it; anything else goes after it.
+      const isN = v => /^[0-9]$/.test(v);
+      { const { b, i } = this.cur, n = b.node;
+        if (n && n.t === 'sub' && i === b.items.length && b.items.length && !isN(c) && b.items.every(x => x.t === 'c' && isN(x.v))) this.after(n); }
       const { b, i } = this.cur, pv = b.items[i - 1];
+      if (isN(c) && pv && pv.t === 'c' && isL(pv.v) && !(b.node && b.node.t === 'sub')) {
+        let r0 = i;
+        while (r0 > 0 && b.items[r0 - 1].t === 'c' && isL(b.items[r0 - 1].v)) r0--;
+        const ws = words(b.items.slice(r0, i).map(x => x.v).join(''));
+        if (!ws[ws.length - 1].fn && ws[ws.length - 1].s.length === 1) {
+          const n = node('sub', [[ch(c)]]);
+          this.put([n]); this.into(n, 0, true);
+          return true;
+        }
+      }
       if (c === '=' && pv && pv.t === 'c' && (pv.v === '<' || pv.v === '>')) { pv.v = pv.v === '<' ? '≤' : '≥'; return true; }
       this.put([ch(c)]);
       if (isL(c)) this.word();
@@ -486,6 +603,7 @@
       const { b, i } = this.cur;
       if (i > 0) {
         const x = b.items[i - 1];
+        if (x.t === 'fk') { this.sel = { b, a: i - 1 }; return 'moved'; }      // a part that branches: picked first, then it goes
         this.keep();
         if (x.t === 'c' || x.blocks.every(q => !q.items.length)) { b.items.splice(i - 1, 1); this.cur.i--; return true; }
         // Into a structure from its end: the bottom of a fraction, a power...
@@ -499,7 +617,7 @@
       this.unwrap(b, true);
       return true;
     }
-    // Backspace at the start of a piecewise function's box: from a condition back to its maths; an empty piece goes;
+    // Backspace at the start of a piecewise function's box: from a condition back to its math; an empty piece goes;
     // the whole thing goes once it's all empty. Its pieces are never run together.
     pwBack(b) {
       const n = b.node, k = n.blocks.indexOf(b), r = k - (k % 2), empty = !n.blocks[r].items.length && !n.blocks[r + 1].items.length;
@@ -541,7 +659,7 @@
       this.into(n, r + 2, false);
       return 'change';
     }
-    // Tab: from a piece's maths to its condition, then on to the next piece (Shift+Tab back).
+    // Tab: from a piece's math to its condition, then on to the next piece (Shift+Tab back).
     pwTab(back) {
       const p = this.pwAt();
       if (!p) return false;
@@ -557,6 +675,7 @@
       const { b, i } = this.cur;
       if (i < b.items.length) {
         const x = b.items[i];
+        if (x.t === 'fk') { this.sel = { b, a: i }; this.cur.i = i + 1; return 'moved'; }
         if (x.t === 'c' || x.blocks.every(q => !q.items.length)) { this.keep(); b.items.splice(i, 1); return true; }
         this.into(x, 0, false);
         return 'moved';
@@ -585,8 +704,8 @@
       if (this.sel) { const r = this.range(); this.cur.i = d < 0 ? r[0] : r[1]; this.sel = null; return true; }
       const { b, i } = this.cur;
       if (d > 0) {
-        if (i < b.items.length) { const x = b.items[i]; if (x.t === 'c') this.cur.i++; else this.into(x, 0, false); return true; }
-      } else if (i > 0) { const x = b.items[i - 1]; if (x.t === 'c') this.cur.i--; else this.into(x, x.blocks.length - 1, true); return true; }
+        if (i < b.items.length) { const x = b.items[i]; if (x.t === 'c' || x.t === 'fk') this.cur.i++; else this.into(x, 0, false); return true; }
+      } else if (i > 0) { const x = b.items[i - 1]; if (x.t === 'c' || x.t === 'fk') this.cur.i--; else this.into(x, x.blocks.length - 1, true); return true; }
       const n = b.node;
       if (!n) return false;
       const k = n.blocks.indexOf(b);
@@ -636,6 +755,50 @@
       }
       if (best) { this.cur = { b: best.r.b, i: best.r.i }; this.sel = null; }
     }
+    // Dragging: the selection from where the press was (dragFrom) to a point, kept to the one box both ends are in
+    // (a fraction, a power... the drag goes past is taken whole).
+    dragFrom(x, y) { this.hit(x, y); this.anchor = { b: this.cur.b, i: this.cur.i }; }
+    dragTo(x, y) {
+      if (!this.anchor) return;
+      this.hit(x, y);
+      const up = p => { const out = [p]; let b = p.b; while (b.node) { const n = b.node, pb = n.parent; out.push({ b: pb, i: pb.items.indexOf(n) }); b = pb; } return out; };
+      const A = up(this.anchor), C = up(this.cur);
+      let ia = -1, ic = -1;
+      for (let j = 0; j < A.length && ia < 0; j++) { const k = C.findIndex(q => q.b === A[j].b); if (k >= 0) { ia = j; ic = k; } }
+      if (ia < 0) return;
+      const pa = A[ia], pc = C[ic];
+      let sa = pa.i, sc = pc.i;
+      if (ia && ic && pa.i === pc.i) { sa = pa.i; sc = pa.i + 1; }
+      else {
+        if (ia) sa = pc.i > pa.i ? pa.i : pa.i + 1;
+        if (ic) sc = pc.i >= sa ? pc.i + 1 : pc.i;
+      }
+      this.cur = { b: pa.b, i: sc };
+      this.sel = sa === sc ? null : { b: pa.b, a: sa };
+    }
+    // What's selected starts to branch: it is the first branch, and an empty second one waits to be typed. Returns the
+    // part that branches (or null, with nothing selected).
+    branch() {
+      if (!this.sel) return null;
+      const [s0, s1] = this.range(), b = this.sel.b;
+      this.keep();
+      this.sel = null;
+      const n = node('fk', [b.items.slice(s0, s1), []]);
+      n.p = [null, null];
+      b.items.splice(s0, s1 - s0, n); n.parent = b;
+      this.cur = { b, i: s0 + 1 };
+      return n;
+    }
+    // What's selected becomes a part to calculate (or an empty one at the cursor, to type in).
+    calc() {
+      this.keep();
+      const inside = this.cutSel() || [], n = node('calc', [inside]);
+      this.put([n]);
+      if (inside.length) this.after(n); else this.into(n, 0, false);
+      return n;
+    }
+    // The part that branches drawn at a point (from the last draw), or null.
+    forkAt(x, y) { const f = this.forks.find(q => x >= q.x0 && x <= q.x1 && y >= q.top - 2 && y <= q.bot + 2); return f ? f.n : null; }
     all() { this.sel = { b: this.root, a: 0 }; this.cur = { b: this.root, i: this.root.items.length }; }
     copyText() { if (!this.sel) return this.text(); const [s0, s1] = this.range(); return txt(this.sel.b.items.slice(s0, s1)); }
     paste(t) {
@@ -692,12 +855,13 @@
       inp.addEventListener('copy', e => { e.preventDefault(); e.clipboardData.setData('text/plain', this.copyText()); });
       inp.addEventListener('cut', e => { e.preventDefault(); e.clipboardData.setData('text/plain', this.copyText()); if (this.cut()) done('change'); });
     }
-    box(c, fs) { return lay(this.root, c, fs); }
+    box(c, fs) { return lay(tint(this.root, this.hues), c, fs); }
     // Draw it with its baseline at y; then drawCaret draws the cursor (and the selection) where it now is.
     draw(c, x, y, fs, bx) {
       const b = bx || this.box(c, fs), rec = [];
       b.draw(c, x, y, rec);
       this.rects = rec;
+      this.forks = rec.fk || [];
       this.fs = fs;
       return b;
     }
@@ -716,5 +880,5 @@
     }
   }
 
-  Object.assign(MK, { Editor, mathBox, fromText: t => fromText(t), toText: b => txt(b.items) });
+  Object.assign(MK, { Editor, mathBox, forksOf, fromText: t => fromText(t), toText: b => txt(b.items) });
 })();

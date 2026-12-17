@@ -4,7 +4,7 @@
  * and nothing can be clicked until it is reloaded. These never block anything.
  *
  * await RTNAsk.ask('Delete it?', { ok: 'Delete', danger: true })   → true or false
- * await RTNAsk.text('Name the folder', 'Old name')                  → the words typed, or null if cancelled
+ * await RTNAsk.text('Name the folder', 'Old name')                  → the words typed, or null if canceled
  */
 (function () {
   'use strict';
