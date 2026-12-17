@@ -1,5 +1,5 @@
 :root{--ink:#1d1b2e;--muted:#545267;--line:#dcdeea;--soft:#f5f6fb;--accent:#313b88;--accent-d:#232b6b;--kicker:#980453;--danger:#b3261e;--card:#fff;--glass:rgba(255,255,255,.94);--veil:rgba(245,246,251,.88);--sel:#eef0fb;--sel-line:#c9cdee;
-  /* RTN colours for the teacher's sidebar: magenta for classrooms, navy for Home */
+  /* RTN colors for the teacher's sidebar: magenta for classrooms, navy for Home */
   --c-class:#980453;--c-class-soft:#fdeef5;--c-ref:#68545f;--c-ref-soft:#f4f0f2;--c-lists:#313b88;--c-lists-soft:#eef0fb;color-scheme:light}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
@@ -419,7 +419,7 @@ body.layers-open .minimap{visibility:hidden}
 @media(max-width:560px){.ly-papers{right:0;bottom:calc(100% + 8px);max-width:calc(100vw - 24px)}}
 body:not(.is-host) .minimap{cursor:default}
 
-/* The pen and highlighter each show their own colour under the icon */
+/* The pen and highlighter each show their own color under the icon */
 .toolbar button[data-tool=pen],.toolbar button[data-tool=hl]{position:relative}
 .toolbar button[data-tool=pen]::after,.toolbar button[data-tool=hl]::after{content:'';position:absolute;left:13px;right:13px;bottom:5px;height:4px;border-radius:2px;background:var(--pen-c,#1d1b2e);box-shadow:0 0 0 1px rgba(255,255,255,.7)}
 .toolbar button[data-tool=hl]::after{height:6px;opacity:.75}
@@ -572,7 +572,7 @@ body.pv-outer .pv-tag.pv-side{left:12px;top:12px;transform:none;white-space:norm
 .wg-edit.in-panel{z-index:16}
 .wg-edit.wg-name{font-family:"Segoe UI",system-ui,sans-serif;font-weight:700;color:#232b6b;padding:0 .4em}
 .wg-keys{position:fixed;z-index:9;box-sizing:border-box;margin:0;padding:0;border:0;outline:0;opacity:0;pointer-events:none;background:transparent;color:transparent;caret-color:transparent;font-size:16px!important;resize:none}
-/* A graph line's colour, thickness and hiding: the menu its colour dot opens */
+/* A graph line's color, thickness and hiding: the menu its color dot opens */
 .wg-lmenu{z-index:30;width:auto;gap:8px}
 .wg-lm-row{display:flex;gap:6px;align-items:center}
 .skill-menu .wg-lm-c{width:26px;height:26px;padding:0;border-radius:50%;background:var(--c);box-shadow:inset 0 0 0 2px #fff}

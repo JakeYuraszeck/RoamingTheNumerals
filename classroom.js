@@ -28,7 +28,7 @@
     ['#1d1b2e', 'Black'], ['#313b88', 'Blue'], ['#d62839', 'Red'], ['#2a9d55', 'Green'],
     ['#cd6e14', 'Orange'], ['#8b2fc0', 'Purple'], ['#f5c400', 'Yellow'],
   ];
-  const PICKABLE = c => (c === '#c2185b' || c === '#7b3fb5' ? '#8b2fc0' : c);   // a pen colour picked before pink became purple
+  const PICKABLE = c => (c === '#c2185b' || c === '#7b3fb5' ? '#8b2fc0' : c);   // a pen color picked before pink became purple
   const COLOR_SET = new Set(COLORS.map(c => c[0]).concat('#f08c00', '#c2185b', '#7b3fb5'));   // and the old orange, pink and purple, for writing from before
   const SIZES = { pen: [2, 4, 8], hl: [14, 24, 36] };   // line thickness on the board, the same at every zoom
   const SIZE_NAMES = ['Thin', 'Medium', 'Thick'];
@@ -96,7 +96,7 @@
   const strokes = new Map();       // id -> stroke, in drawing order
   const lasers = new Map();        // key -> { color, pts: [[x, y, time]] }
   const cam = { x: 0, y: 0, z: 1 };   // world point at the top-left of the screen, and zoom
-  // The pen and the highlighter each keep their own colour and thickness (text and shapes use the pen's).
+  // The pen and the highlighter each keep their own color and thickness (text and shapes use the pen's).
   const inks = { pen: { color: COLORS[0][0], size: 1 }, hl: { color: '#f5c400', size: 1 } };
   const inkFor = t => inks[t === 'hl' ? 'hl' : 'pen'];
   const me = { tool: 'pen' };
@@ -104,10 +104,10 @@
     color: { get: () => inkFor(me.tool).color, set: v => { inkFor(me.tool).color = v; }, enumerable: true },
     size: { get: () => inkFor(me.tool).size, set: v => { inkFor(me.tool).size = v; }, enumerable: true },
   });
-  // The reMarkable pen keeps its own tool, colour and thickness, apart from the mouse's. A tap with the pen on the
+  // The reMarkable pen keeps its own tool, color and thickness, apart from the mouse's. A tap with the pen on the
   // toolbar changes the pen's; a click with the mouse changes the mouse's.
   const rmT = { tool: 'pen', shape: 'axes' };
-  // The pen writes with the same colours and thicknesses as the mouse.
+  // The pen writes with the same colors and thicknesses as the mouse.
   Object.defineProperties(rmT, { color: { get: () => inkFor(rmT.tool).color, set: v => { inkFor(rmT.tool).color = v; } }, size: { get: () => inkFor(rmT.tool).size, set: v => { inkFor(rmT.tool).size = v; } } });
   let fromPen = false;
   const tgt = () => (fromPen && role.host ? rmT : me);
@@ -488,12 +488,12 @@
     onKraft = false;                     // pictures and PDFs made from the board stay on white paper
   }
   // Dark mode, on the teacher's own screen only: the page is brown paper (like Numberphile's), the ink keeps its
-  // colours, so black is still black and "the red one" is the same red the students see.
+  // colors, so black is still black and "the red one" is the same red the students see.
   const KRAFT = { page: '#cfab7c', desk: '#25221f', edge: '#5d4a33', line: [84, 56, 26] };
   const kraft = () => !!role.host && document.documentElement.dataset.theme === 'dark';
   let onKraft = false;
   addEventListener('rtn-theme', () => { mmT = -1e9; dirty = true; });
-  // A paper line's colour on the brown paper: the same line, in a darker brown, as strong as it was on white.
+  // A paper line's color on the brown paper: the same line, in a darker brown, as strong as it was on white.
   const kraftLines = new Map();
   function kraftLine(col) {
     let v = kraftLines.get(col);
@@ -805,8 +805,8 @@
     drawLevel(c, v, minW, only, '', ink, lvBuckets(ink), cardTree());
     if (only === null) drawCardsCovers(c, minW);
   }
-  // Highlighter: a light tint of its colour, laid on with "darken", so where it crosses itself (or another stroke of
-  // the same colour) it stays the same colour, the way one stroke over itself does. Over white it looks just as before.
+  // Highlighter: a light tint of its color, laid on with "darken", so where it crosses itself (or another stroke of
+  // the same color) it stays the same color, the way one stroke over itself does. Over white it looks just as before.
   const tints = new Map();
   function hlTint(col, strong) {
     const key = col + (strong ? '+' : '');
@@ -1209,7 +1209,7 @@
     };
     if (Date.now() - student.ptrT >= 50) go(); else if (!ptrTimer) ptrTimer = setTimeout(go, 50 - (Date.now() - student.ptrT));
   }
-  // The teacher's view of each student's mouse: an arrow in their colour, with their name.
+  // The teacher's view of each student's mouse: an arrow in their color, with their name.
   function drawPtrs() {
     if (!showPtrs) return;
     const t = now();
@@ -1274,7 +1274,7 @@
   }
   // ---------- seeing each other select ----------
   // The teacher sees a student's loop (or box) as they draw it with the select tool, and then the dashed box round
-  // what they picked, in their colour; a student sees the teacher's the same way (in the teacher's red).
+  // what they picked, in their color; a student sees the teacher's the same way (in the teacher's red).
   const peerSel = new Map();         // who ('T', or a student's sid) -> { pg, p: the loop or null, b: the box or null, col }
   let selSent = '', selSentT = 0, selSendT = 0;
   function selShare() {
@@ -1910,7 +1910,7 @@
     }
     return e;
   }
-  // A thin border in one of the brand's colours, a different one for each picture and web window.
+  // A thin border in one of the brand's colors, a different one for each picture and web window.
   function drawBorder(c, im) {
     const bw = c === ctx ? 2.5 / cam.z : 3;
     c.save();
@@ -1920,7 +1920,7 @@
     c.strokeRect(im.x + bw / 2, im.y + bw / 2, im.w - bw, im.h - bw);
     c.restore();
   }
-  // The brand's colours, for picture borders.
+  // The brand's colors, for picture borders.
   const BORDERS = ['#313b88', '#980453', '#bd1a27', '#505fb8', '#d20875', '#68545f', '#7f0e17', '#8f7483'];
   let borderN = -1;
   function borderOf(im) {
@@ -1929,7 +1929,7 @@
     for (let i = 0; i < im.id.length; i++) h = (h * 31 + im.id.charCodeAt(i)) | 0;
     return BORDERS[Math.abs(h) % BORDERS.length];
   }
-  // The next colour along, so pictures added one after another never share one.
+  // The next color along, so pictures added one after another never share one.
   function nextBorder() {
     if (borderN < 0) {
       const last = [...images.values()].pop();
@@ -2278,7 +2278,7 @@
     $('#pic-live').hidden = !pic.live;
     if (pic.live) $('#pic-live').textContent = pic.live.blank ? 'Share a tab' : pic.live.on || liveShares.has(pic.id) ? 'Shared tab…' : 'Share again…';
     $('#pic-live').classList.toggle('pic-go', !!(pic.live && pic.live.blank));
-    // A PDF's pages are labelled with their page in the PDF, as Chrome's PDF viewer counts them.
+    // A PDF's pages are labeled with their page in the PDF, as Chrome's PDF viewer counts them.
     $('#pic-page').textContent = pic.pdf ? `p. ${pic.pdf.pages[pic.cur] + 1} · ${pic.cur + 1}/${pic.srcs.length}` : `${pic.cur + 1} / ${pic.srcs.length}`;
     $('#pic-page').title = pic.pdf ? `Page ${pic.pdf.pages[pic.cur] + 1} of ${pic.pdf.name || 'the PDF'}; page ${pic.cur + 1} of ${pic.srcs.length} in this picture` : '';
     $('#pic-prev').disabled = pic.cur === 0;
@@ -2651,7 +2651,7 @@
   const SH_KINDS = ['axes', 'circle', 'poly'];
   const SH_HELP = {
     axes: 'Drag a box where the axes should go, or tap for a standard size.',
-    circle: 'Press at the centre and drag out to the radius.',
+    circle: 'Press at the center and drag out to the radius.',
     poly: 'Tap each corner. Tap the first corner again (or press Enter) to finish. Backspace takes the last one back.',
   };
   function cleanShape(o) {
@@ -3151,7 +3151,7 @@
   }
 
   // ---------- times-table cards (0 to 12) ----------
-  // The teacher picks facts on a 13 × 13 table, coloured by how the student did in the classroom's last few sessions.
+  // The teacher picks facts on a 13 × 13 table, colored by how the student did in the classroom's last few sessions.
   // Start shuffles them into a stack; the top card shows to everyone. The teacher flips it, then marks it: Correct
   // sends it to the back of the stack, Wrong puts it one card back (it comes again after the next). End stops.
   let tt = null;                                   // { stack: [[a, b], …], flip, right, wrong, at: {pg, x, y, w, h} } (the teacher's)
@@ -3215,7 +3215,7 @@
   function ttDraw() {
     const stats = hostOpts && hostOpts.facts ? hostOpts.facts.stats() : {}, grid = $('#tt-grid');
     const days = hostOpts && hostOpts.facts ? hostOpts.facts.days() : 0;
-    $('#tt-heat').textContent = hostOpts && hostOpts.facts ? `Colours show how your student did in the last ${days} session${days === 1 ? '' : 's'}.` : '';
+    $('#tt-heat').textContent = hostOpts && hostOpts.facts ? `Colors show how your student did in the last ${days} session${days === 1 ? '' : 's'}.` : '';
     $('#tt-key').hidden = !(hostOpts && hostOpts.facts);
     const cells = [el('span', { class: 'tt-x' }, '×')];
     const head = (txt, keys, label) => {
@@ -4010,7 +4010,7 @@
   // a new problem, a correct step, a corrected mistake, a mistake, or discard. The teacher page keeps them.
   let skillHook = null;              // { open(), free(), hasCheck(), pick(kind, { blob, w, h, pg }), praise() } from the teacher page
   let skillPend = null;              // the part picked, waiting for a choice: { a, box, c, pg }
-  // Students see the part being picked (in grey), and then a soft flash in the colour of what it was marked.
+  // Students see the part being picked (in gray), and then a soft flash in the color of what it was marked.
   let skNetT = 0;
   const skWire = a => ({ t: 'skbox', pg: page.cur, a: a.a.map(r2), b: a.b.map(r2), ...(a.poly ? { poly: a.poly.slice(0, 2000).map(r2) } : {}) });
   // The classroom's ⚙ (or the Skill check window) can keep skill checks off the student's screen altogether.
@@ -4436,7 +4436,7 @@
   // list is on the board (under the grid, or its own window), the student can type in it and change it too, except
   // what's in a folder the teacher has locked. A graph locked for the student can only be looked at.
   // A graph's list (lines, sliders, folders) sits in the teacher's Widgets panel, hanging under its grid, or in a
-  // window of its own on the board (an 'eqs' widget). The Widgets panel is the teacher's control centre for the graph.
+  // window of its own on the board (an 'eqs' widget). The Widgets panel is the teacher's control center for the graph.
   let wgEdit = null;               // the typing box: { id (the graph), eid (the line), inp, ed, where, at, s0 } or
                                    // { id, i, range: lo | hi | tlo | thi | fname | title, inp, where, at }
                                    // where: dock (under the grid), apart (its window, at), panel, board (its name)
@@ -4551,7 +4551,7 @@
     WGG().draw(c, im, { ...o, edit: on ? wgEd(im) : null, drag: dr, naming: on && !!wgEdit && wgEdit.id === im.id && wgEdit.range === 'title' });
     if (on) drawWgSw(c, im);
   }
-  // A new widget from the Widgets panel, at the size it is at 100% zoom (whatever the zoom now), centred where it
+  // A new widget from the Widgets panel, at the size it is at 100% zoom (whatever the zoom now), centered where it
   // was dropped (or in the middle of the view).
   // type: graph, or calc (a calculator: a graph's list on its own).
   function wgAdd(type, at) {
@@ -4579,7 +4579,7 @@
     dirty = true;
     toast(calc ? 'A calculator. Tap a line to type; each line shows its answer. Grab its top bar to move it.' : 'A graph. Grab its top bar to move it; type its equations in the Widgets panel.', 6000);
   }
-  // From Saved graphs: a new graph (or calculator) as it was saved, { k, w, h, st }, at its 100% size, centred at `at`
+  // From Saved graphs: a new graph (or calculator) as it was saved, { k, w, h, st }, at its 100% size, centered at `at`
   // (or in the middle). The view keeps what it showed: it scales with the graph's width.
   function wgFromSaved(sv, at) {
     if (!role.host || shareSid || !window.RTNWidgets || !sv || !sv.st) return;
@@ -4914,7 +4914,7 @@
     return [loc];
   }
   // May this person change entry i of the list here? (The student: not in the panel, nor what's in a locked folder.)
-  // A tap on a line's colour dot: a little menu of its colour, its thickness, and hiding it. tap: where, in the
+  // A tap on a line's color dot: a little menu of its color, its thickness, and hiding it. tap: where, in the
   // panel's own canvas (where 'panel') or on the board.
   let wgLM = null;                       // { id, eid, m }
   const WG_THICK_NAMES = ['Thin', 'Normal', 'Thick', 'Thicker'];
@@ -4925,7 +4925,7 @@
     if (!e || e.fd || !G.COLORS) return;
     const line = () => { const im2 = images.get(im.id); return isGraph(im2) ? im2.wg.st.ex.find(q => q.id === e.id) : null; };
     const m = el('div', { class: 'skill-menu wg-lmenu', role: 'menu', 'aria-label': 'This line' });
-    const sw = el('div', { class: 'wg-lm-row', 'aria-label': 'Colour' }), th = el('div', { class: 'wg-lm-row', 'aria-label': 'Thickness' });
+    const sw = el('div', { class: 'wg-lm-row', 'aria-label': 'Color' }), th = el('div', { class: 'wg-lm-row', 'aria-label': 'Thickness' });
     const show = () => {
       const q = line();
       if (!q) { wgLineMenuHide(); return; }
@@ -4935,7 +4935,7 @@
     };
     const set = f => { const q = line(); if (!q) return; f(q); wgChanged(images.get(im.id), true); show(); };
     for (const c of G.COLORS) {
-      const b = el('button', { type: 'button', class: 'wg-lm-c', 'data-c': c, 'aria-label': 'This colour', style: '--c:' + c });
+      const b = el('button', { type: 'button', class: 'wg-lm-c', 'data-c': c, 'aria-label': 'This color', style: '--c:' + c });
       b.addEventListener('click', () => set(q => { q.c = c; }));
       sw.append(b);
     }
@@ -4968,7 +4968,7 @@
     if (role.host) return true;
     return where !== 'panel' && WGG().mayEdit(im, i, wgO());
   }
-  // Typing in a line: the maths editor (mathedit.js) builds it as it's typed, drawn right in the line. A hidden
+  // Typing in a line: the math editor (mathedit.js) builds it as it's typed, drawn right in the line. A hidden
   // input gives it the keyboard. tap: where the line was tapped, for the cursor.
   function wgOpen(im, eid, tap, where, at) {
     if (!where) [where, at] = wgWhere(im);
@@ -4985,7 +4985,7 @@
     if (fillEdit) fillClose();
     const e = im.wg.st.ex.find(q => q.id === eid);
     if (!e || e.fd) return;
-    const inp = el('input', { class: 'wg-keys', type: 'text', spellcheck: 'false', autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off', 'aria-label': 'Type maths here' });
+    const inp = el('input', { class: 'wg-keys', type: 'text', spellcheck: 'false', autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off', 'aria-label': 'Type math here' });
     const ed = new window.MathKit.Editor(e.s);
     if (tap) ed.tap = tap;
     wgEdit = { id: im.id, eid, inp, ed, reveal: true, where, at, s0: e.s };
@@ -5024,7 +5024,7 @@
   function wgRange(im, i, which, where, at) {
     if (which === 'title' ? !role.host : !wgMay(im, i, where)) return;
     wgClose();
-    const text = which === 'fname' || which === 'title', maths = which === 'tlo' || which === 'thi';     // t's ends take maths
+    const text = which === 'fname' || which === 'title', maths = which === 'tlo' || which === 'thi';     // t's ends take math
     let val;
     if (which === 'fname') { const e = im.wg.st.ex[i]; if (!e || !e.fd) return; val = e.s; }
     else if (which === 'title') val = WGG().NAME(im.wg.st);
@@ -5068,7 +5068,7 @@
       return 0;
     }
     if (f.range === 'tlo' || f.range === 'thi') {
-      // A number or maths (2pi, a + 1); a letter with no value yet gets a slider.
+      // A number or math (2pi, a + 1); a letter with no value yet gets a slider.
       G.setRange(im, f.i, f.range, f.inp.value);
       G.addSliders(im); G.pruneSliders(im);
       wgChanged(im, true);
@@ -5529,7 +5529,7 @@
     c.width = Math.max(1, Math.round(sw * k)); c.height = Math.max(1, Math.round(shh * k));
     const x = c.getContext('2d');
     try { x.drawImage(src, sx, sy, sw, shh, 0, 0, c.width, c.height); } catch { return; }
-    // Anything changed? A small grey copy is compared with the last one sent.
+    // Anything changed? A small gray copy is compared with the last one sent.
     const t = sh.tiny || (sh.tiny = document.createElement('canvas'));
     t.width = 192; t.height = Math.max(8, Math.round(192 * c.height / c.width));
     const tx = t.getContext('2d', { willReadFrequently: true });
@@ -5840,7 +5840,7 @@
     for (const p of $$('.pop')) if (!(keepStyle && (p.id === 'style-pop' || p.id === 'sel-pop'))) p.hidden = true;
     for (const b of $$('[aria-haspopup]')) if (!(keepStyle && b.id === 'style-btn')) b.setAttribute('aria-expanded', 'false');
   }
-  // Tapping elsewhere closes menus, but the colours stay open until their button is pressed again.
+  // Tapping elsewhere closes menus, but the colors stay open until their button is pressed again.
   document.addEventListener('pointerdown', e => { if (!e.target.closest || !e.target.closest('.pop, [aria-haspopup]')) closePops(true); });
 
   function setTool(t) {
@@ -5862,9 +5862,9 @@
     if (t !== 'select') $('#sel-pop').hidden = true;
     toolChanged();
   }
-  // Pressing the pen or highlighter opens its colours; they stay open until that tool's button is pressed again.
+  // Pressing the pen or highlighter opens its colors; they stay open until that tool's button is pressed again.
   function closeStyle() { $('#style-pop').hidden = true; }
-  // Which ink the open colours are for: 'pen', 'hl', or null when they're closed.
+  // Which ink the open colors are for: 'pen', 'hl', or null when they're closed.
   function styleFor() { const p = $('#style-pop'); return !p.hidden && (p.dataset.for === 'pen' || p.dataset.for === 'hl') ? p.dataset.for : null; }
   function toolButton(t) {
     if (t === 'card' && role.host) {
@@ -5872,7 +5872,7 @@
       return;
     }
     if (t === 'select' && canChooseTools()) {
-      // Like the colours: Rectangle or Free form, open until the select button is pressed again.
+      // Like the colors: Rectangle or Free form, open until the select button is pressed again.
       const pop = $('#sel-pop'), same = tgt().tool === t;
       if (same && !pop.hidden) { pop.hidden = true; return; }
       if (!same) setTool(t);
@@ -5899,13 +5899,13 @@
     if (!canChooseTools()) return;
     if (textEdit && p.color) { textEdit.color = p.color; placeText(); setTimeout(() => textEdit && textEdit.ta.focus(), 0); }
     const T = tgt(), forT = styleFor();
-    // The colours belong to the tool whose button opened them (the reMarkable's highlighter, say), not the mouse's.
+    // The colors belong to the tool whose button opened them (the reMarkable's highlighter, say), not the mouse's.
     const ink = forT ? inks[forT] : inkFor(T.tool);
     if (p.color) ink.color = p.color;
     if (p.size != null) ink.size = p.size;
     const sh = role.host && shSel && shapes.get(shSel);
     if (sh) {
-      // A selected shape takes the colour or thickness picked.
+      // A selected shape takes the color or thickness picked.
       const before = shCopy(sh);
       if (p.color) sh.color = p.color;
       if (p.size != null && sh.kind !== 'text') sh.w = SIZES.pen[p.size];
@@ -5914,7 +5914,7 @@
       updateToolbar();
       return;
     }
-    if (p.color && !(T.tool === 'pen' || T.tool === 'hl')) T.tool = forT || 'pen';   // picking a colour means "I want to write"
+    if (p.color && !(T.tool === 'pen' || T.tool === 'hl')) T.tool = forT || 'pen';   // picking a color means "I want to write"
     toolChanged();
   }
   function toolChanged() {
@@ -5926,7 +5926,7 @@
 
   // ---------- the toolbar can be dragged anywhere by its grip ----------
   // Dropped near the left or right edge it stands up as a column. Double-tap the grip to put it back.
-  // Where it was put, for an upright screen (p) and a wide one (l): { v: column?, x, y: centre as a share of the screen }
+  // Where it was put, for an upright screen (p) and a wide one (l): { v: column?, x, y: center as a share of the screen }
   const tbPos = { p: store.get('rtn-class-tb-p', 0) || null, l: store.get('rtn-class-tb-l', 0) || null };
   const orient = () => (innerWidth >= innerHeight ? 'l' : 'p');
   // The teacher's toolbar goes where Settings say (the bottom, unless chosen otherwise); a student's stands on the left
@@ -6041,7 +6041,7 @@
       d.style.setProperty('--c', me.color);
       d.style.setProperty('--s', [8, 12, 17][me.size] + 'px');
     }
-    // Each pen shows its own colour, under its icon.
+    // Each pen shows its own color, under its icon.
     for (const t of ['pen', 'hl']) { const b = $(`#tool-buttons [data-tool="${t}"]`); if (b) b.style.setProperty('--pen-c', inks[t].color); }
     const sf = styleFor(), sty = sf ? inks[sf] : inkFor(me.tool);
     $('#style-pop').classList.toggle('for-hl', (sf || me.tool) === 'hl');
@@ -7112,7 +7112,7 @@
   // Firm pressure gives a full line, light pressure a fine one.
   const rmWidth = (base, p) => base * (0.3 + 0.95 * Math.pow(clamp(p, 0, 1), 0.75));
 
-  // The pen on the board: the same tools as the mouse (see toolDown), with the pen's own tool, colour and thickness.
+  // The pen on the board: the same tools as the mouse (see toolDown), with the pen's own tool, color and thickness.
   function rmBegin(x, y, p, pt) {
     rm.act = toolDown(PEN, x, y, pt, { p });
     rm.act.flushT = Date.now();
@@ -8049,7 +8049,7 @@
   // reMarkable page (or of what the teacher can see), as big as fits. Their own buttons show as outlines in
   // their box on the teacher's screen, so the teacher can see what those cover.
   // whole: where a student starts, and Bring to my view: all of the teacher's screen (not just the reMarkable page),
-  // centred on it, so they see everything the teacher sees (and a little more, if their screen is a different shape).
+  // centered on it, so they see everything the teacher sees (and a little more, if their screen is a different shape).
   function placeAtMyView(st, whole = false) {
     const sw = st.sw || 400, sh = st.sh || 700;
     if (whole) {
@@ -8381,7 +8381,7 @@
       if (toc) g.toc = toc.filter(c => c.p < MAX_PICTURE_PAGES);
     }
     // The size it would be at 100% zoom, whatever the zoom now: its own size, but no bigger than most of the board
-    // area at 100%. Several pictures sit side by side, centred where they were dropped (or in the middle of the view).
+    // area at 100%. Several pictures sit side by side, centered where they were dropped (or in the middle of the view).
     const va = visibleArea(), tv = visibleView(), gap = 16;
     const sizes = groups.map(g => {
       const p = g[0], k = p.h / p.w;
@@ -9588,7 +9588,7 @@
         <button type="button" data-tool="skill" class="host-only" aria-label="Skill check" title="Skill check: mark the problem, then each step" hidden><svg viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/></svg></button>
         <button type="button" data-tool="hand" aria-label="Move the board" title="Move the board (V, or hold Space)"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/></svg></button>
       </div>
-      <button id="style-btn" type="button" class="tb-style" aria-haspopup="true" aria-expanded="false" aria-controls="style-pop" aria-label="Colour and thickness" title="Colour and thickness"><span class="style-dot"></span></button>
+      <button id="style-btn" type="button" class="tb-style" aria-haspopup="true" aria-expanded="false" aria-controls="style-pop" aria-label="Color and thickness" title="Color and thickness"><span class="style-dot"></span></button>
       <span id="locked-note" class="locked-note" hidden><span class="style-dot"></span><span id="locked-text"></span></span>
       <button id="tools-btn" type="button" class="host-only" aria-label="Toolbox: math tools, text, snip" title="Toolbox: math tools, text, snip" aria-haspopup="true" aria-expanded="false" aria-controls="tools-pop"><svg viewBox="0 0 24 24"><path d="M3.5 9.5h17v9a1.5 1.5 0 01-1.5 1.5H5a1.5 1.5 0 01-1.5-1.5z"/><path d="M9 9.5V7a1.5 1.5 0 011.5-1.5h3A1.5 1.5 0 0115 7v2.5"/><path d="M3.5 13.5h17M10.5 13.5v2h3v-2"/></svg></button>
       <span class="tb-sep" aria-hidden="true"></span>
@@ -9613,7 +9613,7 @@
     </div>
 
     <div id="style-pop" class="pop" hidden>
-      <div id="swatches" class="swatches" aria-label="Colour"></div>
+      <div id="swatches" class="swatches" aria-label="Color"></div>
       <div id="sizes" class="sizes" aria-label="Thickness"></div>
     </div>
 
@@ -9626,7 +9626,7 @@
     <div id="tools-pop" class="pop menu host-only" hidden>
       <div class="pop-title">Math</div>
       <button type="button" data-shape="axes" title="Drag a box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21V3M3 12h18"/><path d="M9.6 5.4L12 3l2.4 2.4M18.6 9.6L21 12l-2.4 2.4"/><path d="M7.5 10.8v2.4M16.5 10.8v2.4M10.8 7.5h2.4M10.8 16.5h2.4"/></svg>Coordinate axes</button>
-      <button type="button" data-shape="circle" title="The centre, then the radius"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 12h8.5"/><circle cx="12" cy="12" r=".6" fill="currentColor"/></svg>Circle</button>
+      <button type="button" data-shape="circle" title="The center, then the radius"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 12h8.5"/><circle cx="12" cy="12" r=".6" fill="currentColor"/></svg>Circle</button>
       <button type="button" data-shape="poly" title="Tap each corner"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2l8.6 6.2-3.3 10.2H6.7L3.4 9.4z"/></svg>Polygon</button>
       <button type="button" id="tt-add" title="0 to 12"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.8" y="5.5" width="18.4" height="13" rx="2.6"/><path d="M9.6 9.6l4.8 4.8M14.4 9.6l-4.8 4.8"/></svg>Times-table cards</button>
       <div class="pop-title menu-sep">On the board</div>
@@ -9643,10 +9643,10 @@
     <div id="cover-btns" class="cover-btns host-only"></div>
     <dialog id="tt-dlg" class="tt-dlg host-only" aria-labelledby="tt-h">
       <div class="tt-head"><h2 id="tt-h">Times-table cards</h2><button type="button" id="tt-close" class="x" aria-label="Close">×</button></div>
-      <p class="tt-note">Pick the facts to practise: click a square, or drag across several and choose to include them or leave them out. A number along the top or side picks its whole row or column. <span id="tt-heat"></span></p>
+      <p class="tt-note">Pick the facts to practice: click a square, or drag across several and choose to include them or leave them out. A number along the top or side picks its whole row or column. <span id="tt-heat"></span></p>
       <div id="tt-grid" class="tt-grid"></div>
       <div id="tt-pick" class="tt-pick" hidden><span id="tt-pick-n"></span><button type="button" id="tt-in" class="tt-in">Include</button><button type="button" id="tt-out">Leave out</button></div>
-      <div id="tt-key" class="tt-key"><span><i class="tt-k0"></i>Not practised</span><span><i class="tt-k1"></i>Under half right</span><span><i class="tt-k2"></i>Half or more</span><span><i class="tt-k3"></i>4 in 5 or more</span></div>
+      <div id="tt-key" class="tt-key"><span><i class="tt-k0"></i>Not practiced</span><span><i class="tt-k1"></i>Under half right</span><span><i class="tt-k2"></i>Half or more</span><span><i class="tt-k3"></i>4 in 5 or more</span></div>
       <div class="tt-foot"><button type="button" id="tt-none" class="chip">Clear</button><button type="button" id="tt-all" class="chip">All</button><span id="tt-n" class="tt-n"></span><button type="button" id="tt-go" class="btn">Start</button></div>
     </dialog>
     <div id="tt-ctl" class="tt-ctl host-only" hidden>
@@ -9744,7 +9744,7 @@
         <div class="ctl-card">
           <div class="ctl-label">Tool</div>
           <div id="ctl-tools" class="seg"></div>
-          <div class="ctl-label">Colour</div>
+          <div class="ctl-label">Color</div>
           <div id="ctl-colors" class="swatches small"></div>
           <div class="ctl-label">Thickness</div>
           <div id="ctl-sizes" class="seg"></div>
@@ -9934,7 +9934,7 @@
   if (TEACH_PAGE) {
     window.RTNBoard = {
       build: BUILD,
-      // For the teacher's Settings: the pen colours, sizes and papers to choose from.
+      // For the teacher's Settings: the pen colors, sizes and papers to choose from.
       colors: COLORS, sizeNames: SIZE_NAMES, studentTools: STUDENT_TOOLS.map(t => [t, STUDENT_TOOL_NAMES[t]]), papers: Object.entries(PAPER).map(([k, v]) => [k, v.name]), defaultPaper: DEFAULT_PAPER,
       srcKey, studentLink, randCode, cleanCode, convertHeic, isHeic,
       host(opts) { net = hostNet; startHost(opts); },
@@ -10032,7 +10032,7 @@
         save();
         dirty = true;
       },
-      // The Skill check window says a problem is (or isn't) going: the step choices are greyed out without one.
+      // The Skill check window says a problem is (or isn't) going: the step choices are grayed out without one.
       skillChanged() { if (skillPend) { const has = skillHook && skillHook.hasCheck(); for (const b of $$('#skill-menu button[data-k]')) if (!['new', 'discard'].includes(b.dataset.k)) b.disabled = !has; } },
     };
   } else if (!room) showNoRoom();

@@ -34,14 +34,14 @@
   // ---------- the graph's state (shared between teacher and student, and saved) ----------
   // { type: 'graph', k (board units per screen point when made),
   //   st: { name (its title; '' is "Graph"),
-  //   ex: the list, in order. A line: { id, s (the text), c (colour), h (hidden), au (a slider made for a letter),
+  //   ex: the list, in order. A line: { id, s (the text), c (color), h (hidden), au (a slider made for a letter),
   //     lab (its label shows), w (its own thickness: 0.5, 1.75 or 2.5 times the graph's; none: 1), lb ([x, y]: where its label was moved to, in graph numbers), tr ([lo, hi]: t's range,
   //     for a curve drawn with t), in (the folder it's in), hx (how far a line too long for its place is slid
   //     sideways, in points: the same for teacher and student) }. A folder: { id, fd: true, s (its name), h (everything
   //     in it hidden), cl (closed), lk (locked: the student can't change what's in it), in }. A folder's lines (and
   //     folders) come straight after it.
   //   v: { cx, cy, sx, sy } (the middle of the view, and board units per 1 on each axis), deg, sl: { letter: [lo, hi] },
-  //   n (next colour), loc (where the list is: panel, dock, apart), dk (under the grid: 0 folded, 1 open),
+  //   n (next color), loc (where the list is: panel, dock, apart), dk (under the grid: 0 folded, 1 open),
   //   grid (grid lines), nums (numbers on the axes), ax ([x-axis name, y-axis name]), lock (the student can look but
   //   not change anything), pins ([{ a, b, x, y }]: points of interest kept showing, on line a (and b, where two
   //   meet)), sc (how far the list is scrolled, in points: the same for teacher and student), dh (the height of the
@@ -102,7 +102,7 @@
       if (e.lab || (st.lab === true && e.lb)) out.lab = true;     // (a graph from before: a label it moved still shows)
       const lb = pair(e.lb, -1e12, 1e12);
       if (lb) out.lb = lb;
-      if (Array.isArray(e.tr) && e.tr.length === 2) {           // t's range: each end a number, or maths as typed
+      if (Array.isArray(e.tr) && e.tr.length === 2) {           // t's range: each end a number, or math as typed
         const [a, b] = e.tr.map(q => (typeof q === 'string' ? oneLine(q, 40).trim() || null : q != null && Number.isFinite(+q) ? clamp(+q, -1e9, 1e9) : null));
         if (a != null && b != null && (typeof a === 'string' || typeof b === 'string' || b > a)) out.tr = [a, b];
       }
@@ -183,7 +183,7 @@
     if (st.ex[i] && st.ex[i].fd) while (j < st.ex.length && W[j].d > W[i].d) j++;
     return j;
   }
-  // What the maths sees: a folder is a blank line.
+  // What the math sees: a folder is a blank line.
   const texts = st => st.ex.map(e => (e.fd ? '' : e.s));
   // Is line i drawn? Not when it, or a folder it's in, is hidden.
   const hiddenAt = (st, i, W) => { const e = st.ex[i]; return !e || e.fd || !!e.h || W[i].h; };
@@ -264,7 +264,7 @@
       } else if (L.kind === 'error' || L.kind === 'ineq' || ((L.kind === 'value' || L.kind === 'define') && Number.isFinite(L.value))) hh += SUB;
       if (st.calc) delete row.lc;
       else if (labelable(L) && e.s.trim() && !row.lc) row.lc = labBox(lx, lw, y, m, k, can && !lock);
-      // Where the maths goes, and how wide its place is.
+      // Where the math goes, and how wide its place is.
       row.mx = mx;
       row.mw = lw - ind - (can && !lock ? 72 : 52) * k - (row.lc ? (LCW + 6) * k : 0);
       row.h = hh * k;
@@ -353,13 +353,13 @@
     if (editing) { c.fillStyle = 'rgba(152,4,83,0.05)'; c.fillRect(lx, top, lw, row.h); c.fillStyle = MAG; c.fillRect(lx, top, 3 * k, row.h); }
     guides(c, lx, top, row.h, row.d, k);
     c.fillStyle = LINE; c.fillRect(lx + ind, top + row.h - px, lw - ind, px);
-    // The colour dot: filled when it's drawn, a ring when it's hidden. Lines that draw nothing get a number.
+    // The color dot: filled when it's drawn, a ring when it's hidden. Lines that draw nothing get a number.
     const cx = lx + ind + 22 * k, cy = top + row.m / 2;
     if (draws(L) && !lg.calc) {
       c.beginPath(); c.arc(cx, cy, 8 * k, 0, Math.PI * 2);
       if (e.h) { c.lineWidth = 2 * k; c.strokeStyle = e.c; c.stroke(); } else { c.fillStyle = e.c; c.fill(); }
     } else if (!lg.only) uiText(c, String(row.i + 1), cx, cy, 11 * k, FAINT, 600, 'center');
-    // The maths.
+    // The math.
     const mx = row.mx, mw = row.mw, fs = lg.fs, bx = row.bx, m = row.m;
     const base = top + (m - (bx.a + bx.d)) / 2 + bx.a;
     c.save();
@@ -729,7 +729,7 @@
   }
   function curves(im, g, z) {
     const r = rt(im), st = im.wg.st, v = st.v, an = r.an, W = walk(st);
-    const key = JSON.stringify([r.key, v, Math.round(g.graph[2]), Math.round(g.graph[3]), Math.round(Math.log2(z) * 2), st.ex.map((e, i) => (hiddenAt(st, i, W) ? 1 : 0) + (e.tr ? e.tr.join() : '') + e.c)]);   // a line's colour too: it can change
+    const key = JSON.stringify([r.key, v, Math.round(g.graph[2]), Math.round(g.graph[3]), Math.round(Math.log2(z) * 2), st.ex.map((e, i) => (hiddenAt(st, i, W) ? 1 : 0) + (e.tr ? e.tr.join() : '') + e.c)]);   // a line's color too: it can change
     const hit = r.cc.get(key);
     if (hit) return hit;
     const out = { key, list: [] };
@@ -966,7 +966,7 @@
     const f = (v, span) => M.fmt(Math.abs(v) < span * 1e-9 ? 0 : v, 4);
     return `(${f(p.x, V.xr)}, ${f(p.y, V.yr)})`;
   }
-  // The dots: the pointed-at curve's points (grey rings), the one under the pointer, and those kept showing.
+  // The dots: the pointed-at curve's points (gray rings), the one under the pointer, and those kept showing.
   function drawPois(c, im, g, z) {
     const r = rt(im), st = im.wg.st, v = st.v, k = g.k, V = viewOf(g, v), P = pois(im, g, z), dots = [];
     const pins = pinned(im, g, z, P), pset = new Set(pins.map(q => q.p));
@@ -1199,7 +1199,7 @@
     c.save();
     rr(c, im.x, im.y, im.w, im.h, under ? [R, R, 0, 0] : R); c.fillStyle = '#fff'; c.fill();
     c.clip();
-    const cs = drawGraph(c, im, g, z, main);
+    const cs = drawGraph(c, im, g, z, main, !!o.still);
     const [tx, ty, tw, th] = g.top;
     topBar(c, tx, ty, tw, th, o.naming ? '' : NAME(st), g.u, px);
     if (st.lock) uiText(c, 'Locked for the student', tx + tw - 12 * g.u, ty + th / 2, 11.5 * g.u, MUTED, 600, 'right');
@@ -1227,7 +1227,8 @@
     drawLabels(c, boxes, k, z);
     if (main) rt(im).lbx = boxes.map(b => ({ i: b.i, x: b.x, y: b.y, w: b.w, h: b.h }));
   }
-  function drawGraph(c, im, g, z, main) {
+  // still: a picture of it (a question's graph), without the zoom buttons.
+  function drawGraph(c, im, g, z, main, still) {
     const [gx, gy, gw, gh] = g.graph, st = im.wg.st, v = st.v, k = g.k, px = 1 / z;
     c.save();
     c.beginPath(); c.rect(gx, gy, gw, gh); c.clip();
@@ -1347,7 +1348,7 @@
     }
     // Zoom buttons.
     const zu = g.zu || u;
-    for (const [r, t] of [[g.zin, '+'], [g.zout, '−'], [g.home, '⌂']]) {
+    if (!still) for (const [r, t] of [[g.zin, '+'], [g.zout, '−'], [g.home, '⌂']]) {
       rr(c, r[0], r[1], r[2], r[3], 6 * zu); c.fillStyle = 'rgba(255,255,255,0.95)'; c.fill(); c.lineWidth = px; c.strokeStyle = '#d6d2e3'; c.stroke();
       uiText(c, t, r[0] + r[2] / 2, r[1] + r[3] / 2 + (t === '⌂' ? 0 : -zu), (t === '⌂' ? 15 : 19) * zu, NAVY, 600, 'center');
     }
@@ -1513,7 +1514,7 @@
     const st = im.wg.st, r = rt(im), L = r.an.lines[i], e = st.ex[i];
     if (!e) return;
     if (which === 'tlo' || which === 'thi') {
-      // A number, or maths (2pi, pi/2, a + 1): kept as typed, worked out with the graph's values when it's drawn.
+      // A number, or math (2pi, pi/2, a + 1): kept as typed, worked out with the graph's values when it's drawn.
       if (typeof val === 'string') {
         val = val.replace(/[\r\n]+/g, ' ').trim().slice(0, 40);
         const P = M.parse(val);
@@ -1533,7 +1534,7 @@
     const [lo, hi] = slRange(st, L.name, L.value), nr = which === 'lo' ? [val, hi] : [lo, val];
     if (nr[1] > nr[0]) st.sl[L.name] = nr;
   }
-  // t's range on a curve drawn with t. Each end is a number or maths as typed; trEnd works one out with the graph's
+  // t's range on a curve drawn with t. Each end is a number or math as typed; trEnd works one out with the graph's
   // own values (NaN where it can't be, yet).
   function trEnd(an, deg, q) {
     if (typeof q === 'number') return q;
@@ -1545,7 +1546,7 @@
     const st = im.wg.st, e = st.ex[i], an = rt(im).an, [a, b] = (e && e.tr) || [0, 1];
     return [trEnd(an, st.deg, a), trEnd(an, st.deg, b)];
   }
-  // What an end looks like: a number as usual, maths a little tidied (2pi shows 2π).
+  // What an end looks like: a number as usual, math a little tidied (2pi shows 2π).
   const trShow = q => (typeof q === 'number' ? M.fmt(q) : q.replace(/\s+/g, ' ').replace(/pi(?![a-z])/g, 'π').replace(/\*/g, '·').replace(/-/g, '−'));
   const trText = q => (typeof q === 'number' ? M.fmt(q).replace('−', '-') : q);
   // The letters used in the t ranges of curves drawn with t (with free: only those with no value yet).

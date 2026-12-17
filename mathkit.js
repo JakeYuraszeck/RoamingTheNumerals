@@ -1,11 +1,11 @@
-/* Roaming the Numerals: MathKit, the maths reader shared by the board's widgets.
+/* Roaming the Numerals: MathKit, the math reader shared by the board's widgets.
  *
  *   MathKit.parse(text)          -> { ok, node } or { ok: false, error, at }
  *   MathKit.analyze(texts, o)    -> what each line is (a curve, a slider, a point...) and the functions to draw it
  *   MathKit.layout(node, c, fs)  -> a box to draw neatly on a canvas: { w, a, d, draw(c, x, baseline) }
  *
  * Text is typed the way it is said: 2x, 3sin x, sin^2(x), x^2, sqrt(x), |x|, pi, log_2(x), f(x) = ...
- * A piecewise function: cases(x^2 : x < 0; 2x : 0 ≤ x < 3 and a > 1; 5) (each piece its maths, then : and when it
+ * A piecewise function: cases(x^2 : x < 0; 2x : 0 ≤ x < 3 and a > 1; 5) (each piece its math, then : and when it
  * applies; a piece with nothing after the : applies otherwise). Conditions join with and, or.
  * Nothing here runs typed text as code: it is read into a tree and worked out from that.
  */
@@ -201,7 +201,7 @@
       }
       throw err(t.k === ')' ? 'A bracket closes before it opens' : "Something doesn't fit here", t.at);
     }
-    // cases(maths : condition; maths : condition; maths): the first piece whose condition holds; one with no
+    // cases(math : condition; math : condition; math): the first piece whose condition holds; one with no
     // condition holds otherwise. A piece with nothing in it at all is skipped (a new one, not typed in yet).
     cases() {
       const at = this.take('cases').at;
@@ -213,7 +213,7 @@
         if (!empty) v = this.expr();
         if (this.is(':')) { this.take(); if (!this.is(';') && !this.is(')')) c = this.cond(); }
         if (v) rows.push({ v, c });
-        else if (c) throw err('A piece is missing its maths', at);
+        else if (c) throw err('A piece is missing its math', at);
         if (this.is(';')) { this.take(); continue; }
         this.take(')');
         break;
@@ -539,7 +539,7 @@
 
   // ---------- drawing a tree neatly on a canvas ----------
   // A box: w (width), a (height above the baseline), d (depth below it), draw(c, x, y) with y the baseline.
-  // fs: the font size. Colour: whatever fillStyle and strokeStyle the canvas has.
+  // fs: the font size. Color: whatever fillStyle and strokeStyle the canvas has.
   const SERIF = '"Times New Roman", Times, serif';
   const fontOf = (fs, it) => `${it ? 'italic ' : ''}${fs}px ${SERIF}`;
   function textBox(c, s, fs, it = false, dx = 0) {
@@ -576,7 +576,7 @@
     return row([side(true, bar), inner, side(false, bar)]);
   }
   const strip = n => (n && n.t === 'paren' ? n.a : n);
-  // A big { from top to bottom, bw wide, in the canvas's colour.
+  // A big { from top to bottom, bw wide, in the canvas's color.
   function brace(c2, x, top, bot, bw, fs) {
     const mid = (top + bot) / 2, r = Math.min(fs * 0.3, (mid - top) / 2), xr = x + bw * 0.9, xm = x + bw * 0.5, xl = x + bw * 0.08;
     c2.save(); c2.lineWidth = Math.max(1, fs * 0.06); c2.lineCap = 'round'; c2.lineJoin = 'round'; c2.strokeStyle = c2.fillStyle; c2.beginPath();
@@ -584,7 +584,7 @@
     c2.quadraticCurveTo(xm, mid, xm, mid + r); c2.lineTo(xm, bot - r); c2.quadraticCurveTo(xm, bot, xr, bot);
     c2.stroke(); c2.restore();
   }
-  // A piecewise function's pieces in two columns (the maths, then when) behind a big {. rows: [[maths box, when box]].
+  // A piecewise function's pieces in two columns (the math, then when) behind a big {. rows: [[math box, when box]].
   function piecesBox(rows, fs) {
     const gapC = fs * 0.9, lead = fs * 0.3, bw = fs * 0.55, ind = bw + fs * 0.14;
     const vw = Math.max(0, ...rows.map(r => r[0].w)), cw = Math.max(0, ...rows.map(r => r[1].w));
@@ -759,6 +759,6 @@
     return s.replace('-', '−');
   }
 
-  // _: the pieces the maths editor (mathedit.js) builds on.
+  // _: the pieces the math editor (mathedit.js) builds on.
   window.MathKit = { parse, analyze, compile, layout, layoutText, letters, fmt, tokenize, plug, pwMark, CONST, TRIG, ATRIG, _: { FN, WORDS, textBox, fontOf, piecesBox, otherwise } };
 })();

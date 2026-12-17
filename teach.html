@@ -182,9 +182,9 @@
                 <button type="button" data-v="right">Right side</button>
               </div>
               <span class="set-l">Pen</span>
-              <div class="set-ink"><div id="set-pen" class="swatches small" role="group" aria-label="Pen colour"></div><div class="set-seg" id="set-pen-size" role="group" aria-label="Pen thickness"></div></div>
+              <div class="set-ink"><div id="set-pen" class="swatches small" role="group" aria-label="Pen color"></div><div class="set-seg" id="set-pen-size" role="group" aria-label="Pen thickness"></div></div>
               <span class="set-l">Highlighter</span>
-              <div class="set-ink"><div id="set-hl" class="swatches small" role="group" aria-label="Highlighter colour"></div><div class="set-seg" id="set-hl-size" role="group" aria-label="Highlighter thickness"></div></div>
+              <div class="set-ink"><div id="set-hl" class="swatches small" role="group" aria-label="Highlighter color"></div><div class="set-seg" id="set-hl-size" role="group" aria-label="Highlighter thickness"></div></div>
               <label class="set-l" for="set-paper">Paper for a new whiteboard</label>
               <div><select id="set-paper" class="set-select"></select></div>
               <label class="set-l" for="set-lesson-min">Lesson length</label>
@@ -201,8 +201,8 @@
             <div class="set-grid set-stu">
               <span class="set-l">Tool</span>
               <div class="set-seg" id="set-stu-tool" role="group" aria-label="Their tool"></div>
-              <span class="set-l">Colour</span>
-              <div id="set-stu-color" class="swatches small" role="group" aria-label="Their pen colour"></div>
+              <span class="set-l">Color</span>
+              <div id="set-stu-color" class="swatches small" role="group" aria-label="Their pen color"></div>
               <span class="set-l">Thickness</span>
               <div class="set-seg" id="set-stu-size" role="group" aria-label="Their pen thickness"></div>
               <span class="set-l">Together</span>
@@ -330,43 +330,12 @@
             </section>
           </div>
 
-          <section id="qbank" class="card qbank" aria-labelledby="qb-h">
-            <div class="card-top qb-top"><h2 id="qb-h">Question bank</h2><span id="qb-n" class="count-badge"></span>
-              <div class="qb-find">
-                <input id="qb-q" class="search" type="search" placeholder="Filter by tag" autocomplete="off" aria-label="Filter questions by tag" role="combobox" aria-expanded="false" aria-controls="qb-sug">
-                <div id="qb-sug" class="qb-sug" role="listbox" hidden></div>
-              </div>
-            </div>
-            <div id="qb-chips" class="qb-chips"></div>
-            <div id="qb-mode" class="seg qb-mode" role="group" aria-label="Show questions with" hidden><button type="button" data-mode="and">All the tags</button><button type="button" data-mode="or">Any of the tags</button></div>
-            <div id="qb-row" class="qb-row"></div>
-            <p id="qb-none" class="st-none" hidden></p>
-            <div id="qb-grip" class="qb-grip" role="separator" aria-orientation="horizontal" aria-label="Height of the question bank: drag, or use the arrow keys" aria-valuemin="280" aria-valuemax="2400" tabindex="0" title="Drag to make this taller or shorter"></div>
+          <!-- Make a question: drawn by questions.js -->
+          <section id="qmaker" class="card qmaker" aria-labelledby="qm-h">
+            <div class="card-top"><h2 id="qm-h">Make a question</h2><span id="qm-n" class="count-badge"></span></div>
+            <div id="qm" class="qm"></div>
           </section>
 
-          <section id="qkeep" class="card qkeep" aria-labelledby="qk-h">
-            <div class="card-top"><h2 id="qk-h">Skill-check problems</h2><span id="qk-n" class="count-badge"></span></div>
-            <p class="muted card-note">Problems you marked with the Skill check tool, newest first. Add the ones worth practising again to your question bank, or discard them. Discarding only takes a problem off this list: it stays in the classroom's Skills.</p>
-            <div id="qk-body" class="qk-body"></div>
-            <p id="qk-none" class="muted" hidden>Nothing to look through. New skill-check problems show up here.</p>
-          </section>
-
-          <section id="maker" class="card maker" aria-labelledby="mk-h">
-            <div class="card-top"><h2 id="mk-h">Make a resource</h2>
-              <div id="mk-acts" class="mk-acts" hidden>
-                <button id="mk-add-page" type="button" class="chip">Add page</button>
-                <button id="mk-add-text" type="button" class="chip">Add text box</button>
-                <button id="mk-paste" type="button" class="chip" disabled title="Paste a question or text box you copied (Ctrl+V)">Paste</button>
-                <button id="mk-save" type="button" class="btn">Save as PDF</button>
-                <div class="more"><button type="button" class="more-btn" aria-label="More" title="More" aria-haspopup="menu">⋯</button><div class="more-menu" role="menu" hidden>
-                  <button id="mk-rename" type="button" class="more-item" role="menuitem">Rename</button>
-                  <button id="mk-discard" type="button" class="more-item danger" role="menuitem">Discard this resource</button>
-                </div></div>
-              </div>
-            </div>
-            <div id="mk-start" class="mk-start"><button id="mk-new" type="button" class="btn">Make new resource</button></div>
-            <div id="mk-pages" class="mk-pages" hidden></div>
-          </section>
         </article>
 
         <article id="tags-view" class="page-view" hidden>
@@ -581,8 +550,8 @@
         <div class="set-grid set-stu">
           <span class="set-l">Tool</span>
           <div class="set-seg" id="cg-stu-tool" role="group" aria-label="Their tool"></div>
-          <span class="set-l">Colour</span>
-          <div id="cg-stu-color" class="swatches small" role="group" aria-label="Their pen colour"></div>
+          <span class="set-l">Color</span>
+          <div id="cg-stu-color" class="swatches small" role="group" aria-label="Their pen color"></div>
           <span class="set-l">Thickness</span>
           <div class="set-seg" id="cg-stu-size" role="group" aria-label="Their pen thickness"></div>
           <span class="set-l">Together</span>
@@ -600,7 +569,7 @@
       <section class="cg-sec">
         <h3>Skill checks</h3>
         <label class="toggle"><input type="checkbox" id="cg-show-checks"> Show my skill checks to the student</label>
-        <p class="muted card-note">Off, they see nothing: no grey box, no flash, no praise. You can also switch this in the Skill check window on a whiteboard.</p>
+        <p class="muted card-note">Off, they see nothing: no gray box, no flash, no praise. You can also switch this in the Skill check window on a whiteboard.</p>
         <label class="toggle"><input type="checkbox" id="cg-praise"> Praise correct steps with a word, picked at random</label>
         <ul id="cg-phrases" class="tag-chips set-phrases"></ul>
         <form id="cg-phrase-add" class="add-action">
@@ -623,7 +592,7 @@
       <section class="cg-sec">
         <h3>Times-table cards</h3>
         <label class="cg-num">The heat map shows the last <input id="cg-fact-days" type="number" min="1" max="30" step="1" inputmode="numeric" aria-label="Sessions in the heat map"> sessions</label>
-        <p class="muted card-note">A session is a day you practised times-table cards in this classroom.</p>
+        <p class="muted card-note">A session is a day you practiced times-table cards in this classroom.</p>
       </section>
       <div class="cg-foot">
         <button id="cg-main" type="button" class="link-btn">Start again from my main Settings</button>
@@ -631,12 +600,12 @@
       </div>
     </div>
   </dialog>
-  <!-- Every quote of the day, with the teacher's favourites (from the quote on Home) -->
+  <!-- Every quote of the day, with the teacher's favorites (from the quote on Home) -->
   <dialog id="qt-dlg" class="sk-dlg qt-dlg" aria-labelledby="qt-title">
     <div class="pv-head"><h2 id="qt-title">Quotes</h2>
       <div id="qt-view" class="pv-select" role="group" aria-label="Which quotes">
         <button type="button" class="seg" data-view="all" aria-pressed="true">All <span id="qt-n-all"></span></button>
-        <button type="button" class="seg" data-view="fav" aria-pressed="false">Favourites <span id="qt-n-fav"></span></button>
+        <button type="button" class="seg" data-view="fav" aria-pressed="false">Favorites <span id="qt-n-fav"></span></button>
       </div>
       <button id="qt-close" type="button" class="x" aria-label="Close">×</button></div>
     <div class="qt-tools"><input id="qt-search" class="search" type="search" list="qt-people" placeholder="Search words, people or sources" aria-label="Search quotes" autocomplete="off"><button id="qt-today" type="button" class="chip">Today</button></div>
@@ -730,6 +699,7 @@
   <script src="mathkit.js?v=47"></script>
   <script src="mathedit.js?v=47"></script>
   <script src="widgets.js?v=47"></script>
+  <script src="questions.js?v=47"></script>
   <script src="classroom.js?v=47"></script>
   <script src="tags.js?v=47"></script>
   <script src="math-days.js?v=47"></script>
