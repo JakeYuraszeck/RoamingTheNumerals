@@ -1879,6 +1879,7 @@
       pdf: cleanPdf(o.pdf, srcs.length), bc: typeof o.bc === 'string' && /^#[0-9a-f]{6}$/i.test(o.bc) ? o.bc : undefined,
       ly: o.ly ? cleanLy(o.ly) : undefined,
       ...lvKc(o),
+      ...(o.nb ? { nb: 1 } : {}),       // no border: words and math from a question, written on the board as it were
       // The file each page came from (the teacher page's ref), so deleting a file can take its pages off the board.
       refs: Array.isArray(o.refs) && o.refs.length === srcs.length && o.refs.some(r => typeof r === 'string') ? o.refs.map(r => (typeof r === 'string' ? r.slice(0, 400) : null)) : undefined,
     };
@@ -1912,6 +1913,7 @@
   }
   // A thin border in one of the brand's colors, a different one for each picture and web window.
   function drawBorder(c, im) {
+    if (im.nb && !(c === ctx && imgSel === im.id)) return;
     const bw = c === ctx ? 2.5 / cam.z : 3;
     c.save();
     c.globalAlpha = 0.6;
@@ -4610,6 +4612,47 @@
     imgSel = im.id;
     wgSetCur(im.id);
     dirty = true;
+  }
+  // A question from the Library's Question bank (questions.js), one version of it: { w, h (its sheet's size), parts:
+  // pictures { src, x, y, w, h } (its words and math, with no border) and graphs { st, k, x, y, w, h, lock } }, laid
+  // out as on its sheet, a quarter bigger (its words the size of the board's), centered where it was dropped (or in
+  // the middle of the view). One undo takes it all off.
+  function qAdd(q, at) {
+    if (!role.host || shareSid || !q || !Array.isArray(q.parts) || !q.parts.length) return;
+    closePops();
+    const va = visibleArea(), tv = visibleView(), W0 = Math.max(1, +q.w || 1), H0 = Math.max(1, +q.h || 1);
+    const s = 1.25 * Math.min(1, va.w * 0.9 / (W0 * 1.25), PAGE_W * 0.95 / (W0 * 1.25), PAGE_H * 0.95 / (H0 * 1.25));
+    const c = at || [tv.x + tv.w / 2, tv.y + tv.h / 2];
+    const x0 = clamp(c[0] - W0 * s / 2, 0, Math.max(0, PAGE_W - W0 * s)), y0 = clamp(c[1] - H0 * s / 2, 0, Math.max(0, PAGE_H - H0 * s));
+    const added = [];
+    for (const p of q.parts) {
+      const base = { id: 'T:' + randCode(8), by: 'T', pg: page.cur, ly: curLayer() || undefined,
+        x: r2(x0 + (+p.x || 0) * s), y: r2(y0 + (+p.y || 0) * s), w: r2(Math.max(2, +p.w || 2) * s), h: r2(Math.max(2, +p.h || 2) * s), cur: 0, view: null };
+      let im = null;
+      if (typeof p.src === 'string' && SRC_RE.test(p.src)) im = { ...base, srcs: [p.src], nb: 1 };
+      else if (p.st && window.RTNWidgets) {
+        const cl = WGG().clean({ type: 'graph', k: clamp((+p.k || 1) * s, 0.05, 50), st: p.st });
+        if (!cl) continue;
+        cl.st.v.sx *= s; cl.st.v.sy *= s;
+        cl.st.loc = 'panel';
+        if (p.lock) cl.st.lock = true;
+        im = { ...base, srcs: [], wg: cl, bc: nextBorder() };
+      }
+      if (!im) continue;
+      stampLv(im);
+      images.set(im.id, im);
+      imgNet.put(im);
+      added.push(im.id);
+    }
+    if (!added.length) return;
+    pushUndo({ type: 'imgs', before: added.map(id => ({ id, im: null })), after: added.map(imgSnap) });
+    saveImages();
+    imgsChanged();
+    setTool('win');
+    clearSel();
+    imgSel = added[0];
+    dirty = true;
+    toast('Added. Its words and math are pictures, and its graphs are graphs: move each, or Undo to take it all off.', 5000);
   }
   // From Saved graphs, in place of a graph on the board (a graph for a graph, a calculator for a calculator): it keeps
   // its place and size, and the view scales to it. Undo puts the old one back.
@@ -9969,6 +10012,8 @@
       // them (at a point on the screen, or in the middle), or one put in place of a graph on the board (undo puts it back).
       wgGet(id) { const im = images.get(id); return isGraph(im) ? { k: im.wg.k, w: im.w, h: im.h, st: wgCopy(im.wg).st } : null; },
       wgAddSaved(sv, clientX, clientY) { wgFromSaved(sv, clientX == null ? null : toWorld(clientX - cvL, clientY - cvT)); },
+      // A version of a question from the Question bank (questions.js boardParts): where it was dropped, or in view.
+      addQuestion(q, clientX, clientY) { qAdd(q, clientX == null ? null : toWorld(clientX - cvL, clientY - cvT)); },
       wgReplace(id, sv) { return wgReplace(id, sv); },
       wgLoc(id, loc) { wgLoc(images.get(id), loc); },
       wgSliderWin(id, on) { wgSliderWin(images.get(id), !!on); },

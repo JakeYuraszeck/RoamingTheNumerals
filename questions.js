@@ -19,7 +19,7 @@
  * Math in a text box can go in a graph as a line (Graph it, or + From the math in the graph's panel): the line follows
  * the math as it changes, and picks the same branches, until the line is changed itself.
  *
- * Kept in Classroom Data/questions.json: { v: 1, questions: [{ id, name, created, updated, h, vars, items }] }
+ * Kept in Classroom Data/questions.json: { v: 1, questions: [{ id, name, tags, created, updated, h, vars, items }] }
  *   vars:  [{ n (the letter), set: Z N R C, iv: where its values come from, in interval notation ('[-10, 0) ∪ (0, 10]') }
  *          or, dependent, { n, f: the math it equals }]
  *   items: a text box { id, k: 't', x, y, w, fs, al (c, r: lines centered or to the right), runs: ['text', { m: math, id }] }
@@ -28,7 +28,10 @@
  *          a graph    { id, k: 'g', x, y, w, h, still (1: a picture), wg (the graph's own state, as on the board),
  *                       links ({ line id: the id of the math it follows }) }
  *
- *   window.RTNQuestions.mount(box, { load, save, ask, askText, toast, count })
+ * Questions can have tags, and a board's Library (teach.js) finds them by name or tag, makes a version, and puts it
+ * on the board: version(q, m) makes one, view(ver, width) shows it, boardParts(ver) is what the board takes.
+ *
+ *   window.RTNQuestions.mount(box, { load, save, ask, askText, toast, count, tags (get, set) -> a tag box })
  */
 (() => {
   'use strict';
@@ -177,6 +180,11 @@
   // a(x + 1), with a a variable, is a times (x + 1), not a function.
   function calls(n, env) {
     if (!n || typeof n !== 'object') return n;
+    // a(x - h)^2 with a a variable is a times (x - h)^2, not (a(x - h))^2.
+    if ((n.t === 'pow' || n.t === 'fact') && n.a && n.a.t === 'call' && env.vals.has(n.a.n) && n.a.args.length === 1) {
+      const inner = { ...n, a: { t: 'paren', a: calls(n.a.args[0], env) }, ...(n.t === 'pow' ? { b: calls(n.b, env) } : {}) };
+      return { t: 'mul', a: { t: 'var', n: n.a.n }, b: inner, imp: true };
+    }
     if (n.t === 'call' && env.vals.has(n.n)) {
       const inner = n.args.length === 1 ? { t: 'paren', a: calls(n.args[0], env) } : { t: 'tuple', items: n.args.map(c => calls(c, env)) };
       return { t: 'mul', a: { t: 'var', n: n.n }, b: inner, imp: true };
@@ -917,6 +925,12 @@
     const now = Date.now();
     const out = { id: /^[a-z0-9]{4,16}$/.test(q.id) ? q.id : uid(), name: String(q.name || 'Question').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Question',
       created: fin(q.created, now), updated: fin(q.updated, now), h: clamp(fin(q.h, 360), 160, 2000), vars: [], items: [] };
+    const tags = [];
+    for (const t of Array.isArray(q.tags) ? q.tags : []) {
+      const v = typeof t === 'string' ? t.replace(/\s+/g, ' ').trim().slice(0, 40) : '';
+      if (v && !tags.some(x => x.toLowerCase() === v.toLowerCase()) && tags.length < 30) tags.push(v);
+    }
+    if (tags.length) out.tags = tags;
     const seen = new Set();
     for (const v of Array.isArray(q.vars) ? q.vars : []) if (v && NAME.test(v.n) && !seen.has(v.n)) { seen.add(v.n); out.vars.push(cleanVar(v)); }
     for (const it of Array.isArray(q.items) ? q.items : []) {
@@ -935,6 +949,223 @@
       }
     }
     return out;
+  }
+
+  // ---------- one version of a question (here, and in a board's Library) ----------
+  // The values each letter has (m: kept from last time, until a range changes; a new Map is new numbers). Each after
+  // the ones it uses, picked again when their values change; a dependent one is worked out from those values.
+  function sampleIn(q, m) {
+    const { list, stuck } = varOrder(q.vars), sc = {}, got = new Map(), cx = q.vars.some(v => v.set === 'C');
+    for (const v of list) {
+      const uses = varUses(v).filter(n => got.has(n));
+      const k = defKey(v) + uses.map(n => '|' + n + '=' + JSON.stringify(got.get(n))).join(''), had = m.get(v.n);
+      if (!had || had.k !== k || !had.v) {
+        let x = null;
+        if (isDep(v)) { const r = calcNode(v.f, { vals: got, cx }); x = r && isV(r) ? r.v : null; } else x = pick(v, sc);
+        m.set(v.n, { k, v: x });
+      }
+      const x = m.get(v.n).v;
+      if (x) { got.set(v.n, x); sc[v.n] = numOf(x); }
+    }
+    for (const n of stuck) m.set(n, { k: '', v: null });
+    for (const n of [...m.keys()]) if (n !== '#' && !q.vars.some(v => v.n === n)) m.delete(n);
+    // And how the trees' branches are picked (the same until New numbers).
+    if (!m.has('#')) m.set('#', { seed: Math.floor(Math.random() * 4294967296) });
+    return m;
+  }
+  function envIn(q, m) {
+    sampleIn(q, m);
+    const vals = new Map();
+    for (const [n, e] of m) if (n !== '#' && e.v) vals.set(n, e.v);
+    return { vals, cx: q.vars.some(v => v.set === 'C'), seed: m.get('#').seed };
+  }
+  // The math with this id in a text box: { it (the text box), r (the run), k (where it is in the runs) }.
+  function runIn(q, id) {
+    if (!q || !id) return null;
+    for (const it of q.items) if (it.k === 't') { const k = it.runs.findIndex(r => typeof r === 'object' && r.id === id); if (k >= 0) return { it, r: it.runs[k], k }; }
+    return null;
+  }
+  // A graph's state with its lines' values put in (a line following math picks the same branches as its math).
+  function filledSt(q, it, env) {
+    const st = JSON.parse(JSON.stringify(it.wg.st));
+    st.loc = 'panel';
+    st.ex.forEach((e, k) => {
+      if (e.fd) return;
+      const src = it.links && it.links[e.id] ? runIn(q, it.links[e.id]) : null;
+      e.s = fill(e.s, env, true, src ? src.it.id + ':' + src.k : it.id + ':g' + k);
+    });
+    return st;
+  }
+  const mathKey = (it, k) => it.id + ':' + k;
+  // One version: { vals: [[letter as math, value as math] or [letter, null] (no value fits)], h, items: text boxes with
+  // their math filled in ({ m }), graphs with their lines filled in ({ st, k: the graph's scale }) }.
+  function version(q, m) {
+    const env = envIn(q, m);
+    return {
+      name: q.name, h: q.h,
+      vals: q.vars.map(v => { const x = env.vals.get(v.n); return [asMath(v.n), x ? serVal(x).s : null]; }),
+      items: q.items.map(it => (it.k === 't'
+        ? { k: 't', x: it.x, y: it.y, w: it.w, fs: it.fs, al: it.al || '', runs: it.runs.map((r, k) => (typeof r === 'string' ? r : { m: fill(r.m, env, false, mathKey(it, k)) })) }
+        : { k: 'g', x: it.x, y: it.y, w: it.w, h: it.h, still: it.still, kg: it.wg.k, st: filledSt(q, it, env) })),
+    };
+  }
+  // A graph of a version, ready to draw (letters that aren't variables become sliders).
+  function verIm(g, id) {
+    const im = { id, x: 0, y: 0, w: g.w, h: g.h, wg: { type: 'graph', k: g.kg, st: JSON.parse(JSON.stringify(g.st)) } };
+    G.rt(im);
+    G.addSliders(im);
+    return im;
+  }
+  // A text box of a version drawn as a picture, laid out as the page lays it out (words wrap at the box's width; math
+  // sits on the line; each line left, centered or right). x, y, w, h: where on the sheet (the whole box); k: pixels for
+  // each of its pixels. Its words are in the board's text font, so it reads as if written there.
+  const TEXT_FONT = '"Times New Roman", Times, serif', PAD_X = 6, PAD_Y = 2;
+  function textLay(t) {
+    const meas = document.createElement('canvas').getContext('2d'), fs = t.fs;
+    meas.font = `${fs}px ${TEXT_FONT}`;
+    const L = fs * 1.4, A = fs * 0.891, D = fs * 0.216, half = (L - A - D) / 2;
+    // Pieces: words, spaces, math (boxes), line breaks.
+    const bits = [];
+    for (const r of t.runs) {
+      if (typeof r !== 'string') {
+        const box = M.mathBox(r.m, meas, fs), px = Math.round(fs * 0.16), py = Math.round(fs * 0.1);
+        const a = Math.max(box.a, fs * 0.72), d = Math.max(box.d, fs * 0.24);
+        bits.push({ k: 'm', box, w: Math.ceil(box.w + px * 2), up: Math.ceil(py + a), dn: Math.ceil(d + py), px });
+        meas.font = `${fs}px ${TEXT_FONT}`;
+        continue;
+      }
+      for (const p of r.replace(/\u200b/g, '').split(/(\n| +)/)) {
+        if (!p) continue;
+        if (p === '\n') bits.push({ k: 'br' });
+        else if (p[0] === ' ') bits.push({ k: 's', t: p, w: meas.measureText(p).width });
+        else bits.push({ k: 'w', t: p, w: meas.measureText(p).width });
+      }
+    }
+    // Lines: as much as fits; a word too long for a line on its own breaks anywhere.
+    const W = Math.max(10, t.w - PAD_X * 2), lines = [];
+    let line = [], lw = 0;
+    const end = () => { while (line.length && line[line.length - 1].k === 's') line.pop(); lines.push(line); line = []; lw = 0; };
+    for (const b of bits) {
+      if (b.k === 'br') { end(); continue; }
+      if (b.k === 's') { if (line.length) { line.push(b); lw += b.w; } continue; }
+      if (lw + b.w > W + 0.5 && line.length) end();
+      if (b.k === 'w' && b.w > W) {
+        let s = '';
+        for (const ch of b.t) {
+          if (meas.measureText(s + ch).width > W && s) { line.push({ k: 'w', t: s, w: meas.measureText(s).width }); end(); s = ''; }
+          s += ch;
+        }
+        b.t = s; b.w = meas.measureText(s).width;
+      }
+      line.push(b); lw += b.w;
+    }
+    if (line.length || !lines.length) end();
+    let y = PAD_Y, x0 = Infinity, x1 = -Infinity;
+    const laid = lines.map(ln => {
+      const up = Math.max(A + half, ...ln.filter(b => b.k === 'm').map(b => b.up)), dn = Math.max(D + half, ...ln.filter(b => b.k === 'm').map(b => b.dn));
+      const w = ln.reduce((n, b) => n + b.w, 0), x = PAD_X + (t.al === 'c' ? (W - w) / 2 : t.al === 'r' ? W - w : 0);
+      if (ln.length) { x0 = Math.min(x0, x); x1 = Math.max(x1, x + w); }
+      const o = { ln, base: y + up, x };
+      y += up + dn;
+      return o;
+    });
+    if (x0 > x1) { x0 = PAD_X; x1 = PAD_X + 1; }
+    // ink: from the first word's left to the longest line's right (with a little room).
+    return { laid, fs, H: Math.ceil(y + PAD_Y), x0: Math.max(0, Math.floor(x0 - PAD_X)), x1: Math.min(t.w, Math.ceil(x1 + PAD_X)) };
+  }
+  function textPic(t, k) {
+    const lay = textLay(t), fs = lay.fs, w = lay.x1 - lay.x0, H = lay.H, sc = Math.min(k, 2000 / Math.max(w, H));
+    const cv = document.createElement('canvas');
+    cv.width = Math.max(1, Math.round(w * sc)); cv.height = Math.max(1, Math.round(H * sc));
+    const c = cv.getContext('2d');
+    c.setTransform(sc, 0, 0, sc, -lay.x0 * sc, 0);
+    c.fillStyle = INK; c.strokeStyle = INK;
+    for (const { ln, base, x: lx } of lay.laid) {
+      let x = lx;
+      for (const b of ln) {
+        if (b.k === 'w') { c.font = `${fs}px ${TEXT_FONT}`; c.textBaseline = 'alphabetic'; c.fillStyle = INK; c.fillText(b.t, x, base); }
+        else if (b.k === 'm') { c.save(); c.fillStyle = INK; c.strokeStyle = INK; b.box.draw(c, x + b.px, base); c.restore(); }
+        x += b.w;
+      }
+    }
+    return { src: cv.toDataURL('image/png'), x: t.x + lay.x0, y: t.y, w, h: H };
+  }
+  // Where a still graph's grid is, in it (the rest of it is not shown).
+  const gridOf = im => G.geom(im, null, GO).graph;
+  // What of a version shows, on its sheet: [x0, y0, x1, y1].
+  function verBounds(ver) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    const take = (a, b, c, d) => { x0 = Math.min(x0, a); y0 = Math.min(y0, b); x1 = Math.max(x1, c); y1 = Math.max(y1, d); };
+    for (const it of ver.items) {
+      if (it.k === 't') { if (!it.runs.length) continue; const l = textLay(it); take(it.x + l.x0, it.y, it.x + l.x1, it.y + l.H); }
+      else if (it.still && G) { const [gx, gy, gw, gh] = gridOf(verIm(it, 'qb-b')); take(it.x + gx, it.y + gy, it.x + gx + gw, it.y + gy + gh); }
+      else take(it.x, it.y, it.x + it.w, it.y + it.h);
+    }
+    return x0 > x1 ? [0, 0, SHEET_W, ver.h] : [x0, y0, x1, y1];
+  }
+  // A version as the board takes it: { w, h (its size), parts: pictures { src, x, y, w, h } (its text boxes, just
+  // their words and math) and graphs { st, k, x, y, w, h, lock (a still picture: the student can't move it) } },
+  // measured from its top left.
+  function boardParts(ver) {
+    const parts = [];
+    for (const it of ver.items) {
+      if (it.k === 't') { if (it.runs.length) parts.push(textPic(it, 3.75)); continue; }
+      if (!G) continue;
+      const im = verIm(it, 'qb-' + parts.length);
+      parts.push({ st: im.wg.st, k: it.kg, x: it.x, y: it.y, w: it.w, h: it.h, lock: !!it.still });
+    }
+    let x0 = Infinity, y0 = Infinity, w = 0, h = 0;
+    for (const p of parts) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); }
+    for (const p of parts) { p.x -= x0; p.y -= y0; w = Math.max(w, p.x + p.w); h = Math.max(h, p.y + p.h); }
+    return { w, h, parts };
+  }
+  // A version shown in a box (width px wide): text boxes as on the sheet, graphs as the question shows them; just
+  // what shows, scaled to fit.
+  function verView(ver, width) {
+    const [bx0, by0, bx1, by1] = verBounds(ver), pad = 4, bw = bx1 - bx0 + pad * 2, bh = by1 - by0 + pad * 2;
+    const k = Math.min(1, width / bw);
+    const sheet = el('div', { class: 'qm-sheet qm-ver-sheet qb-sheet' });
+    sheet.style.width = SHEET_W + 'px'; sheet.style.height = Math.max(ver.h, by1 + pad) + 'px';
+    for (const it of ver.items) {
+      if (it.k === 't') {
+        const node = el('div', { class: 'qi qi-t ro' });
+        node.style.left = it.x + 'px'; node.style.top = it.y + 'px'; node.style.width = it.w + 'px';
+        const div = el('div', { class: 'qi-text' });
+        div.style.fontSize = it.fs + 'px';
+        div.style.textAlign = ALIGN[it.al] || '';
+        putRuns(div, it.runs, r => new MField(r.m, { fs: it.fs, ro: true }).el);
+        node.append(div);
+        sheet.append(node);
+      } else if (G) {
+        // As the question shows it: a still one just its grid, an interactive one with its bar.
+        const node = el('div', { class: 'qi qi-g ro' });
+        node.style.left = it.x + 'px'; node.style.top = it.y + 'px';
+        const im = verIm(it, 'qbv-' + Math.random().toString(36).slice(2, 7)), z = dpr() * k * 1.5;
+        const full = el('canvas');
+        full.width = Math.round(im.w * z); full.height = Math.round(im.h * z);
+        const c = full.getContext('2d');
+        c.setTransform(z, 0, 0, z, 0, 0);
+        G.draw(c, im, { z: 1, ...GO, main: false, still: !!it.still });
+        let out = full, ow = im.w, oh = im.h;
+        if (it.still) {
+          const [gx, gy, gw, gh] = gridOf(im);
+          out = el('canvas');
+          out.width = Math.round(gw * z); out.height = Math.round(gh * z);
+          out.getContext('2d').drawImage(full, gx * z, gy * z, gw * z, gh * z, 0, 0, gw * z, gh * z);
+          ow = gw; oh = gh;
+          node.style.left = it.x + gx + 'px'; node.style.top = it.y + gy + 'px';
+        }
+        out.className = 'qi-cv';
+        out.style.width = ow + 'px'; out.style.height = oh + 'px';
+        node.append(out);
+        sheet.append(node);
+      }
+    }
+    sheet.style.transform = `scale(${k}) translate(${pad - bx0}px, ${pad - by0}px)`;
+    sheet.style.transformOrigin = '0 0';
+    const wrap = el('div', { class: 'qb-ver' }, sheet);
+    wrap.style.width = Math.round(bw * k) + 'px'; wrap.style.height = Math.round(bh * k) + 'px';
+    return wrap;
   }
 
   // ---------- the station ----------
@@ -1004,33 +1235,10 @@
     box.append(listBox, main, side);
 
     // ----- the values each letter has now (kept until its range changes, or New numbers) -----
-    function sampleOf(q) {
+    function envOf(q) {
       let m = S.samples.get(q.id);
       if (!m) S.samples.set(q.id, m = new Map());
-      // Each after the ones its interval uses, picked again when their values change.
-      // A dependent one is worked out from those values.
-      const { list, stuck } = varOrder(q.vars), sc = {}, got = new Map(), cx = q.vars.some(v => v.set === 'C');
-      for (const v of list) {
-        const uses = varUses(v).filter(n => got.has(n));
-        const k = defKey(v) + uses.map(n => '|' + n + '=' + JSON.stringify(got.get(n))).join(''), had = m.get(v.n);
-        if (!had || had.k !== k || !had.v) {
-          let x = null;
-          if (isDep(v)) { const r = calcNode(v.f, { vals: got, cx }); x = r && isV(r) ? r.v : null; } else x = pick(v, sc);
-          m.set(v.n, { k, v: x });
-        }
-        const x = m.get(v.n).v;
-        if (x) { got.set(v.n, x); sc[v.n] = numOf(x); }
-      }
-      for (const n of stuck) m.set(n, { k: '', v: null });
-      for (const n of [...m.keys()]) if (n !== '#' && !q.vars.some(v => v.n === n)) m.delete(n);
-      // And how the trees' branches are picked (the same until New numbers).
-      if (!m.has('#')) m.set('#', { seed: Math.floor(Math.random() * 4294967296) });
-      return m;
-    }
-    function envOf(q) {
-      const m = sampleOf(q), vals = new Map();
-      for (const [n, e] of m) if (n !== '#' && e.v) vals.set(n, e.v);
-      return { vals, cx: q.vars.some(v => v.set === 'C'), seed: m.get('#').seed };
+      return envIn(q, m);
     }
 
     // ----- the list of questions -----
@@ -1041,7 +1249,8 @@
       const ul = el('ul', { class: 'qm-qs' });
       for (const q of [...S.qs].sort((a, b) => b.updated - a.updated)) {
         const b = el('button', { type: 'button', class: 'qm-q', 'aria-current': q === S.cur ? 'true' : null }, el('span', { class: 'qm-q-name' }, q.name),
-          el('span', { class: 'qm-q-when' }, new Date(q.updated).toLocaleDateString([], { month: 'short', day: 'numeric' })));
+          el('span', { class: 'qm-q-when' }, new Date(q.updated).toLocaleDateString([], { month: 'short', day: 'numeric' })),
+          q.tags ? el('span', { class: 'qm-q-tags' }, q.tags.join(' · ')) : null);
         b.addEventListener('click', () => openQ(q));
         ul.append(el('li', {}, b));
       }
@@ -1092,6 +1301,8 @@
         openQ([...S.qs].sort((a, b) => b.updated - a.updated)[0] || null);
       });
       const head = el('div', { class: 'qm-head' }, name, copy, del);
+      // Its tags (the app's own tag box: the same tags as resources), for finding it from a board's Library.
+      const tags = store.tags ? el('div', { class: 'qm-tags' }, store.tags(() => q.tags || [], v => { if (v.length) q.tags = v; else delete q.tags; touch(); drawList(); })) : null;
 
       // The tools: a text box (click on the sheet), math in a text box, a graph; and a text box's size.
       const tText = el('button', { type: 'button', class: 'chip qm-tool', 'aria-pressed': 'false', title: 'Then click on the sheet where it goes' }, 'T  Text box');
@@ -1155,7 +1366,7 @@
         el('div', { class: 'qm-ver-top' }, el('h3', {}, 'One version'), vals, again),
         el('div', { class: 'qm-sheet-wrap' }, verBox));
 
-      main.replaceChildren(head, tools, wrapS, ver);
+      main.replaceChildren(head, ...(tags ? [tags] : []), tools, wrapS, ver);
       drawSheet();
       preview(true);
     }
@@ -1523,11 +1734,7 @@
       return it;
     }
     // ----- math in a text box, as a graph's line: the line follows the math (changing one changes the other's graph) -----
-    function runOf(q, id) {
-      if (!q || !id) return null;
-      for (const it of q.items) if (it.k === 't') { const k = it.runs.findIndex(r => typeof r === 'object' && r.id === id); if (k >= 0) return { it, r: it.runs[k], k }; }
-      return null;
-    }
+    const runOf = runIn;
     // Lines follow their math. (Math taken away for now leaves its line as it was, still following, for an undo.)
     function followMath() {
       const q = S.cur;
@@ -1584,14 +1791,8 @@
     // The graph as it is drawn: its lines with the values put in (letters that aren't variables become sliders), its
     // view shared (moving around it moves the question's), or a copy of it (for one version).
     function shownIm(it, env, own) {
-      const st = JSON.parse(JSON.stringify(it.wg.st));
-      st.loc = 'panel';
+      const st = filledSt(S.cur, it, env);
       st.v = own ? { ...it.wg.st.v } : it.wg.st.v;
-      st.ex.forEach((e, k) => {
-        if (e.fd) return;
-        const src = it.links && it.links[e.id] ? runOf(S.cur, it.links[e.id]) : null;     // the same branches as its math
-        e.s = fill(e.s, env, true, src ? src.it.id + ':' + src.k : it.id + ':g' + k);
-      });
       const im = { id: 'qm-' + it.id + (own ? '-v' : ''), x: 0, y: 0, w: it.w, h: it.h, wg: { ...it.wg, st } };
       G.rt(im);
       G.addSliders(im);
@@ -1685,7 +1886,7 @@
           const div = el('div', { class: 'qi-text' });
           div.style.fontSize = it.fs + 'px';
           div.style.textAlign = ALIGN[it.al] || '';
-          putRuns(div, it.runs, r => new MField(fill(r.m, env, false, it.id + ':' + it.runs.indexOf(r)), { fs: it.fs, ro: true }).el);
+          putRuns(div, it.runs, r => new MField(fill(r.m, env, false, mathKey(it, it.runs.indexOf(r))), { fs: it.fs, ro: true }).el);
           node.append(div);
           out.push(node);
         } else if (G) {
@@ -2479,5 +2680,5 @@
     return { refresh() { if (S.cur) { redrawGraphs(); preview(true); } } };
   }
 
-  window.RTNQuestions = { mount, _: { fill, pick, serVal, settle, chances, varLetters } };
+  window.RTNQuestions = { mount, clean: cleanQ, version, boardParts, view: verView, _: { fill, pick, serVal, settle, chances, varLetters } };
 })();

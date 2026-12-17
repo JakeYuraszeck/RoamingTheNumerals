@@ -644,7 +644,7 @@
     if (qmaker) { qmaker.refresh(); return; }
     if (!window.RTNQuestions || !data) return;
     qmaker = window.RTNQuestions.mount($('#qm'), { load: () => readJson(data, 'questions.json', null), save: o => writeJson(data, 'questions.json', o),
-      ask, askText, toast, count: $('#qm-n') });
+      ask, askText, toast, count: $('#qm-n'), tags: (get, set) => tagInput(get, set, { label: 'Add a tag to this question' }) });
   }
   function showTags() { showPage('tags-view', { tags: '' }); tagsCounted = false; renderTagsPage(); }
   // Classrooms, from the rail: the first classroom in the list (the one used most lately).
@@ -1451,8 +1451,8 @@
     refreshTodos();
   }
 
-  // The Library on the board: your resources, this classroom's files, and your question bank (blank for now), one at
-  // a time (picked at the top). Clicking anything opens its preview first, with Add to the board and Delete; dragging
+  // The Library on the board: your resources, this classroom's files, and your question bank, one at a time (picked
+  // at the top). Clicking anything opens its preview first, with Add to the board and Delete; dragging
   // one onto the board still drops it there. A lesson board has no classroom, so no Files.
   let boardCanvas = null;                  // the canvas open on the board
   function buildLibrary(L) {
@@ -1466,13 +1466,69 @@
       '<label class="toggle small-toggle rp-only"><input type="checkbox"> Only this whiteboard</label>');
     let tab = localStorage.getItem('rtn-teach-lib-tab') || 'res';
     if (!tabs.some(([k]) => k === tab)) tab = 'res';
+    const qb = mountQBank($('[data-sec="qb"]', panel));
     const show = () => {
       for (const b of $$('.lib-tabs button', panel)) b.setAttribute('aria-pressed', String(b.dataset.tab === tab));
       for (const s of $$('.lib-sec', panel)) s.hidden = s.dataset.sec !== tab;
+      if (tab === 'qb' && !panel.hidden) qb.load();          // questions made in Resources since
     };
     for (const b of $$('.lib-tabs button', panel)) b.addEventListener('click', () => { tab = b.dataset.tab; localStorage.setItem('rtn-teach-lib-tab', tab); show(); });
+    new MutationObserver(() => { if (!panel.hidden) show(); }).observe(panel, { attributes: true, attributeFilter: ['hidden'] });
     show();
     return { panel, setOpen };
+  }
+  // The Question bank: the questions made in Resources (Make a question), found by name or tag. Picking one shows one
+  // version of it (New numbers makes another); Add to the board, or dragging it there, puts that version on the board
+  // with its numbers fixed: its words and math as pictures, its graphs as the board's own graphs.
+  const QB_TYPE = 'application/x-rtn-question';
+  let qbDrag = null;                       // the version being dragged onto the board, as the board takes it
+  function mountQBank(sec) {
+    const Q = window.RTNQuestions;
+    sec.innerHTML = `<input class="search rp-q" type="search" placeholder="Search by name or tag…" autocomplete="off" aria-label="Search your questions">
+      <div class="qb-list"></div><div class="qb-one" hidden></div>`;
+    const find = $('.rp-q', sec), list = $('.qb-list', sec), one = $('.qb-one', sec);
+    let qs = [], cur = null, m = null;
+    async function load() {
+      const j = Q && data ? await readJson(data, 'questions.json', null) : null;
+      qs = (j && Array.isArray(j.questions) ? j.questions : []).map(Q.clean).filter(Boolean);
+      if (cur) cur = qs.find(x => x.id === cur.id) || null;
+      draw();
+    }
+    // Every word typed is in its name or one of its tags.
+    const hit = (x, words) => words.every(w => x.name.toLowerCase().includes(w) || (x.tags || []).some(t => t.toLowerCase().includes(w)));
+    function draw() {
+      if (cur) { drawOne(); return; }
+      one.hidden = true; list.hidden = false; find.hidden = !qs.length;
+      if (!qs.length) { list.replaceChildren(el('p', { class: 'muted rp-none' }, 'No questions yet. Make them in Resources, under Make a question.')); return; }
+      const words = find.value.toLowerCase().split(/\s+/).filter(Boolean);
+      const hits = qs.filter(x => hit(x, words)).sort((a, b) => b.updated - a.updated);
+      if (!hits.length) { list.replaceChildren(el('p', { class: 'muted rp-empty' }, 'Nothing matches.')); return; }
+      const tagsOf = x => elWith('span', { class: 'qb-tags' }, ...x.tags.map(t => el('span', { class: 'qb-tag' }, t)));
+      list.replaceChildren(elWith('ul', { class: 'qb-qs' }, ...hits.map(x => {
+        const b = elWith('button', { type: 'button', class: 'qb-q' }, el('span', { class: 'qb-name' }, x.name));
+        if (x.tags) b.append(tagsOf(x));
+        b.addEventListener('click', () => { cur = x; m = new Map(); draw(); });
+        return elWith('li', {}, b);
+      })));
+    }
+    function drawOne() {
+      list.hidden = true; find.hidden = true; one.hidden = false;
+      const ver = Q.version(cur, m);
+      const back = el('button', { type: 'button', class: 'link-btn qb-back' }, '‹ All questions');
+      back.addEventListener('click', () => { cur = null; draw(); find.focus(); });
+      const card = elWith('div', { class: 'qb-card', draggable: 'true', title: 'Drag it onto the board' }, Q.view(ver, Math.max(200, (sec.clientWidth || 300) - 18)));
+      card.addEventListener('dragstart', e => { qbDrag = Q.boardParts(ver); e.dataTransfer.setData(QB_TYPE, cur.id); e.dataTransfer.effectAllowed = 'copy'; });
+      const again = el('button', { type: 'button', class: 'chip' }, 'New numbers');
+      again.addEventListener('click', () => { m = new Map(); drawOne(); });
+      const add = el('button', { type: 'button', class: 'btn qb-add' }, 'Add to the board');
+      add.addEventListener('click', () => { if (B.addQuestion) B.addQuestion(Q.boardParts(ver)); });
+      one.replaceChildren(back, el('h3', { class: 'qb-title' }, cur.name),
+        cur.tags ? elWith('div', { class: 'qb-tags' }, ...cur.tags.map(t => el('span', { class: 'qb-tag' }, t))) : '',
+        card, elWith('div', { class: 'qb-acts' }, again, add));
+    }
+    find.addEventListener('input', draw);
+    if (!Q) list.replaceChildren(el('p', { class: 'muted rp-none' }, 'The question maker did not load. Reload the page.'));
+    return { load };
   }
   // One library in the Library window, folder by folder.
   function mountLibList(sec, L, id, label, empty, extra = '') {
@@ -1568,16 +1624,17 @@
   // A file dragged from a panel onto the board. Caught first (capture), so the board's own file dropping leaves it alone.
   function wireBoardDrop() {
     addEventListener('dragover', e => {
-      if (!e.dataTransfer || ![...e.dataTransfer.types].some(t => t === RES_TYPE || t === WG_TYPE || t === SG_TYPE)) return;
+      if (!e.dataTransfer || ![...e.dataTransfer.types].some(t => t === RES_TYPE || t === WG_TYPE || t === SG_TYPE || t === QB_TYPE)) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       e.dataTransfer.dropEffect = e.target.closest && e.target.closest('.panel') ? 'none' : 'copy';
     }, true);
     addEventListener('drop', async e => {
-      if (!e.dataTransfer || ![...e.dataTransfer.types].some(t => t === RES_TYPE || t === WG_TYPE || t === SG_TYPE)) return;
+      if (!e.dataTransfer || ![...e.dataTransfer.types].some(t => t === RES_TYPE || t === WG_TYPE || t === SG_TYPE || t === QB_TYPE)) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       if (e.target.closest && e.target.closest('.panel')) return;
+      if ([...e.dataTransfer.types].includes(QB_TYPE)) { if (qbDrag && B.addQuestion) B.addQuestion(qbDrag, e.clientX, e.clientY); qbDrag = null; return; }
       if ([...e.dataTransfer.types].includes(WG_TYPE)) { B.addWidget(String(e.dataTransfer.getData(WG_TYPE)), e.clientX, e.clientY); return; }
       if ([...e.dataTransfer.types].includes(SG_TYPE)) { const it = SG.items.find(q => q.id === e.dataTransfer.getData(SG_TYPE)); if (it) B.wgAddSaved(sgOut(it), e.clientX, e.clientY); return; }
       const [key, id] = String(e.dataTransfer.getData(RES_TYPE)).split('#'), L = libByKey(key), it = L && L.byId(id);
