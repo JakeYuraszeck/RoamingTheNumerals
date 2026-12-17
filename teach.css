@@ -368,13 +368,22 @@ html[data-theme=dark] .auto .tp-ok{color:#6fd09a}html[data-theme=dark] .auto .tp
 .sk-legend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px}
 .sk-legend span::before{content:"";display:inline-block;width:12px;height:12px;margin-right:6px;border-radius:3px;background:var(--k);vertical-align:-1px}
 .sk-cols{display:grid;grid-template-columns:1.4fr 1fr;gap:16px}
-.sk-tag{margin:0 0 8px}
-.sk-tag summary{cursor:pointer;font-weight:700;padding:4px 0}
-.sk-tag .sk-list{margin-top:6px}
 .sk-taglist{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
-.sk-steptag{display:flex;align-items:center;gap:8px;width:100%;font-size:13px}
-.sk-steptag strong{flex:1;min-width:0}
-.sk-steptag span{color:var(--k);font-weight:700}
+/* The graph with its tag filter beside it (below it, when there isn't room). */
+.sk-graph-row{display:flex;flex-wrap:wrap;align-items:flex-start;gap:12px 20px}
+.sk-graph-row .sk-graph{flex:3 1 340px;min-width:0}
+.sk-filters{flex:1 1 160px;min-width:0}
+.sk-filters .sk-sub-head{margin-top:0}
+/* The recent skill checks: a lesson day at a time, newest on the left, scrolling sideways. */
+.sk-recent-head .sk-q{margin-left:auto;width:min(220px,100%);padding:5px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font:inherit;font-size:14px}
+.sk-days{display:flex;gap:0;overflow-x:auto;overscroll-behavior-x:contain;padding:2px 2px 10px;scrollbar-width:thin}
+.sk-day{flex:none;display:flex;flex-direction:column;gap:6px;padding:0 14px}
+.sk-day:first-child{padding-left:0}
+.sk-day+.sk-day{border-left:1px solid var(--line)}
+.sk-day-h{margin:0;font-size:13px;font-weight:700;color:var(--muted)}
+.sk-day-list{display:flex;gap:8px}
+.sk-day-list>li{flex:0 0 160px}
+.sk-days-none{margin:4px 0}
 @media(max-width:760px){.sk-cols{grid-template-columns:1fr}}
 .sk-dlg{width:min(720px,96vw);max-height:90vh;padding:0;border:0;border-radius:14px;box-shadow:0 20px 60px rgba(0,0,0,.3)}
 .sk-dlg::backdrop,.big-pic::backdrop{background:rgba(29,27,46,.55)}
@@ -433,9 +442,7 @@ html[data-theme=dark] .auto .tp-ok{color:#6fd09a}html[data-theme=dark] .auto .tp
 .sk-graph-note{margin:2px 0 0;font-size:13px}
 .sk-sub-head{display:flex;align-items:center;gap:10px;margin:14px 0 6px}
 .sk-sub-head h4{margin:0;margin-right:auto}
-.sk-sort{padding:4px 8px;border:1px solid var(--line);border-radius:6px;font:inherit;font-size:13px;background:var(--card)}
 .sk-filt.on{background:var(--accent);border-color:var(--accent);color:#fff}
-.sk-steptag-pc{min-width:38px;text-align:right;color:var(--muted)!important;font-weight:600!important}
 
 /* Numbered skill checks, in an order you choose */
 .sk-li{position:relative}
