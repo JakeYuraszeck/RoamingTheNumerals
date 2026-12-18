@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  <meta name="description" content="Homework from Roaming the Numerals: the questions, when they're due, and your teacher's comments and grades.">
+  <title>Homework | Roaming the Numerals</title>
+  <link rel="icon" href="favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="32x32" href="Images/favicon-32.png">
+  <link rel="apple-touch-icon" href="Images/apple-touch-icon.png">
+  <link rel="stylesheet" href="homework.css?v=49">
+</head>
+<body class="hw-page">
+  <header class="hw-top">
+    <img class="hw-logo" src="Logo%20and%20Color%20Pallet/Logo-shape.png" alt="" width="400" height="437">
+    <div class="hw-top-t">
+      <p class="hw-kicker">Roaming the Numerals</p>
+      <h1 class="hw-h">Homework</h1>
+    </div>
+    <span id="hw-who" class="hw-who"></span>
+  </header>
+
+  <!-- No link, a link that doesn't work, or homework not set up: a note instead of the page -->
+  <main id="hw-gate" class="hw-gate">
+    <section class="hw-gate-card">
+      <h2 id="hw-gate-h">Opening your homework…</h2>
+      <p id="hw-gate-p" class="hw-muted"></p>
+    </section>
+  </main>
+
+  <div id="hw-app" class="hw-app" hidden>
+    <main class="hw-main">
+      <!-- Every assignment, the newest first -->
+      <section id="hw-list" class="hw-list" aria-labelledby="hw-list-h">
+        <h2 id="hw-list-h" class="hw-sec-h">Your homework</h2>
+        <ul id="hw-sets" class="hw-sets"></ul>
+        <p id="hw-none" class="hw-muted" hidden>No homework yet.</p>
+      </section>
+
+      <!-- One assignment: its questions, one at a time -->
+      <section id="hw-set" class="hw-set" hidden>
+        <button id="hw-back" type="button" class="hw-link">‹ All homework</button>
+        <div class="hw-set-head">
+          <h2 id="hw-set-h" class="hw-set-h"></h2>
+          <p id="hw-set-due" class="hw-due"></p>
+        </div>
+        <p id="hw-set-note" class="hw-note" hidden></p>
+        <div id="hw-set-res" class="hw-res" hidden></div>
+        <ol id="hw-qtabs" class="hw-qtabs" aria-label="Questions"></ol>
+        <article id="hw-q" class="hw-q"></article>
+      </section>
+    </main>
+
+    <!-- Questions for the teacher: beside the work on a wide screen, a drawer at the bottom on a phone -->
+    <aside id="hw-chat" class="hw-chat" aria-labelledby="hw-chat-h">
+      <button id="hw-chat-bar" type="button" class="hw-chat-bar" aria-expanded="false" aria-controls="hw-chat-body">
+        <span id="hw-chat-h">Ask a question</span> <span id="hw-chat-new" class="hw-badge" hidden></span>
+      </button>
+      <div id="hw-chat-body" class="hw-chat-body">
+        <p class="hw-chat-tip">Stuck? Ask here. To point at part of a question, use <b>Highlight</b> or <b>Snip</b> on it.</p>
+        <div id="hw-msgs" class="hw-msgs" aria-live="polite"></div>
+        <form id="hw-send" class="hw-send">
+          <div id="hw-draft" class="hw-draft" hidden></div>
+          <textarea id="hw-text" rows="2" maxlength="2000" placeholder="Type your question…" aria-label="Your question"></textarea>
+          <button type="submit" class="hw-btn">Send</button>
+        </form>
+      </div>
+    </aside>
+  </div>
+
+  <div id="hw-toast" class="hw-toast" role="status" hidden></div>
+
+  <script src="hw-config.js?v=49"></script>
+  <script src="mathkit.js?v=49"></script>
+  <script src="mathedit.js?v=49"></script>
+  <script src="widgets.js?v=49"></script>
+  <script src="questions.js?v=49"></script>
+  <script src="hwdb.js?v=49"></script>
+  <script src="hwui.js?v=49"></script>
+  <script src="homework.js?v=49"></script>
+</body>
+</html>

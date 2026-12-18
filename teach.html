@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gelasio&display=swap">
   <link rel="stylesheet" href="classroom.css?v=49">
   <link rel="stylesheet" href="teach.css?v=49">
+  <link rel="stylesheet" href="homework.css?v=49">
   <script>
     // Light or dark, before anything is drawn (Settings › Appearance). Students' pages are never dark.
     (function () {
@@ -110,6 +111,11 @@
           </div>
           <div class="home-cols">
             <div class="home-col">
+              <!-- Drawn by teach-hw.js: students' questions about their homework, not answered yet -->
+              <section id="hw-home" class="card home-card" aria-labelledby="hw-home-h" hidden>
+                <div class="card-top"><h2 id="hw-home-h">Questions from students</h2><span id="hw-home-n" class="count-badge" hidden></span></div>
+                <div id="hw-home-body"></div>
+              </section>
               <section id="recent" class="card home-card recent" aria-labelledby="recent-h" hidden>
                 <div class="card-top"><h2 id="recent-h">Recent whiteboards</h2>
                   <button id="hello-go" type="button" class="btn hello-go" hidden></button>
@@ -438,6 +444,7 @@
           <div class="cv-go">
             <button id="cv-continue" type="button" class="btn"></button>
             <button id="cv-new" type="button" class="btn btn-outline">New whiteboard</button>
+            <button id="cv-hw" type="button" class="btn btn-outline cv-hw-btn" title="Assignments, grading and the chat: a page of its own">Homework<span id="cv-hw-n" class="hw-badge" hidden></span></button>
           </div>
 
           <section class="card cv-canvases-card">
@@ -500,6 +507,12 @@
             <button id="cv-archive" type="button" class="link-btn"></button>
             <button id="cv-delete" type="button" class="link-btn danger">Delete this classroom</button>
           </div>
+        </article>
+
+        <!-- A classroom's homework (teach-hw.js): a page of its own, apart from the classroom's -->
+        <article id="hw-view" hidden>
+          <button id="hw-back" type="button" class="link-btn">← Back to the classroom</button>
+          <div id="hw-body"></div>
         </article>
 
         <article id="canvas-view" hidden>
@@ -703,6 +716,10 @@
   <script src="classroom.js?v=49"></script>
   <script src="tags.js?v=49"></script>
   <script src="math-days.js?v=49"></script>
+  <script src="hw-config.js?v=49"></script>
+  <script src="hwdb.js?v=49"></script>
+  <script src="hwui.js?v=49"></script>
+  <script src="teach-hw.js?v=49"></script>
   <script src="teach.js?v=49"></script>
 </body>
 </html>
