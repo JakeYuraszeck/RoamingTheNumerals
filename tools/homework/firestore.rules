@@ -1,0 +1,51 @@
+rules_version = '2';
+// Roaming the Numerals homework: who may read and write what (paste into Firestore Database › Rules).
+// Put your own Google email where it says YOUR_EMAIL_HERE: only that account can assign, grade and answer.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function teacher() {
+      return request.auth != null
+        && request.auth.token.email == 'YOUR_EMAIL_HERE'
+        && request.auth.token.email_verified == true;
+    }
+    function there(key) { return exists(/databases/$(database)/documents/hw/$(key)); }
+    function pic(d) { return !('pic' in d) || d.pic == null || (d.pic is string && d.pic.size() < 600000); }
+
+    // A classroom's homework. Its key is long and random, and only the student's homework link has it, so anyone
+    // may open one they know the key of; only the teacher may list them all.
+    match /hw/{key} {
+      allow get: if true;
+      allow list, create, update, delete: if teacher();
+
+      // Assignments: the teacher's.
+      match /sets/{id} {
+        allow read: if true;
+        allow write: if teacher();
+      }
+      // Tries: the student hands them in (never with a grade); the teacher grades them.
+      match /tries/{id} {
+        allow read: if true;
+        allow create: if teacher() || (there(key)
+          && request.resource.data.keys().hasOnly(['set', 'qi', 'vj', 'aj', 'ok', 'pic', 't'])
+          && request.resource.data.set is string && request.resource.data.qi is string
+          && request.resource.data.vj is string && request.resource.data.vj.size() < 380000
+          && request.resource.data.aj is string && request.resource.data.aj.size() < 40000
+          && (request.resource.data.ok == null || request.resource.data.ok is bool)
+          && request.resource.data.t is number
+          && pic(request.resource.data));
+        allow update, delete: if teacher();
+      }
+      // The chat: the student writes their own messages; the teacher writes back and marks them answered.
+      match /chat/{id} {
+        allow read: if true;
+        allow create: if teacher() || (there(key)
+          && request.resource.data.keys().hasOnly(['by', 'text', 'pic', 'quote', 'at', 't', 'open'])
+          && request.resource.data.by == 's' && request.resource.data.open == true
+          && request.resource.data.text is string && request.resource.data.text.size() <= 4000
+          && request.resource.data.t is number
+          && pic(request.resource.data));
+        allow update, delete: if teacher();
+      }
+    }
+  }
+}

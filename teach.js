@@ -186,6 +186,7 @@
     await loadOrder();
     await loadRes();
     checkImport();
+    mountHomework();
     if (!timeOn) { timeOn = true; startTimeKeeping(); }
     // Reopening after a reload: go straight back to the canvas that was open.
     const c = params.get('c'), cz = params.get('canvas');
@@ -193,6 +194,7 @@
       await showClassroom(c);
       if (cz && params.has('open')) openCanvas(c, cz);
       else if (cz) showCanvas(cz);
+      else if (params.has('homework')) showHomework(c);
     } else if (params.get('lesson') && params.has('open')) openLesson(params.get('lesson'));
     else if (params.has('lesson') || params.has('lessons')) showLessons();
     else if (params.has('insights')) showInsights();
@@ -225,6 +227,7 @@
   // ---------- classrooms ----------
   const classrooms = new Map();          // code -> classroom.json contents
   let current = null;                    // the classroom showing
+  let hwT = null;                        // homework (teach-hw.js), once the folder is open
   const classDir = code => dirPath('classrooms', code);
 
   async function loadClassrooms() {
@@ -448,7 +451,8 @@
       b.style.setProperty('--dot', DOTS[[...c.code].reduce((h, ch) => h * 31 + ch.charCodeAt(0) >>> 0, 7) % DOTS.length]);
       b.append(el('span', { class: 'ci-name' }, nameOf(c)));
       if (c.sub) b.append(el('span', { class: 'ci-sub' }, c.sub));
-      b.append(el('span', { class: 'ci-meta' }, `${whenText(c.updated)}${open ? ` · ${open} to-do${open > 1 ? 's' : ''}` : ''}${c.archived ? ' · archived' : ''}`));
+      const asks = hwWaiting(c.code);
+      b.append(el('span', { class: 'ci-meta' }, `${whenText(c.updated)}${open ? ` · ${open} to-do${open > 1 ? 's' : ''}` : ''}${asks ? ` · ${asks} question${asks > 1 ? 's' : ''}` : ''}${c.archived ? ' · archived' : ''}`));
       b.addEventListener('click', () => showClassroom(c.code));
       const more = moreMenu([[c.lastCanvas ? 'Continue the last whiteboard' : 'Start a whiteboard', () => continueClass(c.code)], ['Copy the student link', () => copyLink(c.code)]], `More for ${nameOf(c)}`);
       more.classList.add('ci-more');
@@ -469,9 +473,10 @@
     $('#home').hidden = true;
     $('#settings-view').hidden = true;
     $('#res-view').hidden = $('#tags-view').hidden = $('#class-none').hidden = $('#lessons-view').hidden = $('#insights-view').hidden = true;
-    $('#canvas-view').hidden = true;
+    $('#canvas-view').hidden = $('#hw-view').hidden = true;
     $('#class-view').hidden = false;
     $('#detail').scrollTop = 0;
+    hwBadge();
     $('#cv-name').value = c.name;
     $('#cv-sub').value = c.sub || '';
     $('#cv-code').textContent = `Room ${c.code}`;
@@ -620,7 +625,7 @@
     current = null;
     setUrl({});
     $('#class-view').hidden = true;
-    $('#canvas-view').hidden = true;
+    $('#canvas-view').hidden = $('#hw-view').hidden = true;
     $('#settings-view').hidden = true;
     $('#res-view').hidden = $('#tags-view').hidden = $('#class-none').hidden = $('#lessons-view').hidden = $('#insights-view').hidden = true;
     $('#home').hidden = false;
@@ -633,7 +638,7 @@
   function showPage(id, url) {
     current = null;
     setUrl(url);
-    for (const v of ['home', 'settings-view', 'class-view', 'canvas-view', 'res-view', 'tags-view', 'class-none', 'lessons-view', 'insights-view']) $('#' + v).hidden = v !== id;
+    for (const v of ['home', 'settings-view', 'class-view', 'canvas-view', 'hw-view', 'res-view', 'tags-view', 'class-none', 'lessons-view', 'insights-view']) $('#' + v).hidden = v !== id;
     $('#detail').scrollTop = 0;
     renderList();
   }
@@ -647,6 +652,40 @@
       ask, askText, toast, count: $('#qm-n'), tags: (get, set) => tagInput(get, set, { label: 'Add a tag to this question' }) });
   }
   function showTags() { showPage('tags-view', { tags: '' }); tagsCounted = false; renderTagsPage(); }
+  // ---------- a classroom's Homework page (teach-hw.js): its own page, apart from the classroom's ----------
+  function showHomework(code) {
+    const c = classrooms.get(code);
+    if (!c || !hwT) return;
+    current = c;
+    setUrl({ c: code, homework: '' });
+    for (const v of ['home', 'settings-view', 'class-view', 'canvas-view', 'res-view', 'tags-view', 'class-none', 'lessons-view', 'insights-view']) $('#' + v).hidden = true;
+    $('#hw-view').hidden = false;
+    $('#detail').scrollTop = 0;
+    renderList();
+    hwT.show(code, $('#hw-body'));
+  }
+  // The students' questions not answered yet: on the classroom's Homework button, and beside it in the list.
+  function hwWaiting(code) { return hwT ? hwT.badge(code) : 0; }
+  function hwBadge() {
+    const b = $('#cv-hw-n');
+    if (!b) return;
+    const n = current ? hwWaiting(current.code) : 0;
+    b.hidden = !n;
+    b.textContent = n ? `${n} question${n === 1 ? '' : 's'}` : '';
+  }
+  function mountHomework() {
+    if (hwT || !window.RTNHomeworkTeach) return;
+    hwT = window.RTNHomeworkTeach.mount({
+      classrooms, nameOf, myName, ask, askText, toast, readJson, writeJson,
+      hwDir: async (code, create) => dirIn(await classDir(code), 'homework', create),
+      questions: async () => {
+        const Q = window.RTNQuestions, j = Q ? await readJson(data, 'questions.json', null) : null;
+        return (j && Array.isArray(j.questions) ? j.questions : []).map(Q.clean).filter(Boolean);
+      },
+      open: showHomework,
+      badges: () => { renderList(); hwBadge(); },
+    });
+  }
   // Classrooms, from the rail: the first classroom in the list (the one used most lately).
   function showClassrooms() {
     const first = [...classrooms.values()].filter(c => !c.archived).sort((a, b) => b.updated - a.updated)[0];
@@ -658,7 +697,7 @@
     current = null;
     setUrl({ settings: '' });
     $('#class-view').hidden = true;
-    $('#canvas-view').hidden = true;
+    $('#canvas-view').hidden = $('#hw-view').hidden = true;
     $('#home').hidden = true;
     $('#res-view').hidden = $('#tags-view').hidden = $('#class-none').hidden = $('#lessons-view').hidden = $('#insights-view').hidden = true;
     $('#settings-view').hidden = false;
@@ -754,7 +793,7 @@
     shownCanvas = { id, info };
     setUrl({ c: c.code, canvas: id });
     dropUrls();
-    $('#class-view').hidden = true;
+    $('#class-view').hidden = $('#hw-view').hidden = true;
     $('#canvas-view').hidden = false;
     $('#cz-name').value = info.name || id;
     $('#cz-meta').textContent = `${nameOf(c)} · started ${dateText(info.created || Date.now())} · last used ${whenText(info.updated || Date.now())}`;
@@ -5104,7 +5143,7 @@
     if ($('#dash').hidden) return boardLesson ? 'Lessons' : boardCanvas ? 'Canvases' : null;
     const on = id => !$('#' + id).hidden;
     if (on('home')) return 'Home';
-    if (on('class-view') || on('class-none') || on('canvas-view')) return 'Classrooms';
+    if (on('class-view') || on('class-none') || on('canvas-view') || on('hw-view')) return 'Classrooms';
     if (on('lessons-view')) return 'Lessons';
     if (on('res-view')) return 'Resources';
     if (on('tags-view')) return 'Tags';
@@ -5640,7 +5679,9 @@
   $('#lesson-new').addEventListener('click', () => newLesson().catch(() => toast('Could not make a lesson whiteboard.', 5000)));
   wireLessonViewer();
   wireInsights();
-  $('#rail-class').addEventListener('click', () => { if (!current) showClassrooms(); else if (shownCanvas && !$('#canvas-view').hidden) showClassroom(current.code); });
+  $('#rail-class').addEventListener('click', () => { if (!current) showClassrooms(); else if ((shownCanvas && !$('#canvas-view').hidden) || !$('#hw-view').hidden) showClassroom(current.code); });
+  $('#cv-hw').addEventListener('click', () => { if (current) showHomework(current.code); });
+  $('#hw-back').addEventListener('click', () => { if (current) showClassroom(current.code); });
   // The rail: Home, or a part of Home (Resources, Tags, RTNC ideas) scrolled into view.
   for (const b of $$('#rail [data-go]')) b.addEventListener('click', () => {
     if (b.dataset.go === 'Resources') { showResources(); return; }
