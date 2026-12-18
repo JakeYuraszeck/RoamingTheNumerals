@@ -6528,8 +6528,12 @@
   function updateFsBtn() {
     const on = !!fsElement(), b = $('#fs-btn');
     b.setAttribute('aria-label', on ? 'Leave full screen' : 'Full screen');
-    b.title = on ? 'Leave full screen' : 'Full screen';
+    b.title = on ? (navigator.keyboard && navigator.keyboard.lock ? 'Leave full screen (or hold Esc)' : 'Leave full screen') : 'Full screen';
     b.querySelector('path').setAttribute('d', on ? 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5' : 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5');
+    // In full screen, Esc belongs to the board: Chrome and Edge then leave full screen only when Esc is held down
+    // (they say so at the top). Other browsers have no such lock, and a press of Esc leaves full screen as before.
+    const kb = navigator.keyboard;
+    if (kb && kb.lock) { if (on) kb.lock(['Escape']).catch(() => {}); else kb.unlock(); }
     setTimeout(resize, 250);
   }
 
