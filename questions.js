@@ -1,5 +1,11 @@
 /* Roaming the Numerals: making questions, on the teacher's Resources page (Make a question).
  *
+ * A question has two pages: the question, and its answer (written the same way, with the same variables, so the
+ * worked answer shows each version's numbers), and under the answer, the answers to grade (math with the variables in
+ * it, checked against what a student types). A whole question can be a probability tree of versions (+ Another
+ * version): each branch is a whole version, its words, math and graphs, its answer and answers to grade; a branch can
+ * split again. Each time the question is made, a version is picked by the chances, then the numbers.
+ *
  * A question is a small sheet with text boxes and graphs on it. A text box is typed in the board's text font; $ starts
  * a math box in it, which types the way the calculator and the graph do (mathedit.js). $ again, → at its end, Enter
  * or Esc goes back out to the text. A graph is the board's graph (widgets.js draws it): its lines are typed in the
@@ -14,14 +20,23 @@
  *
  * Part of the math can be a probability tree: the part branches into other ways it can go (and a branch can branch
  * again), each with its chance. Chances start even at each split. Each time the question is made, a branch is picked at
- * every split. The tree is made in a window of its own (Probability tree, beside the math box being typed in).
+ * every split. The tree is made in a window of its own (Probability tree, beside the math box being typed in). A split
+ * can come after another split in the same math (dragged onto it there): it then has its own branches under each of
+ * that one's branches, and what it picks depends on what that one picked.
  *
  * Math in a text box can go in a graph as a line (Graph it, or + From the math in the graph's panel): the line follows
  * the math as it changes, and picks the same branches, until the line is changed itself.
  *
- * Kept in Classroom Data/questions.json: { v: 1, questions: [{ id, name, tags, created, updated, h, vars, items }] }
+ * Kept in Classroom Data/questions.json: { v: 1, questions: [{ id, name, tags, created, updated, vars, vfd, and either
+ *   the one version's things (h, items, ans, keys) or vt, the tree of versions }] }
+ *   vt:    [{ id, d (its note), p (its chance, as set: '1/4'; none: an even share), and b (the branches under it) or,
+ *          a version, its own h, items, ans, keys }]
+ *   ans:   the answer page, { h, items } (items as below)
+ *   keys:  the answers to grade: [{ id, l (words before it, 'x ='), m (the math it equals, variables in it; an equation
+ *          is fine), list (1: several, with commas, in any order), tol (close enough: within this) }]; none: open-ended
  *   vars:  [{ n (the letter), set: Z N R C, iv: where its values come from, in interval notation ('[-10, 0) ∪ (0, 10]') }
- *          or, dependent, { n, f: the math it equals }]
+ *          or, dependent, { n, f: the math it equals }; either with fd, the folder it's in]
+ *   vfd:   the folders of variables, in order: [{ n: its name, shut (1: folded up) }]
  *   items: a text box { id, k: 't', x, y, w, fs, al (c, r: lines centered or to the right), runs: ['text', { m: math, id }] }
  *          (math with a tree in it has each split as ⟪branch¦branch⟫, a chance that was set as ⦃1/4⦄ at its branch's start,
  *          then a description as ⦗…⦘; a part to calculate is ⟦…⟧)
@@ -29,7 +44,13 @@
  *                       links ({ line id: the id of the math it follows }) }
  *
  * Questions can have tags, and a board's Library (teach.js) finds them by name or tag, makes a version, and puts it
- * on the board: version(q, m) makes one, view(ver, width) shows it, boardParts(ver) is what the board takes.
+ * on the board: version(q, m, pins) makes one, view(ver, width) shows it, boardParts(ver) is what the board takes;
+ * pickTree(q, pins, { notesOnly, changed }) is a little tree to pick its branches by hand (pins: a Map it changes).
+ *
+ * For homework (a question handed out, and the student's answers checked): make(q, { state, pins }) is a version (as
+ * version() makes; ver.state makes the same one again, so keep it with the student's work); check(ver, keyId, text)
+ * says whether a student's answer (math as a math box types it) is right; checkAll(ver, { keyId: text }) checks them
+ * all ({ [keyId]: true/false, all, open: no answers to grade }). view(ver.ans, width) draws its answer page.
  *
  *   window.RTNQuestions.mount(box, { load, save, ask, askText, toast, count, tags (get, set) -> a tag box })
  */
@@ -402,6 +423,93 @@
   }
   const psOf = f => (f.p && f.p.length === f.blocks.length ? f.p : f.blocks.map(() => null));
   const ratStr = r => (r.d === 1 ? String(r.n) : `${r.n}/${r.d}`);
+  // ----- a split that comes after another -----
+  // In the same math (lv: its splits, M.forksOf), a split can come after another: f.on is that one's name (its f.id),
+  // and f.g says, for each of f's branches, which of that one's branches it goes under (they're kept in that order).
+  const gOf = f => f.blocks.map((_, j) => (f.on && f.g && f.g[j]) || 0);
+  function afterOf(lv, f) {
+    if (!f.on) return null;
+    const a = lv.find(x => x.id === f.on);
+    return a && a !== f ? a : null;
+  }
+  const afterIt = (lv, f) => (f.id ? lv.filter(x => x !== f && afterOf(lv, x) === f) : []);
+  // Whether a comes after f (or after one that does, and on).
+  function comesAfter(lv, a, f) {
+    for (let t = afterOf(lv, a), n = 0; t && n <= lv.length; t = afterOf(lv, t), n++) if (t === f) return true;
+    return false;
+  }
+  // Where branches under branch gi of the split it comes after go: after those under gi and before.
+  function groupEnd(f, gi) { const g = gOf(f); let at = g.length; while (at > 0 && g[at - 1] > gi) at--; return at; }
+  function copyBlock(q, f) {
+    const b = { items: M.fromText(M.toText(q)).items, node: f };
+    for (const x of b.items) if (x.t !== 'c') x.parent = b;
+    return b;
+  }
+  // A branch q put into split f at at (o: its chance p, description d, the branch g it goes under if f comes after a
+  // split). The splits that come after f get branches under it: copies of those under o.from (one of f's branches).
+  function addBr(lv, f, at, q, o = {}) {
+    const n = f.blocks.length, d = f.d && f.d.length === n ? f.d : null, g = gOf(f);
+    f.p = psOf(f).slice(); f.p.splice(at, 0, o.p == null ? null : o.p);
+    if (d || o.d) { f.d = (d || f.blocks.map(() => null)).slice(); f.d.splice(at, 0, o.d || null); }
+    if (f.on) { g.splice(at, 0, o.g || 0); f.g = g; }
+    q.node = f;
+    f.blocks.splice(at, 0, q);
+    for (const x of afterIt(lv, f)) {
+      x.g = gOf(x).map(v => (v >= at ? v + 1 : v));
+      if (!o.from) continue;
+      const s = f.blocks.indexOf(o.from), xg = gOf(x);
+      for (const b2 of x.blocks.filter((_, j) => xg[j] === s)) {
+        const j2 = x.blocks.indexOf(b2);
+        addBr(lv, x, groupEnd(x, at), copyBlock(b2, x), { p: psOf(x)[j2], d: x.d && x.d[j2], g: at, from: b2 });
+      }
+    }
+  }
+  // Branch j of split f taken off, with the branches under it of the splits that come after f.
+  function dropBr(lv, f, j) {
+    for (const x of afterIt(lv, f)) {
+      for (let i = x.blocks.length - 1; i >= 0; i--) if (gOf(x)[i] === j) dropBr(lv, x, i);
+      x.g = gOf(x).map(v => (v > j ? v - 1 : v));
+    }
+    const g = gOf(f);
+    f.p = psOf(f).slice(); f.p.splice(j, 1);
+    if (f.d) { f.d = f.d.length === f.blocks.length ? f.d.slice() : f.blocks.map(() => null); f.d.splice(j, 1); if (!f.d.some(Boolean)) delete f.d; }
+    if (f.on) { g.splice(j, 1); f.g = g; }
+    f.blocks.splice(j, 1);
+  }
+  // Split f comes after split a: its branches (and what comes after them) under each of a's branches.
+  function hang(lv, f, a) {
+    if (!a.id) { let n = 1; while (lv.some(x => x.id === 's' + n)) n++; a.id = 's' + n; }
+    const own = f.blocks.slice();
+    f.on = a.id; f.g = own.map(() => 0);
+    for (let k = 1; k < a.blocks.length; k++) {
+      for (const q of own) {
+        const j = f.blocks.indexOf(q);
+        addBr(lv, f, f.blocks.length, copyBlock(q, f), { p: psOf(f)[j], d: f.d && f.d[j], g: k, from: q });
+      }
+    }
+  }
+  // Split f on its own again, with the branches it had under branch keep of the one it came after.
+  function unhang(lv, f, keep) {
+    const g = gOf(f);
+    if (!g.includes(keep)) keep = g[0];
+    for (let j = f.blocks.length - 1; j >= 0; j--) if (gOf(f)[j] !== keep) dropBr(lv, f, j);
+    delete f.on; delete f.g;
+  }
+  // After a change: each name once in its math, and a split that comes after one no longer there (or after one that
+  // comes after it) on its own again. All through the tree.
+  function tidyTree(b) {
+    const lv = M.forksOf(b), seen = new Set();
+    for (const f of lv) { if (f.id && seen.has(f.id)) delete f.id; else if (f.id) seen.add(f.id); }
+    for (const f of lv) {
+      if (!f.on) continue;
+      const a = afterOf(lv, f);
+      if (!a || comesAfter(lv, a, f)) { unhang(lv, f, 0); continue; }
+      const m = a.blocks.length;
+      for (let j = f.blocks.length - 1; j >= 0 && f.blocks.length > 1; j--) if (gOf(f)[j] >= m) dropBr(lv, f, j);
+    }
+    for (const f of lv) for (const q of f.blocks) tidyTree(q);
+    return b;
+  }
   // A random number from 0 to 1, the same each time for the same seed and key (so a version stays as it is).
   function seeded(seed, key) {
     let h = (seed >>> 0) ^ 0x9e3779b9;
@@ -413,28 +521,57 @@
       return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
   }
-  // Picks a branch at every split (in place). picks, if given, gets each pick's chance (scaled, if they don't add to 1).
-  function settleBlock(b, rnd, picks) {
-    for (let k = 0; k < b.items.length; k++) {
-      const x = b.items[k];
-      if (x.t === 'c') continue;
-      if (x.t !== 'fk') { for (const q of x.blocks) settleBlock(q, rnd, picks); continue; }
-      const ch = chances(psOf(x)), w = ch.ps.map(r => r.n / r.d), tot = w.reduce((a, v) => a + v, 0);
+  // Picks a branch at every split (in place), in reading order, but a split that comes after another once that one is
+  // picked, from the branches under the one picked. picks, if given, gets each pick's chance (scaled, if they don't
+  // add to 1).
+  // taken, if given, gets where each branch picked is (a pinKey; where: where this block is).
+  function settleBlock(b, rnd, picks, taken, where = '') {
+    const lv = M.forksOf(b), got = new Map();
+    const pick = f => {
+      if (got.has(f)) return got.get(f);
+      got.set(f, -1);
+      const a = afterOf(lv, f), aj = a ? pick(a) : -1, g = gOf(f);
+      let js = f.blocks.map((_, j) => j);
+      if (aj >= 0) { const sub = js.filter(j => g[j] === aj); if (sub.length) js = sub; }
+      const ps = psOf(f), ch = chances(js.map(j => ps[j])), w = ch.ps.map(r => r.n / r.d), tot = w.reduce((s, v) => s + v, 0);
       const at = rnd() * (tot > 0 ? tot : w.length);
-      let j = 0;
-      for (let acc = 0; j < w.length - 1; j++) { acc += tot > 0 ? w[j] : 1; if (at < acc) break; }
-      if (picks) picks.push(tot > 0 ? rdiv(ch.ps[j], ch.total) : rat(1, w.length));
-      const q = x.blocks[j];
-      settleBlock(q, rnd, picks);
-      b.items.splice(k, 1, ...q.items);
-      for (const y of q.items) if (y.t !== 'c') y.parent = b;
-      k += q.items.length - 1;
+      let n = 0;
+      for (let acc = 0; n < w.length - 1; n++) { acc += tot > 0 ? w[n] : 1; if (at < acc) break; }
+      if (picks) picks.push(tot > 0 ? rdiv(ch.ps[n], ch.total) : rat(1, w.length));
+      const here = (where ? where + '/' : '') + lv.indexOf(f) + '.' + js[n];
+      if (taken) taken.add(here);
+      settleBlock(f.blocks[js[n]], rnd, picks, taken, here);
+      got.set(f, js[n]);
+      return js[n];
+    };
+    for (const f of lv) pick(f);
+    for (const f of lv) {
+      const q = f.blocks[got.get(f)], pb = f.parent, at = pb.items.indexOf(f);
+      pb.items.splice(at, 1, ...q.items);
+      for (const y of q.items) if (y.t !== 'c') y.parent = pb;
     }
     return b;
   }
-  // The math with its tree's branches picked (seed null: at random).
-  function settle(text, seed, key, picks) {
-    return M.toText(settleBlock(M.fromText(text), seed == null ? Math.random : seeded(seed, key), picks));
+  // Where a branch is, as words: '0.1/2.0' (the 0th split, its branch 1; inside it, the 2nd split, its branch 0).
+  const pinKey = path => path.map(([k, j]) => k + '.' + j).join('/');
+  // Branches always picked (each a pinKey): each split on the way to one gives it a chance of 1, the others 0.
+  function pinTree(b, pins) {
+    for (const p of pins) {
+      let blk = b;
+      for (const [k, j] of p.split('/').map(s => s.split('.').map(Number))) {
+        const f = M.forksOf(blk)[k];
+        if (!f || !f.blocks[j]) break;
+        f.p = f.blocks.map((_, i) => (i === j ? '1' : '0'));
+        blk = f.blocks[j];
+      }
+    }
+    return b;
+  }
+  // The math with its tree's branches picked (seed null: at random; pins: branches always picked).
+  function settle(text, seed, key, picks, pins, taken) {
+    const R = M.fromText(text);
+    if (pins && pins.size) pinTree(R, pins);
+    return M.toText(settleBlock(R, seed == null ? Math.random : seeded(seed, key), picks, taken));
   }
   // ---------- calculating ----------
   // A part to calculate, worked out as the calculator does: exactly when it can be (7, 3/4, 2i), as a decimal when not
@@ -485,7 +622,12 @@
   // in and tidied, and only the parts to calculate are worked out.
   function fill(text, env, work, key = '') {
     let t = String(text || '');
-    if (t.includes('⟪')) t = settle(t, env.seed, key);
+    if (t.includes('⟪')) {
+      // env.taken, if there: math by math, the branches this version took.
+      let tk = null;
+      if (env.taken) { if (!env.taken.has(key)) env.taken.set(key, new Set()); tk = env.taken.get(key); }
+      t = settle(t, env.seed, key, null, env.pins && env.pins.get(key), tk);
+    }
     const parts = new Map();
     if (t.includes('⟦')) t = calcOut(t, env, parts);
     if (!t.trim() || (!env.vals.size && !parts.size)) return t;
@@ -675,16 +817,24 @@
     return `No ${{ Z: 'integer', N: 'natural number', R: 'real number', C: 'complex number' }[v.set]} fits here${iv.uses.size ? ' with the values the others have now' : ''}.`;
   }
   const defKey = v => JSON.stringify(isDep(v) ? ['f', v.f] : [v.set, v.iv]);
-  // A variable's name: a letter, maybe with a number under it (a_1, b_12: typed a1 and b12, as in Desmos).
-  const NAME = /^[A-Za-z](_[0-9]+)?$/;
+  // A variable's name: a letter, maybe with numbers or letters under it (a_1, b_12, a_n, h_{max}: a1 and b12 typed
+  // as in Desmos, a letter under one after _).
+  const NAME = /^[A-Za-z](_[A-Za-z0-9]{1,8})?$/;
   const SUBS = '₀₁₂₃₄₅₆₇₈₉';
-  const shown = n => n.replace(/_([0-9]+)$/, (_, d) => [...d].map(c => SUBS[c]).join(''));   // a_12 is a₁₂
-  const asMath = n => n.replace(/_([0-9]+)$/, '_{$1}');
-  // A name as typed in the letter box: a1, a_1 or a₁ are all a_1.
+  const SUB_L = { a: 'ₐ', e: 'ₑ', h: 'ₕ', i: 'ᵢ', j: 'ⱼ', k: 'ₖ', l: 'ₗ', m: 'ₘ', n: 'ₙ', o: 'ₒ', p: 'ₚ', r: 'ᵣ', s: 'ₛ', t: 'ₜ', u: 'ᵤ', v: 'ᵥ', x: 'ₓ' };
+  // As words (a_12 is a₁₂, a_n is aₙ); one with a letter that has no small one under: h_{Q}.
+  const shown = n => n.replace(/_([A-Za-z0-9]+)$/, (w, d) => {
+    const s = [...d].map(c => (/[0-9]/.test(c) ? SUBS[c] : SUB_L[c]));
+    return s.every(Boolean) ? s.join('') : `_{${d}}`;
+  });
+  const asMath = n => n.replace(/_([A-Za-z0-9]+)$/, '_{$1}');
+  // A name as typed in the letter box: a1, a_1 or a₁ are all a_1; a_n, a_{n} or aₙ are a_n.
   const readName = t => {
-    const m = /^([A-Za-z])\s*_?\s*\{?\s*([0-9₀-₉]*)\s*\}?$/.exec(String(t).trim());
+    const s = String(t).trim().replace(/[₀-₉]/g, c => String(SUBS.indexOf(c))).replace(/[ₐₑₕᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓ]/g, c => Object.keys(SUB_L).find(k => SUB_L[k] === c));
+    const m = /^([A-Za-z])\s*(?:_\s*\{?\s*([A-Za-z0-9]{1,8})\s*\}?|([0-9]*)|([A-Za-z0-9]{1,8}))$/.exec(s);
     if (!m) return null;
-    const d = [...m[2]].map(c => SUBS.includes(c) ? String(SUBS.indexOf(c)) : c).join('');
+    const d = m[2] || m[3] || (m[4] && t !== s ? m[4] : '');   // a run of letters after one only when typed small (aₙ)
+    if (m[4] && !d) return null;
     return d ? m[1] + '_' + d : m[1];
   };
   // The letters in some math (every branch of a tree's too).
@@ -718,7 +868,8 @@
   const sameDollar = () => { const yes = !!dollarAt && performance.now() - dollarAt < 250; dollarAt = 0; return yes; };
   document.addEventListener('keydown', e => { if (e.key !== '$') dollarAt = 0; }, true);
   // o: { fs, block, minW, ro (only shown), put, hues (the colors of its parts that branch: see mathedit.js), change(f), open(f), close(f),
-  //      key(k, f, e) -> true if used, branch(f, part) (given: dragging across some of it makes that part branch),
+  //      key(k, f, e) -> true if used, branch(f, part) (given: dragging across some of it makes that part branch, when
+  //      canBranch() says so, if given),
   //      forkClick(f, part) (a click on a part that branches) }
   // key gets the editor's leftover keys (Enter, Escape, ↑ ↓, Backspace, Tab), and 'out' ($), 'right' (→ at the end),
   // 'left' (← at the start).
@@ -748,13 +899,8 @@
             removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
             ed.anchor = null;
             if (this.ed !== ed) return;
-            if (ed.sel && this.o.branch) {
-              const f = ed.branch();
-              if (!f) return;
-              this.text = ed.text();
-              if (this.o.change) this.o.change(this);
-              this.render();
-              this.o.branch(this, f);
+            if (ed.sel && this.o.branch && (!this.o.canBranch || this.o.canBranch())) {
+              this.branchSel();
             } else if (!ed.sel && this.o.forkClick) {
               const f = ed.forkAt(...p0);
               if (f) this.o.forkClick(this, f);
@@ -766,6 +912,18 @@
       this.render();
     }
     get fs() { return this.o.fs || 20; }
+    // What's selected branches (a split, its first branch what was selected).
+    branchSel() {
+      const ed = this.ed;
+      if (!ed || !ed.sel || !this.o.branch) return false;
+      const f = ed.branch();
+      if (!f) return false;
+      this.text = ed.text();
+      if (this.o.change) this.o.change(this);
+      this.render();
+      this.o.branch(this, f);
+      return true;
+    }
     open(at = 'end') {
       if (!this.ed) {
         const ed = this.ed = new M.Editor(this.text);
@@ -846,7 +1004,16 @@
       c.setTransform(k, 0, 0, k, 0, 0);
       c.clearRect(0, 0, W, H);
       c.fillStyle = INK; c.strokeStyle = INK;
-      if (this.ed) { this.ed.draw(c, px, py + a, fs, box); this.ed.drawCaret(c, MAG); } else box.draw(c, px, py + a);
+      if (this.ed) {
+        this.ed.draw(c, px, py + a, fs, box);
+        const r = this.ed.drawCaret(c, MAG);
+        // A long math in a box that scrolls: the cursor kept in view as it's typed.
+        if (r && this.o.block) {
+          const s = this.el, m = fs * 0.6;
+          if (r.x - m < s.scrollLeft) s.scrollLeft = Math.max(0, r.x - m);
+          else if (r.x + m > s.scrollLeft + s.clientWidth) s.scrollLeft = r.x + m - s.clientWidth;
+        }
+      } else box.draw(c, px, py + a);
     }
   }
 
@@ -909,8 +1076,10 @@
     }
     return out;
   }
+  const fdName = t => (typeof t === 'string' ? t.replace(/\s+/g, ' ').trim().slice(0, 40) : '');
   function cleanVar(v) {
-    if (typeof v.f === 'string') return { n: v.n, f: v.f.slice(0, 2000) };
+    const fd = fdName(v.fd) ? { fd: fdName(v.fd) } : {};
+    if (typeof v.f === 'string') return { n: v.n, f: v.f.slice(0, 2000), ...fd };
     const set = SETS[v.set] ? v.set : 'Z';
     let iv = typeof v.iv === 'string' ? v.iv.slice(0, 160) : '';
     if (!iv) {                                   // saved before interval notation: from, to, never 0
@@ -918,13 +1087,72 @@
       if (lo > hi) [lo, hi] = [hi, lo];
       iv = !v.nz || lo > 0 || hi < 0 ? `[${lo}, ${hi}]` : lo === 0 ? `(0, ${hi}]` : hi === 0 ? `[${lo}, 0)` : `[${lo}, 0) ∪ (0, ${hi}]`;
     }
-    return { n: v.n, set, iv };
+    return { n: v.n, set, iv, ...fd };
+  }
+  // A page's text boxes and graphs.
+  function cleanItems(list) {
+    const items = [];
+    for (const it of Array.isArray(list) ? list : []) {
+      if (!it || typeof it !== 'object') continue;
+      const base = { id: typeof it.id === 'string' && /^[a-z0-9]{1,16}$/.test(it.id) ? it.id : uid(), x: clamp(fin(it.x, 20), 0, SHEET_W - 40), y: clamp(fin(it.y, 20), 0, 4000) };
+      if (it.k === 't') items.push({ ...base, k: 't', w: clamp(fin(it.w, 320), 60, SHEET_W), fs: clamp(fin(it.fs, 22), 10, 72), ...(ALIGN[it.al] ? { al: it.al } : {}), runs: cleanRuns(it.runs) });
+      else if (it.k === 'g' && WG) {
+        const wg = WG.clean(it.wg);
+        if (wg && wg.type === 'graph' && !wg.st.calc) {
+          wg.st.loc = 'panel';
+          // Lines that follow math in a text box: line id -> the math's id.
+          const links = {};
+          if (it.links && typeof it.links === 'object') for (const [l, r] of Object.entries(it.links)) if (wg.st.ex.some(e => e.id === l && !e.fd) && typeof r === 'string' && /^[a-z0-9]{1,16}$/.test(r)) links[l] = r;
+          items.push({ ...base, k: 'g', w: clamp(fin(it.w, 360), 220, SHEET_W), h: clamp(fin(it.h, 260), 160, 1400), still: it.still ? 1 : 0, wg, ...(Object.keys(links).length ? { links } : {}) });
+        }
+      }
+    }
+    return items;
+  }
+  const cleanPage = (p, hd) => ({ h: clamp(fin(p && p.h, hd), 120, 2000), items: cleanItems(p && p.items) });
+  const okId = id => typeof id === 'string' && /^[a-z0-9]{1,16}$/.test(id);
+  // The set answers: { id, l (the words before it: 'x ='), m (the math it equals), list (1: a list, in any order),
+  // tol (close enough: within this) }.
+  function cleanKeys(list) {
+    const out = [];
+    for (const k of Array.isArray(list) ? list : []) {
+      if (!k || typeof k !== 'object' || out.length >= 20) continue;
+      const tol = fin(k.tol, 0);
+      out.push({ id: okId(k.id) && !out.some(x => x.id === k.id) ? k.id : uid(), l: typeof k.l === 'string' ? k.l.replace(/\s+/g, ' ').slice(0, 60) : '', m: typeof k.m === 'string' ? k.m.slice(0, 2000) : '',
+        ...(k.list ? { list: 1 } : {}), ...(tol > 0 ? { tol } : {}) });
+    }
+    return out;
+  }
+  // A version's own things: its question page, its answer page, its set answers.
+  function cleanLeaf(src, out) {
+    Object.assign(out, cleanPage(src, 360));
+    if (src.ans && typeof src.ans === 'object') out.ans = cleanPage(src.ans, 240);
+    const keys = cleanKeys(src.keys);
+    if (keys.length) out.keys = keys;
+    return out;
+  }
+  // The tree of whole versions: each branch { id, d (its note), p (its chance, as set) } and then its versions under
+  // it (b), or it is a version (cleanLeaf).
+  function cleanTree(bs, ids, depth) {
+    const out = [];
+    for (const b of Array.isArray(bs) ? bs : []) {
+      if (!b || typeof b !== 'object' || out.length >= 30) continue;
+      const x = { id: okId(b.id) && !ids.has(b.id) ? b.id : uid() };
+      ids.add(x.id);
+      const d = typeof b.d === 'string' ? b.d.replace(/\s+/g, ' ').trim().slice(0, 80) : '';
+      if (d) x.d = d;
+      if (typeof b.p === 'string' && readChance(b.p)) x.p = b.p.trim().slice(0, 12);
+      const kids = depth < 6 && Array.isArray(b.b) && b.b.length ? cleanTree(b.b, ids, depth + 1) : [];
+      if (kids.length) x.b = kids; else cleanLeaf(b, x);
+      out.push(x);
+    }
+    return out;
   }
   function cleanQ(q) {
     if (!q || typeof q !== 'object') return null;
     const now = Date.now();
     const out = { id: /^[a-z0-9]{4,16}$/.test(q.id) ? q.id : uid(), name: String(q.name || 'Question').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Question',
-      created: fin(q.created, now), updated: fin(q.updated, now), h: clamp(fin(q.h, 360), 160, 2000), vars: [], items: [] };
+      created: fin(q.created, now), updated: fin(q.updated, now), vars: [] };
     const tags = [];
     for (const t of Array.isArray(q.tags) ? q.tags : []) {
       const v = typeof t === 'string' ? t.replace(/\s+/g, ' ').trim().slice(0, 40) : '';
@@ -933,21 +1161,16 @@
     if (tags.length) out.tags = tags;
     const seen = new Set();
     for (const v of Array.isArray(q.vars) ? q.vars : []) if (v && NAME.test(v.n) && !seen.has(v.n)) { seen.add(v.n); out.vars.push(cleanVar(v)); }
-    for (const it of Array.isArray(q.items) ? q.items : []) {
-      if (!it || typeof it !== 'object') continue;
-      const base = { id: typeof it.id === 'string' && /^[a-z0-9]{1,16}$/.test(it.id) ? it.id : uid(), x: clamp(fin(it.x, 20), 0, SHEET_W - 40), y: clamp(fin(it.y, 20), 0, 4000) };
-      if (it.k === 't') out.items.push({ ...base, k: 't', w: clamp(fin(it.w, 320), 60, SHEET_W), fs: clamp(fin(it.fs, 22), 10, 72), ...(ALIGN[it.al] ? { al: it.al } : {}), runs: cleanRuns(it.runs) });
-      else if (it.k === 'g' && WG) {
-        const wg = WG.clean(it.wg);
-        if (wg && wg.type === 'graph' && !wg.st.calc) {
-          wg.st.loc = 'panel';
-          // Lines that follow math in a text box: line id -> the math's id.
-          const links = {};
-          if (it.links && typeof it.links === 'object') for (const [l, r] of Object.entries(it.links)) if (wg.st.ex.some(e => e.id === l && !e.fd) && typeof r === 'string' && /^[a-z0-9]{1,16}$/.test(r)) links[l] = r;
-          out.items.push({ ...base, k: 'g', w: clamp(fin(it.w, 360), 220, SHEET_W), h: clamp(fin(it.h, 260), 160, 1400), still: it.still ? 1 : 0, wg, ...(Object.keys(links).length ? { links } : {}) });
-        }
-      }
+    const fds = [];
+    for (const f of [...(Array.isArray(q.vfd) ? q.vfd : []), ...out.vars.map(v => ({ n: v.fd }))]) {
+      const n = f && fdName(f.n);
+      if (n && !fds.some(x => x.n === n) && fds.length < 40) fds.push(f.shut ? { n, shut: 1 } : { n });
     }
+    if (fds.length) out.vfd = fds;
+    // A tree of whole versions, or just the one (one branch alone is no tree: it is the question).
+    let vt = Array.isArray(q.vt) ? cleanTree(q.vt, new Set(), 0) : [];
+    while (vt.length === 1 && vt[0].b) vt = vt[0].b;
+    if (vt.length > 1) out.vt = vt; else cleanLeaf(vt.length ? vt[0] : q, out);
     return out;
   }
 
@@ -997,17 +1220,318 @@
     return st;
   }
   const mathKey = (it, k) => it.id + ':' + k;
-  // One version: { vals: [[letter as math, value as math] or [letter, null] (no value fits)], h, items: text boxes with
-  // their math filled in ({ m }), graphs with their lines filled in ({ st, k: the graph's scale }) }.
-  function version(q, m) {
-    const env = envIn(q, m);
+  // A split's color in the tree: by how deep it is and which it is there.
+  const HUES = ['152,4,83', '21,101,192', '0,137,123', '214,112,0', '106,27,154', '46,125,50'];
+  const hueAt = (depth, k) => HUES[(depth * 2 + k) % HUES.length];
+  // ----- Pick a branch: a little tree of a question's branches. Click one and it's always picked (a chance of 1), and
+  // so are the branches it's under; click it again and it's left to chance. all: the picks, math by math (its key ->
+  // a set of pinKeys), changed in place. o: { notesOnly (only branches with notes can be picked), taken (the branches
+  // the version showing took, outlined: math by math, a set of pinKeys), changed() }.
+  // Null: nothing to pick. -----
+  function blockIn(R, path) {
+    let b = R;
+    for (const [k, j] of path) { const f = M.forksOf(b)[k]; if (!f || !f.blocks[j]) return null; b = f.blocks[j]; }
+    return b;
+  }
+  // The splits under a place in the tree: its own, and (for a branch) those after its split, under that branch.
+  function kidsIn(path, R) {
+    const b = blockIn(R, path), out = [];
+    if (!b) return out;
+    const lv = M.forksOf(b);
+    lv.forEach((f, k) => { if (!afterOf(lv, f)) out.push({ path, f, k, grp: null }); });
+    if (path.length) {
+      const up = path.slice(0, -1), [k0, j0] = path[path.length - 1], ub = blockIn(R, up), ul = ub ? M.forksOf(ub) : [];
+      if (ul[k0]) ul.forEach((f, k) => { if (afterOf(ul, f) === ul[k0]) out.push({ path: up, f, k, grp: j0 }); });
+    }
+    return out;
+  }
+  const PIN_FOLDS = new WeakMap();
+  function pinTreeEl(q, all, o = {}) {
+    const maths = [];
+    // The version showing (o.taken's '#vt'), and the page to show its splits from: its question page, or o.items.
+    const tv = o.taken && o.taken.get('#vt'), leaf = leavesOf(q).find(l => !q.vt || (tv && tv.has(l.id))) || leavesOf(q)[0];
+    let tb = 0, gr = 0;
+    for (const it of o.items || leaf.items) {
+      if (it.k === 't') { tb++; it.runs.forEach((r, k) => { if (typeof r === 'object' && r.m.includes('⟪')) maths.push({ key: mathKey(it, k), text: r.m, where: `Text box ${tb}` }); }); }
+      else { gr++; ((it.wg && it.wg.st && it.wg.st.ex) || []).forEach((e, k) => { if (!e.fd && !(it.links && it.links[e.id]) && String(e.s).includes('⟪')) maths.push({ key: it.id + ':g' + k, text: e.s, where: `Graph ${gr}` }); }); }
+    }
+    const roM = (t, fs) => new MField(t, { fs, ro: true }).el;
+    // What's folded up (and the chance-0 branches shown), kept with the picks.
+    if (!PIN_FOLDS.has(all)) PIN_FOLDS.set(all, new Set());
+    const folds = PIN_FOLDS.get(all);
+    let out = null;
+    const redrawSelf = () => { const n = pinTreeEl(q, all, o); if (n && out) out.replaceWith(n); };
+    const trees = maths.map(m => {
+      const R = M.fromText(m.text), pins = all.get(m.key) || new Set();
+      const forks = kidsIn([], R).map(x => fork(m.key, R, pins, x)).filter(Boolean);
+      return forks.length ? el('div', { class: 'qm-pins-m' }, el('span', { class: 'qm-pins-w' }, m.where), el('div', { class: 'qm-pins-tree' }, ...forks)) : null;
+    }).filter(Boolean);
+    // The whole versions (the question's own tree): o.open, if given, opens one to work on instead of picking it.
+    const vf = q.vt ? vtFork(q.vt, 0) : null;
+    const vsec = vf ? el('div', { class: 'qm-pins-m' }, el('span', { class: 'qm-pins-w' }, 'Versions'), el('div', { class: 'qm-pins-tree' }, vf)) : null;
+    if (!trees.length && !vsec) return null;
+    const any = [...all.values()].some(s => s.size);
+    const clear = el('button', { type: 'button', class: 'qm-pins-clear', hidden: !any }, 'Clear');
+    clear.addEventListener('click', () => { all.clear(); if (o.changed) o.changed(); });
+    out = el('div', { class: 'qm-pins-in' }, el('div', { class: 'qm-pins-top' }, el('h4', {}, 'Pick a branch'), clear),
+      el('p', { class: 'qm-pins-hint muted' }, o.notesOnly ? 'The branches with notes. Click one to always use it; click it again to leave it to chance.'
+        : o.open && vsec ? 'Click a version to work on it. In the math, click a branch to always use it; click it again to leave it to chance.'
+        : 'Click a branch to always use it; click it again to leave it to chance.'), ...(vsec ? [vsec] : []), ...trees);
+    if (trees.length === 1 && !vsec) for (const w of out.querySelectorAll('.qm-pins-w')) w.remove();
+    return out;
+    // The versions at one split of the question's tree, each with the splits under it.
+    function vtFork(bs, depth) {
+      const pins = all.get('#vt') || new Set(), took = tv || new Set();
+      const mine = o.open ? [] : bs.filter(b => pins.has(b.id));
+      const ch = chances(bs.map(b => (b.p == null ? null : b.p)));
+      const box = el('div', { class: 'qm-pf' });
+      box.style.setProperty('--c', `rgb(${hueAt(depth, 1)})`);
+      let rows = 0;
+      bs.forEach((b, i) => {
+        const on = o.open ? took.has(b.id) && !b.b : mine[0] === b, off = !!mine.length && !on, now = took.has(b.id) ? ' took' : '';
+        const under = b.b ? vtFork(b.b, depth + 1) : null;
+        if (o.notesOnly && !b.d && !under) return;
+        rows++;
+        const fk = (off ? 'open|' : '') + '#vt|' + b.id, shut = off ? !folds.has(fk) : folds.has(fk);
+        const kids = under ? el('div', { class: 'qm-pk', hidden: shut }, under) : null;
+        let caret = el('span', { class: 'qm-pfold none' });
+        if (kids) {
+          caret = el('button', { type: 'button', class: 'qm-pfold', 'aria-expanded': String(!shut), title: shut ? 'Show the versions under it' : 'Fold up the versions under it' }, shut ? '▸' : '▾');
+          caret.addEventListener('click', () => { if (folds.has(fk)) folds.delete(fk); else folds.add(fk); redrawSelf(); });
+        }
+        const row = chip => box.append(el('div', { class: 'qm-pr' }, el('div', { class: 'qm-pline' }, caret, chip), kids));
+        const name = el('span', { class: 'qm-pb-n' }, vtName(bs, b));
+        if (o.notesOnly && !b.d) { row(el('span', { class: 'qm-pb dead' + (on ? ' on' : '') + (off ? ' off' : '') + now, title: 'No note on this version' }, name)); return; }
+        const p = ratStr(ch.total.n ? rdiv(ch.ps[i], ch.total) : rat(1, bs.length));
+        const btn = el('button', { type: 'button', class: 'qm-pb' + (on ? ' on' : '') + (off ? ' off' : '') + now, 'aria-pressed': String(on),
+          title: o.open ? (b.b ? 'Work on the first version under it' : 'Work on this version') : (now ? 'In the version showing. ' : '') + (on ? 'Always picked. Click to leave it to chance.' : 'Click to always pick this version') },
+          name, el('span', { class: 'qm-pb-p' }, o.open ? p : on ? '1' : off ? '0' : p));
+        btn.addEventListener('click', () => (o.open ? o.open(b.id) : vtClick(b)));
+        row(btn);
+      });
+      return rows ? box : null;
+    }
+    // A version picked by hand: it and the branches it's under (the others at each split not); again: left to chance.
+    function vtClick(b) {
+      if (!all.has('#vt')) all.set('#vt', new Set());
+      const pins = all.get('#vt'), drop = x => { pins.delete(x.id); (x.b || []).forEach(drop); };
+      if (pins.has(b.id)) drop(b);
+      else {
+        let bs = q.vt;
+        for (const x of pathTo(q, b.id) || []) { for (const y of bs) if (y !== x) drop(y); pins.add(x.id); bs = x.b || []; }
+      }
+      if (!pins.size) all.delete('#vt');
+      if (o.changed) o.changed();
+    }
+    // A split: its branches (those under branch grp of the split it comes after), each with what's under it. With
+    // notesOnly, a branch with no note can't be picked: it's there (faint) only if there's one with a note under it.
+    // Null: nothing to show in it.
+    function fork(key, R, pins, { path, f, k, grp }) {
+      const g = gOf(f), js = f.blocks.map((_, j) => j).filter(j => grp == null || g[j] === grp);
+      const ch = chances(js.map(j => psOf(f)[j]));
+      const mine = js.filter(j => pins.has(pinKey(path.concat([[k, j]]))));
+      const took = (o.taken && o.taken.get(key)) || new Set();
+      const box = el('div', { class: 'qm-pf' });
+      box.style.setProperty('--c', `rgb(${hueAt(path.length, k)})`);
+      let rows = 0;
+      js.forEach((j, i) => {
+        const at = path.concat([[k, j]]), on = mine.includes(j), off = mine.length && !on, now = took.has(pinKey(at)) ? ' took' : '';
+        const note = f.d && f.d[j];
+        const under = kidsIn(at, R).map(x => fork(key, R, pins, x)).filter(Boolean);
+        if (o.notesOnly && !note && !under.length) return;
+        rows++;
+        // A branch with branches under it folds up (and opens) by its arrow. One with a chance of 0 (another of its
+        // split picked) starts folded up.
+        const fk = (off ? 'open|' : '') + key + '|' + pinKey(at), shut = off ? !folds.has(fk) : folds.has(fk);
+        const kids = under.length ? el('div', { class: 'qm-pk', hidden: shut }, ...under) : null;
+        let caret = el('span', { class: 'qm-pfold none' });
+        if (kids) {
+          caret = el('button', { type: 'button', class: 'qm-pfold', 'aria-expanded': String(!shut), title: shut ? 'Show the branches under it' : 'Fold up the branches under it' }, shut ? '▸' : '▾');
+          caret.addEventListener('click', () => { if (folds.has(fk)) folds.delete(fk); else folds.add(fk); redrawSelf(); });
+        }
+        const row = chip => box.append(el('div', { class: 'qm-pr' }, el('div', { class: 'qm-pline' }, caret, chip), kids));
+        if (o.notesOnly && !note) {
+          row(el('span', { class: 'qm-pb dead' + (on ? ' on' : '') + (off ? ' off' : '') + now, title: 'No note on this branch' + (now ? ' (in the version showing)' : '') }, roM(M.toText(f.blocks[j]) || ' ', 14)));
+          return;
+        }
+        const b = el('button', { type: 'button', class: 'qm-pb' + (on ? ' on' : '') + (off ? ' off' : '') + now, 'aria-pressed': String(on),
+          title: (now ? 'In the version showing. ' : '') + (on ? 'Always picked. Click to leave it to chance.' : 'Click to always pick this branch') },
+          note ? el('span', { class: 'qm-pb-n' }, note) : roM(M.toText(f.blocks[j]) || ' ', 14),
+          el('span', { class: 'qm-pb-p' }, on ? '1' : off ? '0' : ratStr(ch.total.n ? rdiv(ch.ps[i], ch.total) : rat(1, js.length))));
+        b.addEventListener('click', () => click(key, R, at));
+        row(b);
+      });
+      return rows ? box : null;
+    }
+    function click(key, R, at) {
+      if (!all.has(key)) all.set(key, new Set());
+      const pins = all.get(key), lvAt = path => { const b = blockIn(R, path); return b ? M.forksOf(b) : []; };
+      // Takes off the pins on branch j of split k (at path), and on everything under it.
+      const unpinBr = (path, k, j) => { const p = pinKey(path.concat([[k, j]])); for (const s of [...pins]) if (s === p || s.startsWith(p + '/')) pins.delete(s); };
+      const unpinFork = (path, k) => { const f = lvAt(path)[k]; if (f) f.blocks.forEach((_, j) => unpinBr(path, k, j)); };
+      // A pinned branch: the others of its split not, the splits after it only under it, and the branches it's under
+      // (and the one its split comes after) pinned too.
+      const pin = (path, k, j) => {
+        const lv = lvAt(path), f = lv[k];
+        if (!f) return;
+        f.blocks.forEach((_, j2) => { if (j2 !== j) unpinBr(path, k, j2); });
+        pins.add(pinKey(path.concat([[k, j]])));
+        lv.forEach((x, kx) => { if (afterOf(lv, x) === f) gOf(x).forEach((gj, jx) => { if (gj !== j) unpinBr(path, kx, jx); }); });
+        const a = afterOf(lv, f);
+        if (a) { const ka = lv.indexOf(a), ga = gOf(f)[j]; if (!pins.has(pinKey(path.concat([[ka, ga]])))) pin(path, ka, ga); }
+        if (path.length) { const up = path.slice(0, -1), [k0, j0] = path[path.length - 1]; if (!pins.has(pinKey(path))) pin(up, k0, j0); }
+      };
+      const path = at.slice(0, -1), [k, j] = at[at.length - 1];
+      if (pins.has(pinKey(at))) {
+        unpinBr(path, k, j);
+        const lv = lvAt(path), f = lv[k];
+        lv.forEach((x, kx) => { if (f && comesAfter(lv, x, f)) unpinFork(path, kx); });
+      } else pin(path, k, j);
+      if (!pins.size) all.delete(key);
+      if (o.changed) o.changed();
+    }
+  }
+  // ---------- whole versions of a question: its tree, and each version's answer ----------
+  // A question can be a probability tree of whole versions (vt): a branch is a version, or it splits again. A version
+  // (a leaf; the question itself when there's no tree) has its question page (h, items), its answer page (ans: { h,
+  // items }, made the same way, with the same variables) and its set answers (keys). The variables are the question's.
+  function leavesOf(q) {
+    const out = [], go = bs => bs.forEach(b => (b.b ? go(b.b) : out.push(b)));
+    if (q.vt) go(q.vt); else out.push(q);
+    return out;
+  }
+  // The branches from the top down to the one with this id (null: none).
+  function pathTo(q, id) {
+    let hit = null;
+    const go = (bs, path) => { for (const b of bs) { if (hit) return; const p = path.concat([b]); if (b.id === id) hit = p; else if (b.b) go(b.b, p); } };
+    if (q.vt && id) go(q.vt, []);
+    return hit;
+  }
+  // Every page: each version's question page and answer page.
+  const pagesOf = q => leavesOf(q).flatMap(l => (l.ans ? [l, l.ans] : [l]));
+  const vtName = (bs, b) => b.d || `Version ${bs.indexOf(b) + 1}`;
+  // The version made: a branch picked at each split by the chances (the same until New numbers), or the one pinned
+  // there (pins: a set of branch ids: the one picked by hand and those it's under). taken gets the ids picked.
+  function leafPick(q, seed, pins, taken) {
+    if (!q.vt) return q;
+    const rnd = seeded(seed, '#vt');
+    for (let bs = q.vt; ;) {
+      const ch = chances(bs.map(x => (x.p == null ? null : x.p))), w = ch.ps.map(r => r.n / r.d), tot = w.reduce((s, v) => s + v, 0);
+      const at = rnd() * (tot > 0 ? tot : w.length);        // drawn even when pinned, so the picks under it stay put
+      let b = pins && bs.find(x => pins.has(x.id));
+      if (!b) { let n = 0; for (let acc = 0; n < w.length - 1; n++) { acc += tot > 0 ? w[n] : 1; if (at < acc) break; } b = bs[n]; }
+      if (taken) taken.add(b.id);
+      if (!b.b) return b;
+      bs = b.b;
+    }
+  }
+  // A page with its math filled in: text boxes ({ m }), graphs with their lines filled in ({ st, k: the graph's scale }).
+  function pageVer(pg, env) {
     return {
-      name: q.name, h: q.h,
-      vals: q.vars.map(v => { const x = env.vals.get(v.n); return [asMath(v.n), x ? serVal(x).s : null]; }),
-      items: q.items.map(it => (it.k === 't'
+      h: pg.h,
+      items: pg.items.map(it => (it.k === 't'
         ? { k: 't', x: it.x, y: it.y, w: it.w, fs: it.fs, al: it.al || '', runs: it.runs.map((r, k) => (typeof r === 'string' ? r : { m: fill(r.m, env, false, mathKey(it, k)) })) }
-        : { k: 'g', x: it.x, y: it.y, w: it.w, h: it.h, still: it.still, kg: it.wg.k, st: filledSt(q, it, env) })),
+        : { k: 'g', x: it.x, y: it.y, w: it.w, h: it.h, still: it.still, kg: it.wg.k, st: filledSt(pg, it, env) })),
     };
+  }
+  // Math cut at its commas (not those inside brackets).
+  function splitTop(t) {
+    const out = [];
+    let d = 0, at = 0;
+    for (let i = 0; i < t.length; i++) {
+      const c = t[i];
+      if ('([{⟦⟪'.includes(c)) d++; else if (')]}⟧⟫'.includes(c)) d--;
+      else if (c === ',' && d === 0) { out.push(t.slice(at, i)); at = i + 1; }
+    }
+    out.push(t.slice(at));
+    return out.map(s => s.trim()).filter(Boolean);
+  }
+  // A set answer with the version's numbers in it (all of it worked out).
+  const keyVer = (k, env) => ({ id: k.id, l: k.l || '', m: splitTop(k.m).map((p, i) => fill(p, env, true, 'k:' + k.id + ':' + i)).join(', '),
+    ...(k.list ? { list: 1 } : {}), ...(k.tol ? { tol: k.tol } : {}) });
+  // One version: { name, vals: [[letter as math, value as math] or [letter, null] (no value fits)], h, items (its
+  // question page), ans (its answer page: { h, items }), keys (its set answers, with the numbers in), leaf and note
+  // (which version of the tree, and its note), taken (the branches it took, for pickTree), state (makes it again) }.
+  function version(q, m, pins) {
+    const env = envIn(q, m);
+    if (pins) env.pins = pins;            // branches picked by hand (pinTreeEl)
+    env.taken = new Map();
+    const tk = new Set(), leaf = leafPick(q, env.seed, pins && pins.get('#vt'), tk);
+    if (q.vt) env.taken.set('#vt', tk);
+    const qp = pageVer(leaf, env);
+    return {
+      name: q.name, h: qp.h, items: qp.items,
+      vals: q.vars.map(v => { const x = env.vals.get(v.n); return [asMath(v.n), x ? serVal(x).s : null]; }),
+      ans: pageVer(leaf.ans || { h: 160, items: [] }, env),
+      keys: (leaf.keys || []).map(k => keyVer(k, env)),
+      leaf: leaf === q ? '' : leaf.id, note: leaf === q ? '' : leaf.d || '',
+      taken: env.taken,                   // the branches it took (for pickTree's taken)
+      // How to make it again: the letters' values and the seed (m), and the branches picked by hand.
+      state: JSON.parse(JSON.stringify({ m: [...m], pins: pins ? [...pins].map(([k, s]) => [k, [...s]]) : [] })),
+    };
+  }
+  // ----- checking an answer -----
+  // Math as a function of its letters (an equation as its two sides taken away: eq). Null: not math.
+  function asFn(text) {
+    let r;
+    try { r = M.parse(brk(String(text || '').trim())); } catch { return null; }
+    if (!r.ok || !r.node || r.node.t === 'cmp' || r.node.t === 'tuple' || (r.node.t === 'rel' && r.node.op !== '=')) return null;
+    const n = r.node, eq = n.t === 'rel';
+    const node = eq ? { t: 'sub', a: n.a, b: { t: 'paren', a: n.b } } : n;
+    let f;
+    try { f = M.compile(node, { deg: false }); } catch { return null; }
+    const lone = eq && n.a.t === 'var' ? n.a.n : null;           // x = …: the letter alone on the left
+    return { f, eq, lone, side: eq ? n.b : null, letters: [...M.letters(node)].filter(x => !(x in M.CONST)) };
+  }
+  // Whether math b says the same as math a: the same value (within tol), or for letters, the same at many values of
+  // them; an equation, the same equation (either side, any multiple). x = 3 and 3 are the same answer.
+  function sameMath(a, b, tol = 0) {
+    let A = asFn(a), B = asFn(b);
+    if (!A || !B) return false;
+    if (A.eq !== B.eq) {
+      const side = X => { if (!X.eq || !X.lone) return null; const t = String(X === A ? a : b); const at = t.indexOf('='); return at > 0 ? asFn(t.slice(at + 1)) : null; };
+      if (A.eq) { const s = side(A); if (!s) return false; A = s; } else { const s = side(B); if (!s) return false; B = s; }
+    }
+    const ls = [...new Set([...A.letters, ...B.letters])];
+    const rnd = seeded(12345, ls.join(','));
+    let good = 0, ratio = null;
+    for (let t = 0; t < 24 && good < 8; t++) {
+      const sc = {};
+      for (const l of ls) sc[l] = t % 2 ? 0.3 + rnd() * 3.4 : -3.7 + rnd() * 7.9;
+      let x, y;
+      try { x = A.f(sc); y = B.f(sc); } catch { continue; }
+      const fx = Number.isFinite(x), fy = Number.isFinite(y);
+      if (!fx && !fy) continue;
+      if (fx !== fy) return false;
+      const near = (p, q) => Math.abs(p - q) <= tol + 1e-9 * Math.max(1, Math.abs(p), Math.abs(q));
+      if (!A.eq) { if (!near(x, y)) return false; }
+      else if (Math.abs(x) < 1e-9 || Math.abs(y) < 1e-9) { if (!(Math.abs(x) < 1e-9 && Math.abs(y) < 1e-9)) return false; }
+      else { const r = y / x; if (ratio == null) ratio = r; else if (!near(r, ratio)) return false; }
+      good++;
+    }
+    return good >= (ls.length ? 3 : 1);
+  }
+  // A student's answer (math, as typed in a math box) against a version's set answer.
+  function checkKey(key, text) {
+    if (!key) return false;
+    if (!key.list) return sameMath(key.m, text, key.tol || 0);
+    const want = splitTop(key.m), got = splitTop(String(text || ''));
+    if (want.length !== got.length) return false;
+    const used = new Set();
+    return want.every(w => { const j = got.findIndex((g, i) => !used.has(i) && sameMath(w, g, key.tol || 0)); if (j < 0) return false; used.add(j); return true; });
+  }
+  // For homework: make(q, { state, pins }) makes a version to hand out (state: from an earlier version, to make the
+  // same one again); check(ver, keyId, text) checks one answer; checkAll(ver, { keyId: text }) checks them all.
+  function make(q, o = {}) {
+    const st = o.state && typeof o.state === 'object' ? o.state : {};
+    const pins = o.pins || (Array.isArray(st.pins) && st.pins.length ? new Map(st.pins.map(([k, a]) => [k, new Set(a)])) : undefined);
+    return version(q, new Map(Array.isArray(st.m) ? st.m : []), pins);
+  }
+  const check = (ver, id, text) => checkKey((ver.keys || []).find(k => k.id === id), text);
+  function checkAll(ver, answers = {}) {
+    const out = { all: true, open: !(ver.keys || []).length };
+    for (const k of ver.keys || []) { out[k.id] = checkKey(k, answers[k.id]); if (!out[k.id]) out.all = false; }
+    return out;
   }
   // A graph of a version, ready to draw (letters that aren't variables become sliders).
   function verIm(g, id) {
@@ -1170,7 +1694,29 @@
 
   // ---------- the station ----------
   function mount(box, store) {
-    const S = { qs: [], cur: null, sel: null, tool: null, samples: new Map(), views: new Map(), math: null };
+    const S = { qs: [], q: null, cur: null, sel: null, tool: null, samples: new Map(), views: new Map(), math: null, pins: new Map(),
+      at: { leaf: '', side: 'q', fb: null }, tab: 'v', gp: null, tries: new Map() };
+    // ----- the page being made: the open version's question page, or its answer page. S.q is the question; S.cur is
+    // the question as the sheet sees it, its items and h that page's. -----
+    function leafNow() {
+      const q = S.q;
+      if (!q.vt) return q;
+      const p = pathTo(q, S.at.leaf), b = p && p[p.length - 1];
+      if (b && !b.b) return b;
+      const l = (b ? leavesOf({ vt: b.b }) : leavesOf(q))[0];
+      S.at.leaf = l.id;
+      return l;
+    }
+    function pageNow() {
+      const l = leafNow();
+      if (S.at.side !== 'a') return l;
+      if (!l.ans) l.ans = { h: 240, items: [] };
+      return l.ans;
+    }
+    const viewOf = q => new Proxy(q, {
+      get: (t, k) => (k === 'items' || k === 'h' ? pageNow()[k] : t[k]),
+      set: (t, k, v) => { if (k === 'items' || k === 'h') pageNow()[k] = v; else t[k] = v; return true; },
+    });
     const toast = store.toast || (() => {});
     let saveT = 0, prevT = 0, hintT = 0;
     const save = () => {
@@ -1187,7 +1733,7 @@
     function histSoon() { clearTimeout(histT); histT = setTimeout(histNow, 600); }
     function histNow() {
       clearTimeout(histT);
-      const q = S.cur;
+      const q = S.q;
       if (!q) return;
       const h = histOf(q), t = qSnap(q);
       if (t === h.last) return;
@@ -1196,7 +1742,7 @@
       histButtons();
     }
     function histGo(back) {
-      const q = S.cur;
+      const q = S.q;
       if (!q) return;
       if (S.math) S.math.close();
       histNow();
@@ -1214,8 +1760,8 @@
     }
     function histButtons() {
       if (!tools || !S.cur) return;
-      const h = histOf(S.cur);
-      tools._undo.disabled = !h.undo.length && h.last === qSnap(S.cur);
+      const h = histOf(S.q);
+      tools._undo.disabled = !h.undo.length && h.last === qSnap(S.q);
       tools._redo.disabled = !h.redo.length;
     }
     const histBtn = (back) => {
@@ -1238,7 +1784,9 @@
     function envOf(q) {
       let m = S.samples.get(q.id);
       if (!m) S.samples.set(q.id, m = new Map());
-      return envIn(q, m);
+      const env = envIn(q, m);
+      env.pins = S.pins.get(q.id);          // the branches picked by hand, while the page is open
+      return env;
     }
 
     // ----- the list of questions -----
@@ -1248,7 +1796,7 @@
       add.addEventListener('click', newQuestion);
       const ul = el('ul', { class: 'qm-qs' });
       for (const q of [...S.qs].sort((a, b) => b.updated - a.updated)) {
-        const b = el('button', { type: 'button', class: 'qm-q', 'aria-current': q === S.cur ? 'true' : null }, el('span', { class: 'qm-q-name' }, q.name),
+        const b = el('button', { type: 'button', class: 'qm-q', 'aria-current': q === S.q ? 'true' : null }, el('span', { class: 'qm-q-name' }, q.name),
           el('span', { class: 'qm-q-when' }, new Date(q.updated).toLocaleDateString([], { month: 'short', day: 'numeric' })),
           q.tags ? el('span', { class: 'qm-q-tags' }, q.tags.join(' · ')) : null);
         b.addEventListener('click', () => openQ(q));
@@ -1267,7 +1815,8 @@
     function openQ(q) {
       if (S.math) S.math.close();
       histNow();
-      S.cur = q; S.sel = null; S.tool = null;
+      S.q = q; S.cur = q ? viewOf(q) : null; S.sel = null; S.tool = null;
+      S.at = { leaf: '', side: 'q', fb: null }; S.gp = null; S.tab = 'v'; S.tries.clear();
       if (q) histOf(q);                  // how it is now: the first step undoes back to here
       drawList(); drawMain(); drawSide();
     }
@@ -1287,17 +1836,17 @@
       name.addEventListener('change', () => { q.name = name.value.replace(/\s+/g, ' ').trim().slice(0, 80) || 'Question'; name.value = q.name; touch(); drawList(); });
       const copy = el('button', { type: 'button', class: 'chip' }, 'Copy');
       copy.addEventListener('click', () => {
-        const c = cleanQ(JSON.parse(JSON.stringify(q)));
+        const c = cleanQ(JSON.parse(JSON.stringify(S.q)));
         c.id = uid(); c.name = (q.name + ' (copy)').slice(0, 80); c.created = c.updated = Date.now();
         S.qs.push(c); save(); openQ(c);
       });
       const del = el('button', { type: 'button', class: 'chip qm-del' }, 'Delete');
       del.addEventListener('click', async () => {
         if (store.ask && !await store.ask(`Delete the question "${q.name}"?`)) return;
-        S.qs = S.qs.filter(x => x !== q);
+        S.qs = S.qs.filter(x => x !== S.q);
         S.samples.delete(q.id);
         save();
-        S.cur = null;
+        S.cur = S.q = null;
         openQ([...S.qs].sort((a, b) => b.updated - a.updated)[0] || null);
       });
       const head = el('div', { class: 'qm-head' }, name, copy, del);
@@ -1343,7 +1892,7 @@
       tools._text = tText; tools._undo = tUndo; tools._redo = tRedo;
       histButtons();
 
-      sheet = el('div', { class: 'qm-sheet', 'aria-label': 'The question' });
+      sheet = el('div', { class: 'qm-sheet', 'aria-label': S.at.side === 'a' ? 'The answer' : 'The question' });
       sheet.addEventListener('pointerdown', e => {
         if (e.target !== sheet) return;
         const r = sheet.getBoundingClientRect();
@@ -1356,19 +1905,189 @@
         addText(e.clientX - r.left, e.clientY - r.top);
       });
       const wrapS = el('div', { class: 'qm-sheet-wrap' }, sheet);
+      pagesEl = el('div', { class: 'qm-pages' });
+      keysEl = el('section', { class: 'qm-grade', 'aria-label': 'Answers to grade', hidden: true });
 
       const again = el('button', { type: 'button', class: 'btn qm-again' }, 'New numbers');
       again.addEventListener('click', () => { S.samples.delete(q.id); redrawGraphs(); preview(true); });
       verBox = el('div', { class: 'qm-sheet qm-ver-sheet', 'aria-label': 'One version of the question' });
       const vals = el('div', { class: 'qm-vals' });
       verBox._vals = vals;
+      verBox._pins = pinBox;
+      verBox._ans = el('div', { class: 'qm-tries', hidden: true });
       const ver = el('section', { class: 'qm-ver', 'aria-label': 'One version' },
-        el('div', { class: 'qm-ver-top' }, el('h3', {}, 'One version'), vals, again),
-        el('div', { class: 'qm-sheet-wrap' }, verBox));
+        el('div', { class: 'qm-ver-top' }, el('h3', {}, S.at.side === 'a' ? 'One version: its answer' : 'One version'), vals, again),
+        el('div', { class: 'qm-sheet-wrap' }, verBox), verBox._ans);
 
-      main.replaceChildren(head, ...(tags ? [tags] : []), tools, wrapS, ver);
+      main.replaceChildren(head, ...(tags ? [tags] : []), tools, pagesEl, wrapS, keysEl, ver);
+      drawPages(); drawKeys();
       drawSheet();
       preview(true);
+    }
+    // ----- above the sheet: the question or its answer, and the versions (the question's own probability tree) -----
+    let pagesEl = null, keysEl = null;
+    function goPage(id, side) {
+      if (S.math) S.math.close();
+      histNow();
+      S.at.leaf = id; S.at.side = side; S.sel = null; S.tool = null; S.gp = null;
+      leafNow();
+      drawMain(); drawSide();
+    }
+    function drawPages() {
+      if (!pagesEl || !S.q) return;
+      const q = S.q, leaf = leafNow();
+      const seg = el('div', { class: 'seg qm-pg-seg', role: 'group', 'aria-label': 'Which page' });
+      for (const [sd, t, tip] of [['q', 'Question', 'Write the question'], ['a', 'Answer', 'Write the answer, with the same variables, and the answers to grade']]) {
+        const b = el('button', { type: 'button', title: tip, 'aria-pressed': String(S.at.side === sd) }, t);
+        b.addEventListener('click', () => { if (S.at.side !== sd) goPage(S.at.leaf, sd); });
+        seg.append(b);
+      }
+      const tip = el('span', { class: 'qm-pg-tip muted' }, S.at.side === 'a' ? 'Worked out with the same variables: each version shows its own numbers.' : '');
+      if (!q.vt) {
+        const add = el('button', { type: 'button', class: 'chip qm-vt-new', title: 'Make the question a probability tree of whole versions: this one, and a copy of it to change' }, '+ Another version');
+        add.addEventListener('click', () => addVersion(null));
+        pagesEl.replaceChildren(el('div', { class: 'qm-pg-top' }, seg, tip, add));
+        return;
+      }
+      // A row for each split on the way to the open version: its branches, the one on the way marked.
+      const path = pathTo(q, leaf.id) || [], rows = [];
+      let bs = q.vt;
+      path.forEach((b, depth) => {
+        const lv = bs, ch = chances(lv.map(x => (x.p == null ? null : x.p)));
+        const row = el('div', { class: 'qm-vt-row', role: 'group', 'aria-label': depth ? 'Versions under ' + (path[depth - 1].d || 'a version') : 'Versions' });
+        row.style.setProperty('--c', `rgb(${hueAt(depth, 1)})`);
+        lv.forEach((x, i) => {
+          const c = el('button', { type: 'button', class: 'qm-vt-b' + (x === b ? ' on' : '') + (x.b ? ' up' : ''), 'aria-pressed': String(x === b),
+            title: x.b ? 'It splits again: its versions are below' : 'Work on this version' },
+            el('span', { class: 'qm-vt-n' }, vtName(lv, x)), el('span', { class: 'qm-vt-p' }, ratStr(ch.total.n ? rdiv(ch.ps[i], ch.total) : rat(1, lv.length))), x.b ? el('span', { class: 'qm-vt-more', 'aria-hidden': 'true' }, '▾') : null);
+          c.addEventListener('click', () => { S.at.fb = x.id; if (x === b && x.b) { drawPages(); return; } goPage(x.id, S.at.side); });
+          row.append(c);
+        });
+        const add = el('button', { type: 'button', class: 'chip qm-vt-add', title: 'Another version here: a copy of the one open, to change' }, '+');
+        add.addEventListener('click', () => addVersion(lv));
+        row.append(add);
+        if (!ch.ok && ch.total.n > ch.total.d) row.append(el('span', { class: 'qm-bad' }, 'These chances add to more than 1'));
+        rows.push(row);
+        bs = b.b || [];
+      });
+      // The branch chosen (the last one clicked on the way, or the open version): its note, its chance, split, delete.
+      const f = (S.at.fb && path.find(x => x.id === S.at.fb)) || path[path.length - 1];
+      const fi = path.indexOf(f), flv = fi > 0 ? path[fi - 1].b : q.vt, fch = chances(flv.map(x => (x.p == null ? null : x.p)));
+      const note = el('input', { type: 'text', class: 'qm-vt-note', maxlength: '80', placeholder: 'A note: what this version is', value: f.d || '', 'aria-label': 'Note on this version' });
+      note.addEventListener('change', () => { const v = note.value.replace(/\s+/g, ' ').trim().slice(0, 80); if (v) f.d = v; else delete f.d; touch(); drawPages(); preview(); });
+      const chIn = el('input', { type: 'text', class: 'qm-vt-ch', placeholder: ratStr(fch.ps[flv.indexOf(f)] || rat(0)), value: f.p || '', 'aria-label': 'Chance of this version',
+        title: 'Its chance: 1/4, 0.25 or 25%. Blank: an even share of what is left' });
+      chIn.addEventListener('change', () => {
+        const v = chIn.value.trim();
+        if (!v) delete f.p;
+        else if (readChance(v)) f.p = v;
+        else { toast('A chance is like 1/4, 0.25 or 25%.'); chIn.value = f.p || ''; return; }
+        touch(); drawPages(); preview();
+      });
+      const split = f.b ? null : el('button', { type: 'button', class: 'chip', title: 'Make this version split in two: it and a copy of it, each a branch under it' }, 'Split it');
+      if (split) split.addEventListener('click', () => splitVersion(f));
+      const del = el('button', { type: 'button', class: 'chip qm-del' }, f.b ? 'Delete it and its versions' : 'Delete this version');
+      del.addEventListener('click', () => dropVersion(f));
+      const ed = el('div', { class: 'qm-vt-ed' }, el('span', { class: 'qm-vt-lab' }, vtName(flv, f) + ':'), note, el('label', { class: 'qm-vt-chl' }, 'Chance ', chIn), split, del);
+      pagesEl.replaceChildren(el('div', { class: 'qm-pg-top' }, seg, tip), el('div', { class: 'qm-vt', 'aria-label': 'The versions of the question' }, ...rows, ed));
+    }
+    // A copy of a version's things (new ids for its text boxes and graphs, its answers to grade).
+    function copyLeaf(l) {
+      const items = list => JSON.parse(JSON.stringify(list || [])).map(it => ({ ...it, id: uid() }));
+      const out = { h: l.h, items: items(l.items) };
+      if (l.ans) out.ans = { h: l.ans.h, items: items(l.ans.items) };
+      if (l.keys) out.keys = JSON.parse(JSON.stringify(l.keys)).map(k => ({ ...k, id: uid() }));
+      return out;
+    }
+    const OWN = ['h', 'items', 'ans', 'keys'];
+    const takeOwn = (from, to) => { for (const k of OWN) { if (from[k] !== undefined) to[k] = from[k]; delete from[k]; } return to; };
+    // Another version: the first time, the question becomes a tree (it, and a copy); then a copy beside them (lv).
+    function addVersion(lv) {
+      const q = S.q, cur = leafNow();
+      let b;
+      if (!q.vt) {
+        const a = takeOwn(q, { id: uid() });
+        b = { id: uid(), ...copyLeaf(a) };
+        q.vt = [a, b];
+      } else { b = { id: uid(), ...copyLeaf(cur) }; lv.push(b); }
+      S.at.leaf = S.at.fb = b.id; S.sel = null;
+      touch(); drawMain(); drawSide();
+    }
+    function splitVersion(f) {
+      const a = takeOwn(f, { id: uid() }), b = { id: uid(), ...copyLeaf(a) };
+      f.b = [a, b];
+      S.at.leaf = S.at.fb = b.id; S.sel = null;
+      touch(); drawMain(); drawSide();
+    }
+    async function dropVersion(f) {
+      const q = S.q, path = pathTo(q, f.id);
+      if (!path) return;
+      const up = path.length > 1 ? path[path.length - 2] : null, lv = up ? up.b : q.vt;
+      if (store.ask && !await store.ask(`Delete "${vtName(lv, f)}"${f.b ? ' and the versions under it' : ''}? Its question and answer go too.`)) return;
+      lv.splice(lv.indexOf(f), 1);
+      // A split left with one branch: that branch's things take its place.
+      if (lv.length === 1) {
+        const only = lv[0];
+        if (up) { delete up.b; if (only.b) up.b = only.b; else takeOwn(only, up); }
+        else if (only.b) q.vt = only.b;
+        else { delete q.vt; takeOwn(only, q); }
+      }
+      S.at.fb = null; S.at.leaf = lv[0] && pathTo(q, lv[0].id) ? lv[0].id : up && pathTo(q, up.id) ? up.id : ''; S.sel = null;
+      touch(); drawMain(); drawSide();
+    }
+    // ----- under the answer page: the answers to grade, with the variables in them -----
+    function drawKeys() {
+      if (!keysEl || !S.q) return;
+      keysEl.hidden = S.at.side !== 'a';
+      if (keysEl.hidden) { keysEl.replaceChildren(); return; }
+      const l = leafNow(), keys = l.keys || [], fields = [];
+      const list = el('div', { class: 'qm-grade-list' });
+      keys.forEach(k => {
+        const lab = el('input', { type: 'text', class: 'qm-key-l', maxlength: '60', placeholder: 'x =', value: k.l || '', 'aria-label': 'Words before the answer' });
+        lab.addEventListener('change', () => { k.l = lab.value.replace(/\s+/g, ' ').slice(0, 60); touch(); preview(); });
+        const mf = new MField(k.m, { fs: 17, block: true, minW: 160, change: f => { k.m = f.text; touch(); preview(); hints(); } });
+        fields.push(mf);
+        const lst = el('input', { type: 'checkbox' });
+        lst.checked = !!k.list;
+        lst.addEventListener('change', () => { if (lst.checked) k.list = 1; else delete k.list; touch(); preview(); });
+        const tol = el('input', { type: 'number', class: 'qm-key-tol', min: '0', step: 'any', value: k.tol ? String(k.tol) : '', placeholder: '0', 'aria-label': 'Close enough',
+          title: 'Close enough: an answer this near is right (for decimals). Blank: exactly' });
+        tol.addEventListener('change', () => { const v = fin(tol.value, 0); if (v > 0) k.tol = v; else { delete k.tol; tol.value = ''; } touch(); preview(); });
+        const x = el('button', { type: 'button', class: 'qm-lx', title: 'Take this answer off', 'aria-label': 'Delete this answer' }, '×');
+        x.addEventListener('click', () => { l.keys = keys.filter(y => y !== k); if (!l.keys.length) delete l.keys; touch(); drawKeys(); preview(); });
+        list.append(el('div', { class: 'qm-key' }, lab, mf.el,
+          el('label', { class: 'qm-key-o', title: 'Several answers with commas between, right in any order' }, lst, 'A list'),
+          el('label', { class: 'qm-key-o' }, '±', tol), x));
+      });
+      const add = el('button', { type: 'button', class: 'chip' }, '+ Answer');
+      add.addEventListener('click', () => {
+        l.keys = l.keys || [];
+        l.keys.push({ id: uid(), l: '', m: '' });
+        touch(); drawKeys();
+        requestAnimationFrame(() => { const f = keysEl._fields; if (f && f.length) f[f.length - 1].open('end'); });
+      });
+      keysEl._fields = fields;
+      keysEl.replaceChildren(el('div', { class: 'qm-grade-top' }, el('h3', {}, 'Answers to grade'), add),
+        keys.length ? list : el('p', { class: 'muted qm-grade-none' }, 'None set: the question is open-ended. Add the answers you are looking for, with the variables in them: each version is checked with its own numbers.'));
+    }
+    // Under one version's answer page: its answers with the numbers in, and a box to try a student's answer.
+    function drawTries(env) {
+      const box = verBox && verBox._ans;
+      if (!box) return;
+      const keys = S.at.side === 'a' ? leafNow().keys || [] : [];
+      box.hidden = !keys.length;
+      box.replaceChildren(...(keys.length ? [el('h4', {}, 'Its answers, and how a student\u2019s answer is checked')] : []), ...keys.map(k => {
+        const kv = keyVer(k, env), res = el('span', { class: 'qm-try-r', role: 'status' });
+        const mark = t => {
+          const on = !!String(t).trim(), ok = on && checkKey(kv, t);
+          res.textContent = !on ? '' : ok ? '✓ Right' : '✗ Not right';
+          res.className = 'qm-try-r' + (on ? (ok ? ' ok' : ' no') : '');
+        };
+        const tryF = new MField(S.tries.get(k.id) || '', { fs: 16, block: true, minW: 120, change: f => { S.tries.set(k.id, f.text); mark(f.text); } });
+        mark(S.tries.get(k.id) || '');
+        return el('div', { class: 'qm-try' }, kv.l ? el('span', { class: 'qm-try-l' }, kv.l) : null, kv.m.trim() ? new MField(kv.m, { fs: 16, ro: true }).el : el('span', { class: 'qm-bad' }, 'No math yet'),
+          el('span', { class: 'qm-try-w muted' }, 'Try:'), tryF.el, res);
+      }));
     }
     function setTool(t) {
       S.tool = t;
@@ -1499,6 +2218,7 @@
     function select(it) {
       if (S.sel === it) return;
       S.sel = it;
+      if (it && it.k === 'g') { S.gp = it; S.tab = 'g'; }
       markSel();
       drawSide();
     }
@@ -1749,7 +2469,7 @@
         }
         if (!Object.keys(g.links).length) delete g.links;
       }
-      if (moved) { redrawSoon(); if (S.sel && S.sel.k === 'g') drawGraphPanel(); }
+      if (moved) { redrawSoon(); if (S.gp) drawGraphPanel(); }
     }
     // A line in graph g (a new graph if none) with this math. rid: the math it follows (none: a copy, to change freely).
     function mathToGraph(text, rid, g) {
@@ -1868,6 +2588,9 @@
       const q = S.cur;
       if (!verBox || !q) return;
       const env = envOf(q);
+      env.taken = new Map();
+      // The version shown is the one open (here, a version is opened, not picked).
+      if (S.q.vt) env.taken.set('#vt', new Set((pathTo(S.q, leafNow().id) || []).map(b => b.id)));
       verBox.style.height = q.h + 'px';
       // The letters' values.
       const vals = verBox._vals;
@@ -1916,17 +2639,63 @@
         }
       }
       verBox.replaceChildren(...out);
+      drawTries(env);
+      drawPins(q, env.taken);
+    }
+    // ----- beside the version: a little tree of each math's branches (pinTreeEl). -----
+    function drawPins(q, taken) {
+      const box = verBox._pins;
+      if (!S.pins.has(q.id)) S.pins.set(q.id, new Map());
+      const t = pinTreeEl(q, S.pins.get(q.id), { taken, items: q.items, open: id => goPage(id, S.at.side), changed: () => { redrawGraphs(); preview(true); } });
+      box.hidden = !t;
+      box.replaceChildren(...(t ? [t] : []));
+      requestAnimationFrame(alignPins);
     }
 
     // ----- beside the sheet: the math box being typed, the letters, and the chosen graph -----
     const mathBox = el('section', { class: 'qm-pane qm-mode', hidden: true });
-    const varBox = el('section', { class: 'qm-pane qm-vars' });
-    const graphBox = el('section', { class: 'qm-pane qm-gp', hidden: true });
-    side.append(mathBox, varBox, graphBox);
+    const varBox = el('section', { class: 'qm-pane qm-vars', role: 'tabpanel' });
+    const graphBox = el('section', { class: 'qm-pane qm-gp', role: 'tabpanel', hidden: true });
+    // The variables and the graph's lines share one place, its height fixed (each scrolls inside it): once there's
+    // a graph, tabs switch between them.
+    const tabSeg = el('div', { class: 'seg qm-tabs', role: 'tablist', 'aria-label': 'Variables or the graph', hidden: true });
+    const slot = el('div', { class: 'qm-slot' }, tabSeg, varBox, graphBox);
+    // Pick a branch: beside the version (lined up with it, when the panes above leave room).
+    const pinBox = el('section', { class: 'qm-pane qm-pins', 'aria-label': 'Pick branches', hidden: true });
+    side.append(mathBox, slot, pinBox);
+    // The graph whose lines the Graph tab shows: the one chosen, or the last one chosen, or the first.
+    function graphNow() {
+      const gs = S.cur ? S.cur.items.filter(x => x.k === 'g') : [];
+      if (S.sel && S.sel.k === 'g') S.gp = S.sel;
+      if (!gs.includes(S.gp)) S.gp = gs[0] || null;
+      return S.gp;
+    }
+    function drawTabs() {
+      const g = graphNow();
+      if (!g && S.tab === 'g') S.tab = 'v';
+      tabSeg.hidden = !g;
+      tabSeg.replaceChildren(...[['v', 'Variables'], ['g', 'Graph']].map(([t, n]) => {
+        const b = el('button', { type: 'button', role: 'tab', 'aria-selected': String(S.tab === t), 'aria-pressed': String(S.tab === t) }, n);
+        b.addEventListener('click', () => { S.tab = t; drawTabs(); });
+        return b;
+      }));
+      varBox.hidden = S.tab !== 'v';
+      graphBox.hidden = S.tab !== 'g';
+    }
+    function alignPins() {
+      pinBox.style.marginTop = '';
+      const v = verBox && verBox.closest('.qm-ver');
+      // Only when the panes are beside the sheet (not under it, on a narrow screen).
+      if (pinBox.hidden || !v || side.hidden || side.getBoundingClientRect().left < main.getBoundingClientRect().right - 1) return;
+      const want = v.getBoundingClientRect().top - pinBox.getBoundingClientRect().top;
+      if (want > 0) pinBox.style.marginTop = want + 'px';
+    }
+    const pinRO = new ResizeObserver(() => requestAnimationFrame(alignPins));
+    for (const x of [main, mathBox, varBox, graphBox, pinBox]) pinRO.observe(x);
     function drawSide() {
       if (!S.cur) { side.hidden = true; return; }
       side.hidden = false;
-      drawMathMode(); drawVars(); drawGraphPanel();
+      drawMathMode(); drawVars(); drawGraphPanel(); drawTabs();
     }
     function drawMathMode() {
       const f = S.math;
@@ -1971,12 +2740,13 @@
     }
     function hints() { clearTimeout(hintT); hintT = setTimeout(drawHints, 300); }
     let hintBox = null;
-    function usedLetters(q) {
+    function usedLetters() {
       const out = new Set();
-      for (const it of q.items) {
+      for (const pg of pagesOf(S.q)) for (const it of pg.items) {
         if (it.k === 't') { for (const r of it.runs) if (typeof r === 'object') for (const n of varLetters(r.m)) out.add(n); }
         else for (const e of it.wg.st.ex) if (!e.fd) for (const n of varLetters(e.s)) if (n !== 'x' && n !== 'y') out.add(n);
       }
+      for (const l of leavesOf(S.q)) for (const k of l.keys || []) for (const n of varLetters(k.m)) out.add(n);
       return out;
     }
     function drawHints() {
@@ -1988,16 +2758,76 @@
       if (!free.length) return;
       hintBox.append(el('span', { class: 'muted' }, 'In your math:'));
       for (const n of free) {
-        const b = el('button', { type: 'button', class: 'chip qm-letter', title: `Make ${shown(n)} a variable` }, shown(n));
+        const b = el('button', { type: 'button', class: 'chip qm-letter', title: `Make ${shown(n)} a variable` }, n.includes('_') ? roMath(asMath(n), 16) : shown(n));
         b.addEventListener('click', () => addVar(n));
         hintBox.append(b);
       }
     }
-    function addVar(n) {
+    // Where a variable is used: each math in a text box, each graph line, each other variable that uses it.
+    function placesOf(q, v) {
+      const out = [], Q = S.q, many = !!Q.vt || leavesOf(Q).some(l => l.ans);
+      for (const l of leavesOf(Q)) {
+        const pre = Q.vt ? (l.d || 'A version') + ' · ' : '';
+        for (const [pg, kind] of [[l, 'Question'], [l.ans, 'Answer']]) {
+          if (!pg) continue;
+          const at = many ? pre + kind + ' · ' : '';
+          let tb = 0, gr = 0;
+          for (const it of pg.items) {
+            if (it.k === 't') {
+              tb++;
+              for (const r of it.runs) if (typeof r === 'object' && varLetters(r.m).has(v.n)) out.push({ it, where: `${at}Text box ${tb}`, m: r.m });
+            } else {
+              gr++;
+              for (const e of it.wg.st.ex) if (!e.fd && varLetters(e.s).has(v.n)) out.push({ it, where: `${at}Graph ${gr}`, m: e.s });
+            }
+          }
+        }
+        for (const k of l.keys || []) if (varLetters(k.m).has(v.n)) out.push({ where: pre + 'Answer to grade', m: k.m });
+      }
+      for (const w of q.vars) if (w !== v && varUses(w).includes(v.n)) out.push({ w, where: `Variable ${shown(w.n)}` });
+      return out;
+    }
+    // Taking a variable away: at once if nothing uses it; otherwise a warning first, with each place it's used.
+    function dropVar(q, v) {
+      if (!placesOf(q, v).length) { goneVar(q, v); return; }
+      S.askDrop = v; S.openVar = null;
+      drawVars();
+    }
+    function goneVar(q, v) {
+      q.vars = q.vars.filter(w => w !== v);
+      if (S.openVar === v.n) S.openVar = null;
+      S.askDrop = null;
+      touch(); drawVars(); changed();
+    }
+    function dropAsk(q, v) {
+      const places = placesOf(q, v), n = places.length;
+      const box = el('div', { class: 'qm-vask', role: 'alert' });
+      box.append(el('p', { class: 'qm-vask-t' }, el('b', {}, roMath(asMath(v.n), 16)), ` is used in ${n} place${n === 1 ? '' : 's'}. It will be a plain letter there, not a number:`));
+      const list = el('div', { class: 'qm-vask-list' });
+      for (const p of places) {
+        const pic = p.w ? el('span', { class: 'qm-vask-m' }, roMath(asMath(p.w.n), 16), rangeSum(p.w)) : el('span', { class: 'qm-vask-m' }, roMath(p.m, 16));
+        const card = el('div', { class: 'qm-vask-p' }, el('span', { class: 'qm-vask-w' }, p.where), pic);
+        // Pointing at one shows it on the sheet.
+        if (p.it) {
+          const spot = on => { const vw = S.views.get(p.it.id); if (vw) { vw.node.classList.toggle('qm-spot', on); if (on) vw.node.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } };
+          card.addEventListener('pointerenter', () => spot(true));
+          card.addEventListener('pointerleave', () => spot(false));
+        }
+        list.append(card);
+      }
+      const yes = el('button', { type: 'button', class: 'btn qm-vask-yes' }, 'Make it a letter again');
+      yes.addEventListener('click', () => { for (const s of document.querySelectorAll('.qm-spot')) s.classList.remove('qm-spot'); goneVar(q, v); });
+      const no = el('button', { type: 'button', class: 'chip' }, 'Keep it');
+      no.addEventListener('click', () => { for (const s of document.querySelectorAll('.qm-spot')) s.classList.remove('qm-spot'); S.askDrop = null; drawVars(); });
+      box.append(list, el('div', { class: 'qm-vask-btns' }, no, yes));
+      return box;
+    }
+    function addVar(n, fd) {
       const q = S.cur;
       if (!n) { const used = new Set(q.vars.map(v => v.n)); n = [...'abcdefghkmnpqrsuvw'].find(c => !used.has(c)) || 'a'; }
       if (q.vars.some(v => v.n === n)) return;
-      q.vars.push({ n, set: 'Z', iv: DEFAULTS.Z });
+      q.vars.push({ n, set: 'Z', iv: DEFAULTS.Z, ...(fd ? { fd } : {}) });
+      if (fd) { const f = (q.vfd || []).find(x => x.n === fd); if (f) delete f.shut; }
       S.openVar = n;
       touch(); drawVars(); changed();
     }
@@ -2036,18 +2866,90 @@
       if (rg.ex != null) out.append(el('span', { class: 'qm-vop' }, '∖ {'), roMath(rg.ex || '?'), el('span', { class: 'qm-vbr' }, '}'));
       return out;
     }
+    // Variables not in a folder first, then each folder (drag a variable onto one to put it there).
     function drawVars() {
       const q = S.cur;
       if (!q) return;
       const env = envOf(q);
+      q.vfd = q.vfd || [];
+      for (const v of q.vars) if (v.fd && !q.vfd.some(f => f.n === v.fd)) q.vfd.push({ n: v.fd });
       const list = el('div', { class: 'qm-vlist' });
       S.varRows = [];
-      for (const v of q.vars) { const r = varRow(q, v, env); S.varRows.push(r); list.append(r); }
+      const rowsIn = fd => q.vars.filter(v => (v.fd || '') === fd).map(v => { const r = varRow(q, v, env); S.varRows.push(r); return r; });
+      const loose = el('div', { class: 'qm-vloose' }, ...rowsIn(''));
+      varDrop(loose, '');
+      list.append(loose);
+      for (const f of q.vfd) list.append(folderEl(q, f, rowsIn(f.n)));
+      if (!q.vfd.length) delete q.vfd;
       const add = el('button', { type: 'button', class: 'chip qm-vadd', title: 'A new variable' }, '+ Variable');
       add.addEventListener('click', () => addVar(null));
+      const addF = el('button', { type: 'button', class: 'chip qm-vadd', title: 'A folder to keep variables in (drag them onto it)' }, '+ Folder');
+      addF.addEventListener('click', () => {
+        q.vfd = q.vfd || [];
+        let k = q.vfd.length + 1;
+        while (q.vfd.some(f => f.n === 'Folder ' + k)) k++;
+        q.vfd.push({ n: 'Folder ' + k });
+        S.renameFd = 'Folder ' + k;
+        touch(); drawVars();
+      });
       hintBox = el('div', { class: 'qm-hints' });
-      varBox.replaceChildren(el('div', { class: 'qm-vtop' }, el('h3', {}, 'Define a variable'), add), list, hintBox);
+      varBox.replaceChildren(el('div', { class: 'qm-vtop' }, el('h3', {}, 'Define a variable'), el('div', { class: 'qm-vadds' }, addF, add)), list, hintBox);
       drawHints();
+    }
+    // A place a variable can be dragged to: a folder (fd), or out of them all ('').
+    function varDrop(box, fd) {
+      box.addEventListener('dragover', e => { if (!S.dragVar) return; e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'move'; box.classList.add('drop'); });
+      box.addEventListener('dragleave', e => { if (!box.contains(e.relatedTarget)) box.classList.remove('drop'); });
+      box.addEventListener('drop', e => {
+        const v = S.dragVar;
+        if (!v) return;
+        e.preventDefault(); e.stopPropagation();
+        S.dragVar = null;
+        if (fd) { v.fd = fd; const f = S.cur.vfd.find(x => x.n === fd); if (f) delete f.shut; } else delete v.fd;
+        touch(); drawVars();
+      });
+    }
+    // A folder: its name (click to fold it up or open it), rename, + a variable in it, and × (its variables stay,
+    // out of it).
+    function folderEl(q, f, rows) {
+      const box = el('div', { class: 'qm-vfd' + (f.shut ? ' shut' : '') });
+      const hd = el('button', { type: 'button', class: 'qm-vfd-hd', 'aria-expanded': String(!f.shut), title: f.shut ? 'Open this folder' : 'Fold up this folder' },
+        el('span', { class: 'qm-vfd-c', 'aria-hidden': 'true' }, f.shut ? '▸' : '▾'), el('span', { class: 'qm-vfd-n' }, f.n), el('span', { class: 'qm-vfd-k' }, String(rows.length)));
+      hd.addEventListener('click', () => { if (f.shut) delete f.shut; else f.shut = 1; touch(); drawVars(); });
+      const tb = (t, label, fn) => { const b = el('button', { type: 'button', class: 'qm-vfd-b', title: label, 'aria-label': label }, t); b.addEventListener('click', fn); return b; };
+      const rename = () => {
+        const inp = el('input', { class: 'qm-vfd-in', type: 'text', maxlength: '40', value: f.n, 'aria-label': 'Folder name' });
+        hd.replaceWith(inp);
+        inp.focus(); inp.select();
+        let gone = false;
+        const done = save => {
+          if (gone) return;
+          gone = true;
+          const n = fdName(inp.value);
+          if (save && n && n !== f.n) {
+            if (q.vfd.some(x => x !== f && x.n === n)) toast(`There's a folder called ${n} already.`);
+            else { for (const v of q.vars) if (v.fd === f.n) v.fd = n; f.n = n; touch(); }
+          }
+          drawVars();
+        };
+        inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); done(true); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(false); } });
+        inp.addEventListener('blur', () => done(true));
+      };
+      const bar = el('div', { class: 'qm-vfd-top' }, hd,
+        tb('✎', 'Rename this folder', rename),
+        tb('+', 'A new variable in this folder', () => addVar(null, f.n)),
+        tb('×', 'Take this folder away (its variables stay, out of it)', () => {
+          for (const v of q.vars) if (v.fd === f.n) delete v.fd;
+          q.vfd = q.vfd.filter(x => x !== f);
+          touch(); drawVars();
+        }));
+      const inside = el('div', { class: 'qm-vfd-in-list' }, ...rows);
+      if (!rows.length) inside.append(el('p', { class: 'qm-vfd-empty muted' }, 'Drag variables here.'));
+      inside.hidden = !!f.shut;
+      box.append(bar, inside);
+      varDrop(box, f.n);
+      if (S.renameFd === f.n) { S.renameFd = null; requestAnimationFrame(rename); }
+      return box;
     }
     // Each variable's line again (its value, its range as typed so far), leaving the one being changed as it is.
     function varHeads() {
@@ -2060,8 +2962,11 @@
       const open = S.openVar === v.n;
       const row = el('div', { class: 'qm-v' + (open ? ' open' : '') });
       row._v = v;
-      const head = el('button', { type: 'button', class: 'qm-vhd', 'aria-expanded': String(open) });
+      const head = el('button', { type: 'button', class: 'qm-vhd', 'aria-expanded': String(open), draggable: 'true' });
       head.addEventListener('click', () => { S.openVar = open ? null : v.n; drawVars(); });
+      // Dragged onto a folder (or out of one).
+      head.addEventListener('dragstart', e => { S.dragVar = v; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', shown(v.n)); varBox.classList.add('dragging'); });
+      head.addEventListener('dragend', () => { S.dragVar = null; varBox.classList.remove('dragging'); for (const b of varBox.querySelectorAll('.drop')) b.classList.remove('drop'); });
       let bad = null;
       row._head = env2 => {
         const t = varTrouble(v, q.vars, env2), x = env2.vals.get(v.n);
@@ -2071,7 +2976,10 @@
         row.classList.toggle('bad', !!t);
         if (bad) { bad.textContent = t; bad.hidden = !t; }
       };
-      row.append(head);
+      const del = el('button', { type: 'button', class: 'qm-vdel', title: `Delete ${shown(v.n)} (it becomes a letter again)`, 'aria-label': `Delete the variable ${shown(v.n)}` }, '×');
+      del.addEventListener('click', () => dropVar(q, v));
+      row.append(head, del);
+      if (S.askDrop === v) { row.classList.add('asking'); row.append(dropAsk(q, v)); }
       if (open) { const ed = varEdit(q, v); bad = ed._bad; row.append(ed); }
       row._head(env);
       return row;
@@ -2079,13 +2987,20 @@
     function varEdit(q, v) {
       const box = el('div', { class: 'qm-ved' });
       const edited = () => { touch(); changed(); varHeads(); hints(); };
-      const letter = el('input', { class: 'qm-vn', type: 'text', maxlength: '6', value: shown(v.n), 'aria-label': 'Letter' });
-      letter.addEventListener('change', () => {
-        const n = readName(letter.value);
-        if (!n || q.vars.some(x => x !== v && x.n === n)) { letter.value = shown(v.n); toast(n ? `${shown(n)} is a variable already.` : 'A letter, maybe with a number under it, like a1.'); return; }
-        v.n = n; S.openVar = n; letter.value = shown(n); edited();
+      // Its letter, typed as math: a number after it goes under it (a1 is a₁).
+      const lf = new MField(asMath(v.n), {
+        fs: 19, minW: 30,
+        key: (k, mf) => { if (k === 'Enter' || k === 'Escape' || k === 'Tab') { mf.inp.blur(); return true; } return false; },
+        close: mf => {
+          const n = readName(mf.text);
+          if (n === v.n) return;
+          if (!n || q.vars.some(x => x !== v && x.n === n)) { mf.text = asMath(v.n); mf.render(); toast(n ? `${shown(n)} is a variable already.` : 'A letter, maybe with numbers or letters under it, like a1 or a_n.'); return; }
+          v.n = n; S.openVar = n; mf.text = asMath(n); mf.render(); edited();
+        },
       });
-      letter.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); letter.blur(); } });
+      lf.el.classList.add('qm-vf', 'qm-vname');
+      lf.el.title = 'Its letter (a number typed after it goes under it; _ puts letters under it, like a_n)';
+      const letter = lf.el;
       const kind = el('div', { class: 'seg qm-vkind', role: 'group', 'aria-label': 'Kind of variable' });
       for (const [dep, t, tip] of [[false, 'Independent', 'Picked from a range'], [true, 'Dependent', 'Worked out from the other variables']]) {
         const b = el('button', { type: 'button', 'aria-pressed': String(isDep(v) === dep), title: tip }, t);
@@ -2100,7 +3015,7 @@
         kind.append(b);
       }
       const x = el('button', { type: 'button', class: 'qm-vx', title: `${shown(v.n)} is a letter again`, 'aria-label': `Stop ${shown(v.n)} being a variable` }, '×');
-      x.addEventListener('click', () => { q.vars = q.vars.filter(w => w !== v); S.openVar = null; touch(); drawVars(); changed(); });
+      x.addEventListener('click', () => dropVar(q, v));
       box.append(el('div', { class: 'qm-vline' }, letter, kind, x));
       const fields = [];
       // Each part typed as on the calculator: Tab and Enter go on to the next.
@@ -2169,11 +3084,11 @@
     // A window over the page. The math is on the left; a part dragged across branches there, and its branches fan out
     // to the right, each with its chance on the way. A branch can branch again. Each split's chances start even.
     // Where the tree is: a path, [[k, j], ...] (the k-th split in the math there, its j-th branch).
-    const HUES = ['152,4,83', '21,101,192', '0,137,123', '214,112,0', '106,27,154', '46,125,50'];
-    const hueAt = (depth, k) => HUES[(depth * 2 + k) % HUES.length];
     // The colors for math at a depth of the tree: its own splits', then those inside the branch each one shows.
     function huesAt(depth) { return [0, 1, 2, 3].map(d => HUES.map((_, k) => hueAt(depth + d, k))); }
-    const TR = { src: null, full: '', hist: [], fut: [], dlg: null, ro: null, seed: 1, clip: '', shown: new Map(), active: null };
+    const TR = { src: null, full: '', hist: [], fut: [], dlg: null, ro: null, seed: 1, clip: '', shown: new Map(), active: null, folds: new Set(), zoom: 1 };
+    // The parts of each math's tree that are folded up (by where they are), kept while the page is open.
+    const FOLDS = new WeakMap();
     // A step in the tree that can be undone: what it was before.
     function treeStep(before) { TR.hist.push(before); if (TR.hist.length > 100) TR.hist.shift(); TR.fut.length = 0; treeButtons(); }
     function treeGo(back) {
@@ -2201,6 +3116,7 @@
     function treeEdit(path, f, keep = true) {
       const R = M.fromText(TR.full), b = blockAt(R, path);
       if (!b || f(b) === false) return false;
+      tidyTree(R);
       const t = M.toText(R);
       if (t === TR.full) return false;
       const before = TR.full;
@@ -2263,13 +3179,20 @@
       un.addEventListener('click', () => treeGo(true));
       re.addEventListener('click', () => treeGo(false));
       d._undo = un; d._redo = re;
-      d.append(
-        el('div', { class: 'pv-head' }, el('h2', { id: 'pt-title' }, 'Probability tree'), el('div', { class: 'qm-hist pt-hist' }, un, re), calcBtn(() => TR.active), x),
-        el('p', { class: 'pt-hint muted' }, 'Drag across math to branch it  ·  Click a chance to change it  ·  Right-drag to move around'),
-        el('div', { class: 'pt-body' }, stage, vside),
-        el('div', { class: 'pt-foot' }, el('span', { class: 'pt-foot-l' }, 'One version'), ver, odds, again, done));
-      d._svg = svg; d._tree = tree; d._ver = ver; d._odds = odds; d._side = vside;
+      // Two windows side by side: the tree, and Define a variable.
+      d.append(el('div', { class: 'pt-win' },
+        el('div', { class: 'pv-head' }, el('h2', { id: 'pt-title' }, 'Probability tree'), el('div', { class: 'qm-hist pt-hist' }, un, re), zoomBar(d), calcBtn(() => TR.active), x),
+        el('p', { class: 'pt-hint muted' }, 'To branch part of some math, click its branch button (on hover), then drag across the part  ·  Drag a split by its chances onto another to have it come after that one  ·  Click a chance to change it  ·  Right-drag to move around'),
+        el('div', { class: 'pt-body' }, stage),
+        el('div', { class: 'pt-foot' }, el('span', { class: 'pt-foot-l' }, 'One version'), ver, odds, again, done)), vside);
+      d._svg = svg; d._tree = tree; d._ver = ver; d._odds = odds; d._side = vside; d._stage = stage;
       d.addEventListener('close', closeTree);          // Esc too
+      // Ctrl + scroll zooms in and out, around the pointer.
+      stage.addEventListener('wheel', e => {
+        if (!e.ctrlKey && !e.metaKey) return;
+        e.preventDefault();
+        setZoom(TR.zoom * Math.exp(-e.deltaY * 0.0015), e.clientX, e.clientY);
+      }, { passive: false });
       // Ctrl+Z, Ctrl+Y (or Ctrl+Shift+Z): undo and redo in the tree. In a branch being typed in, they undo its typing.
       d.addEventListener('keydown', e => {
         if (!(e.ctrlKey || e.metaKey) || e.altKey || e.target.tagName === 'INPUT') return;
@@ -2291,12 +3214,15 @@
       const text = ed ? ed.text() : mf.text;
       if (!text.trim()) { toast('Type some math first. Then part of it can branch.'); return; }
       const d = treeWin();
-      TR.src = mf; TR.full = text; TR.hist = []; TR.fut = []; TR.shown.clear();
+      TR.src = mf; TR.full = M.toText(tidyTree(M.fromText(text))); TR.hist = []; TR.fut = []; TR.shown.clear();
+      if (!FOLDS.has(mf)) FOLDS.set(mf, new Set());
+      TR.folds = FOLDS.get(mf);
       TR.seed = Math.floor(Math.random() * 4294967296);
       if (ed) mf.close();
       drawTree(); treeButtons();
       d._side.append(varBox);
       d.showModal();
+      setZoom(TR.zoom);
       drawSample();
       // The branch just made waits to be typed in.
       if (fresh) {
@@ -2319,14 +3245,15 @@
       TR.ro.disconnect();
       TR.ro.observe(d._tree);
       [...d._tree.children].forEach(c => { if (c !== d._svg) c.remove(); });
-      d._tree.append(nodeEl([], M.fromText(TR.full)));
+      const R = M.fromText(TR.full);
+      d._tree.append(nodeEl([], R, R));
       requestAnimationFrame(drawLines);
     }
     // Draw the part of the tree from a path again (its math, and all that branches from it).
     function redrawNode(path) {
-      const old = TR.dlg._tree.querySelector(`.pt-node[data-path="${pathKey(path)}"]`), b = blockAt(M.fromText(TR.full), path);
+      const R = M.fromText(TR.full), old = TR.dlg._tree.querySelector(`.pt-node[data-path="${pathKey(path)}"]`), b = blockAt(R, path);
       if (!old || !b) { drawTree(); return; }
-      old.replaceWith(nodeEl(path, b));
+      old.replaceWith(nodeEl(path, b, R, old._o));
       requestAnimationFrame(drawLines);
       drawSample();
     }
@@ -2346,13 +3273,15 @@
       const p = picks.reduce((a, r) => rmul(a, r) || a, R1);
       d._odds.textContent = picks.length ? `chance ${ratStr(p)}` : '';
     }
-    // Some math in the tree (the whole math, or a branch), and the splits in it to its right.
-    function nodeEl(path, b) {
+    // Some math in the tree (the whole math, or a branch), and the splits in it to its right (R: all the math, b: this
+    // part of it). o, for a branch: grp, the branch it's under (of the split its split comes after), sibs, the branches
+    // of its split shown with it, and lone: the only one there (it stays).
+    function nodeEl(path, b, R, o = {}) {
       const depth = path.length;
       const node = el('div', { class: 'pt-node', 'data-path': pathKey(path) });
       const card = el('div', { class: 'pt-box' + (depth ? '' : ' root') });
       const kids = el('div', { class: 'pt-kids' });
-      node._card = card; node._kids = kids; node._path = path;
+      node._card = card; node._kids = kids; node._path = path; node._o = o;
       const f = new MField(M.toText(b), {
         fs: depth ? 19 : 22, minW: 36, hues: huesAt(depth),
         open: mf => { node._before = TR.full; TR.active = mf; },
@@ -2365,23 +3294,27 @@
           sampleSoon();
         },
         close: mf => { if (TR.active === mf) TR.active = null; if (node._before != null && node._before !== TR.full) treeStep(node._before); node._before = null; },
-        branch: (mf, fk) => { const k = mf.ed ? M.forksOf(mf.ed.root).indexOf(fk) : -1; if (k >= 0) focusPath([...path, [k, 1]]); },
+        canBranch: () => !!node._split,
+        branch: (mf, fk) => { splitOn(null); setFold(node, false); const k = mf.ed ? M.forksOf(mf.ed.root).indexOf(fk) : -1; if (k >= 0) focusPath([...path, [k, 1]]); },
         forkClick: (mf, fk) => {
-          const g = mf.ed && node._kids.children[M.forksOf(mf.ed.root).indexOf(fk)];
-          if (!g) return;
-          g.classList.remove('flash'); void g.offsetWidth; g.classList.add('flash');
-          g.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+          const k = mf.ed ? M.forksOf(mf.ed.root).indexOf(fk) : -1, lk = pathKey(path);
+          const gs = [...TR.dlg._tree.querySelectorAll('.pt-fork')].filter(g => g._lvl === lk && g._k === k);
+          if (TR.folds.has(lk)) setFold(node, false);
+          if (!gs.length) return;
+          for (const g of gs) { g.classList.remove('flash'); void g.offsetWidth; g.classList.add('flash'); }
+          gs[0].scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
         },
         key: (k, mf) => {
+          if (k === 'Escape' && node._split) { splitOn(null); return true; }
           if (k === 'Escape' || (!depth && k === 'Enter')) { mf.inp.blur(); return true; }
           if (!depth) return false;
-          const [fk, j] = path[depth - 1], up = path.slice(0, -1);
-          if (k === 'Enter') { addBranch(up, fk, j + 1); return true; }
-          if (k === 'ArrowDown' || k === 'ArrowUp') { focusPath([...up, [fk, j + (k === 'ArrowDown' ? 1 : -1)]]); return true; }
-          if (k === 'Backspace' && mf.ed && mf.ed.empty()) {
+          const [fk, j] = path[depth - 1], up = path.slice(0, -1), sibs = o.sibs || [], at = sibs.indexOf(j);
+          if (k === 'Enter') { addBranch(up, fk, j + 1, o.grp); return true; }
+          if (k === 'ArrowDown' || k === 'ArrowUp') { const nj = sibs[at + (k === 'ArrowDown' ? 1 : -1)]; if (nj != null) focusPath([...up, [fk, nj]]); return true; }
+          if (k === 'Backspace' && mf.ed && mf.ed.empty() && !o.lone) {
             const ub = blockAt(M.fromText(TR.full), up), f0 = ub && M.forksOf(ub)[fk], last = !!f0 && f0.blocks.length === 1;
             mf.close(); dropBranch(up, fk, j);
-            focusPath(last ? up : [...up, [fk, Math.max(0, j - 1)]]);
+            focusPath(last ? up : [...up, [fk, at > 0 ? sibs[at - 1] : j]]);
             return true;
           }
           return false;
@@ -2390,63 +3323,225 @@
       card._mf = f;
       card.classList.toggle('empty', !f.text.trim());          // an empty branch: nothing goes there
       card.append(f.el);
-      // Copy (this math and all that branches from it), and for a branch, take it off.
+      // Branch part of it (click, then drag across the part; or what's selected in it branches now), copy it (and all
+      // that branches from it), and for a branch, take it off.
       const tools = el('div', { class: 'pt-tools' });
+      const sp = el('button', { type: 'button', class: 'pt-tb pt-split', title: 'Branch part of this math: click this, then drag across the part', 'aria-label': 'Branch part of this math', 'aria-pressed': 'false' });
+      sp.innerHTML = '<svg viewBox="0 0 18 14" width="13" height="11" aria-hidden="true"><path d="M1.5 7h4.5l5-5h5.5M6 7l5 5h5.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+      sp.addEventListener('pointerdown', e => e.preventDefault());       // the math keeps what's selected in it
+      sp.addEventListener('click', () => {
+        if (node._split) { splitOn(null); return; }
+        if (f.ed && f.ed.sel && f.branchSel()) return;
+        splitOn(node);
+      });
+      node._sp = sp;
+      tools.append(sp);
       const cp = el('button', { type: 'button', class: 'pt-tb', title: 'Copy this and its branches', 'aria-label': 'Copy this and its branches' });
       cp.innerHTML = '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 3.5V3a1.5 1.5 0 0 0-1.5-1.5h-6A1.5 1.5 0 0 0 2 3v6.5A1.5 1.5 0 0 0 3.5 11H4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
       cp.addEventListener('click', () => copyNode(path));
       tools.append(cp);
-      if (depth) {
+      if (depth && !o.lone) {
         const [fk, j] = path[depth - 1];
         const x = el('button', { type: 'button', class: 'pt-tb pt-x', title: 'Take this branch off', 'aria-label': 'Delete this branch' }, '×');
         x.addEventListener('click', () => dropBranch(path.slice(0, -1), fk, j));
         tools.append(x);
       }
       card.append(tools);
+      // Fold up what branches from it (and open it again). What was folded inside stays as it was.
+      const fold = el('button', { type: 'button', class: 'pt-fold' });
+      fold.addEventListener('pointerdown', e => e.preventDefault());
+      fold.addEventListener('click', () => setFold(node, !TR.folds.has(pathKey(path))));
+      node._fold = fold;
+      card.append(fold);
       node.append(card, kids);
       TR.ro.observe(card);
-      drawKids(node, path, b);
+      drawKids(node, path, R);
       return node;
     }
-    function drawKids(node, path, b) {
-      b = b || blockAt(M.fromText(TR.full), path);
-      const forks = b ? M.forksOf(b) : [];
-      node._n = forks.length;
-      node._kids.replaceChildren(...forks.map((fk, k) => forkEl(path, fk, k)));
-      node._kids.hidden = !forks.length;
+    // What branches from some math in the tree: its own splits (not those that come after another), and, for a
+    // branch, the splits that come after its split (with their branches under it).
+    function kidsOf(path, R) {
+      const b = blockAt(R, path), out = [];
+      if (!b) return out;
+      const lv = M.forksOf(b);
+      lv.forEach((f, k) => { if (!afterOf(lv, f)) out.push({ path, f, k, grp: null }); });
+      if (path.length) {
+        const up = path.slice(0, -1), [k0, j0] = path[path.length - 1], ub = blockAt(R, up), ul = ub ? M.forksOf(ub) : [];
+        if (ul[k0]) ul.forEach((f, k) => { if (afterOf(ul, f) === ul[k0]) out.push({ path: up, f, k, grp: j0 }); });
+      }
+      return out;
+    }
+    // The math waiting for a part of it to be dragged across, to branch (one at a time; null: none).
+    function splitOn(node) {
+      for (const n of TR.dlg._tree.querySelectorAll('.pt-node')) {
+        const on = n === node;
+        if (!!n._split === on) continue;
+        n._split = on;
+        n._card.classList.toggle('splitting', on);
+        if (n._sp) n._sp.setAttribute('aria-pressed', String(on));
+      }
+      if (node) toast('Drag across the part of the math that branches.');
+    }
+    function setFold(node, shut) {
+      const k = pathKey(node._path);
+      if (shut === TR.folds.has(k)) return;
+      if (shut) TR.folds.add(k); else TR.folds.delete(k);
+      showFold(node);
       requestAnimationFrame(drawLines);
     }
-    // A split: its branches, each with its chance, and + Branch.
-    function forkEl(path, fk, k) {
+    function showFold(node) {
+      const b = node._fold, n = node._nk || 0, shut = n > 0 && TR.folds.has(pathKey(node._path));
+      node._kids.hidden = !n || shut;
+      b.hidden = !n;
+      b.classList.toggle('shut', shut);
+      b.textContent = shut ? '+' + node._kids.querySelectorAll('.pt-br').length : '−';
+      b.title = shut ? 'Show what branches from this' : 'Fold up what branches from this';
+      b.setAttribute('aria-label', b.title);
+      b.setAttribute('aria-expanded', String(!shut));
+    }
+    function drawKids(node, path, R) {
+      R = R || M.fromText(TR.full);
+      const b = blockAt(R, path), kids = kidsOf(path, R);
+      node._n = b ? M.forksOf(b).length : 0;
+      node._kids.replaceChildren(...kids.map(x => forkEl(x.path, x.f, x.k, x.grp, R)));
+      node._nk = kids.length;
+      showFold(node);
+      requestAnimationFrame(drawLines);
+    }
+    // The chances of some of a split's branches (js), by branch.
+    function chancesIn(fk, js) {
+      const ps = psOf(fk), c = chances(js.map(j => ps[j])), out = { ps: [], set: [], total: c.total, ok: c.ok };
+      js.forEach((j, i) => { out.ps[j] = c.ps[i]; out.set[j] = c.set[i]; });
+      return out;
+    }
+    // A split: its branches, each with its chance, and + Branch. For a split that comes after another, grp: the
+    // branch of that one it's under here (only its branches under that one show). Dragged by a chance (or ⠿) onto
+    // another split, it comes after that one.
+    function forkEl(path, fk, k, grp, R) {
       const g = el('div', { class: 'pt-fork' });
       g.style.setProperty('--fc', `rgb(${hueAt(path.length, k)})`);
       g._col = hueAt(path.length, k);
-      const ch = chances(psOf(fk));
-      fk.blocks.forEach((q, j) => g.append(el('div', { class: 'pt-br' }, chanceEl(path, k, j, fk, ch), nodeEl([...path, [k, j]], q), descEl(path, k, j, fk))));
+      g._path = path; g._lvl = pathKey(path); g._k = k; g._grp = grp;
+      const gs = gOf(fk), js = fk.blocks.map((_, j) => j).filter(j => grp == null || gs[j] === grp);
+      const ch = chancesIn(fk, js), o = { grp, sibs: js, lone: grp != null && js.length < 2 };
+      js.forEach(j => g.append(el('div', { class: 'pt-br' }, chanceEl(path, k, j, fk, ch), nodeEl([...path, [k, j]], fk.blocks[j], R, o), descEl(path, k, j, fk))));
       for (const row of g.querySelectorAll(':scope > .pt-br')) row._desc = row.lastElementChild;
+      const grip = el('button', { type: 'button', class: 'pt-add pt-grip', 'aria-label': 'Move this split',
+        title: grp == null ? 'Drag onto another split to have this one come after it' : 'Drag onto another split, or onto the math it is in to have it on its own again' }, '⠿');
+      grip.addEventListener('click', () => toast(grp == null ? 'Drag it (or its chances) onto another split in the same math.' : 'Drag it onto another split, or onto the math it is in.'));
       const add = el('button', { type: 'button', class: 'pt-add', title: 'Another way this part can go' }, '+ Branch');
-      add.addEventListener('click', () => addBranch(path, k, fk.blocks.length));
+      add.addEventListener('click', () => addBranch(path, k, grp == null ? fk.blocks.length : groupEnd(fk, grp), grp));
       const paste = el('button', { type: 'button', class: 'pt-add pt-paste', title: 'Paste what you copied as another branch' }, 'Paste branch');
-      paste.addEventListener('click', () => pasteBranch(path, k));
-      const foot = el('div', { class: 'pt-foot2' }, add, paste);
+      paste.addEventListener('click', () => pasteBranch(path, k, grp));
+      const foot = el('div', { class: 'pt-foot2' }, grip, add, paste);
       if (!ch.ok) foot.append(el('span', { class: 'pt-warn' }, `These chances add to ${ratStr(ch.total)}, not 1. They'll be scaled to fit.`));
       g.append(foot);
+      g.addEventListener('pointerdown', e => splitDrag(e, g));
       return g;
     }
-    function addBranch(path, k, at) {
-      treeEdit(path, b => { const f = M.forksOf(b)[k]; if (!f) return false; f.blocks.splice(at, 0, { items: [], node: f }); f.p = psOf(f); f.p.splice(at, 0, null); if (f.d) f.d.splice(at, 0, null); });
+    // grp: for a split that comes after another, the branch of that one the new branch goes under.
+    function addBranch(path, k, at, grp) {
+      treeEdit(path, b => {
+        const lv = M.forksOf(b), f = lv[k];
+        if (!f) return false;
+        addBr(lv, f, at, { items: [] }, { g: grp || 0, from: f.blocks[at - 1] || f.blocks[at] || null });
+      });
       redrawNode(path);
       focusPath([...path, [k, at]]);
     }
+    // A split dragged (by a chance, by ⠿, or by the space around them) onto another split in the same math: it comes
+    // after that one, its branches under each of that one's branches. One that comes after another, dragged onto the
+    // math it is in, is on its own again, with the branches it had where it was dragged from.
+    function splitDrag(e, g) {
+      const t = e.target;
+      if (e.button !== 0 || t.closest('.pt-fork') !== g) return;
+      if (!(t.closest('.pt-p, .pt-grip') || t === g || t.classList.contains('pt-br') || t.classList.contains('pt-foot2'))) return;
+      e.preventDefault();
+      const R = M.fromText(TR.full), b = blockAt(R, g._path), lv = b ? M.forksOf(b) : [], f = lv[g._k];
+      if (!f) return;
+      const after = afterOf(lv, f), ok = new Set();
+      lv.forEach((x, k) => { if (x !== f && x !== after && !comesAfter(lv, x, f)) ok.add(k); });
+      const d = TR.dlg, tree = d._tree, stage = d._stage, sx = e.clientX, sy = e.clientY;
+      const home = () => { const n = tree.querySelector(`.pt-node[data-path="${g._lvl}"]`); return n && n._card; };
+      let on = false, ghost = null, tgt = null, px = sx, py = sy, raf = 0;
+      const begin = () => {
+        on = true;
+        for (const x of tree.querySelectorAll('.pt-fork')) {
+          if (x._lvl !== g._lvl) continue;
+          if (x._k === g._k) x.classList.add('pt-moving'); else if (ok.has(x._k)) x.classList.add('pt-can');
+        }
+        if (after && home()) home().classList.add('pt-can');
+        ghost = el('div', { class: 'pt-ghost' });
+        ghost.style.setProperty('--fc', `rgb(${g._col})`);
+        ghost._lab = el('span', { class: 'pt-ghost-l' }, '');
+        ghost.append(new MField(M.toText(f.blocks[0]), { fs: 16, ro: true }).el, ghost._lab);
+        d.append(ghost);
+        stage.classList.add('dragging');
+        raf = requestAnimationFrame(edge);
+      };
+      const hit = () => {
+        const h = document.elementFromPoint(px, py);
+        if (!h) return null;
+        const card = h.closest('.pt-box');
+        if (after && card && card === home()) return { own: true, el: card };
+        const fe = h.closest('.pt-fork');
+        return fe && fe._lvl === g._lvl && ok.has(fe._k) ? { k: fe._k, el: fe } : null;
+      };
+      const aim = () => {
+        ghost.style.left = px + 14 + 'px'; ghost.style.top = py + 14 + 'px';
+        const nt = hit();
+        if ((nt && nt.el) === (tgt && tgt.el)) return;
+        if (tgt) tgt.el.classList.remove('pt-on');
+        tgt = nt;
+        if (tgt) tgt.el.classList.add('pt-on');
+        ghost._lab.textContent = !tgt ? '' : tgt.own ? 'On its own again' : 'After each of these branches';
+      };
+      // Near the stage's edge, the tree moves along.
+      const edge = () => {
+        const r = stage.getBoundingClientRect(), m = 48;
+        const vx = px < r.left + m ? -1 : px > r.right - m ? 1 : 0, vy = py < r.top + m ? -1 : py > r.bottom - m ? 1 : 0;
+        if (vx || vy) { stage.scrollLeft += vx * 14; stage.scrollTop += vy * 14; aim(); }
+        raf = requestAnimationFrame(edge);
+      };
+      const mv = ev => {
+        px = ev.clientX; py = ev.clientY;
+        if (!on) { if (Math.hypot(px - sx, py - sy) < 6) return; begin(); }
+        aim();
+      };
+      const end = ev => {
+        removeEventListener('pointermove', mv); removeEventListener('pointerup', end); removeEventListener('pointercancel', end);
+        if (!on) return;
+        cancelAnimationFrame(raf);
+        const stop = c => { c.preventDefault(); c.stopPropagation(); };
+        addEventListener('click', stop, { capture: true, once: true });
+        setTimeout(() => removeEventListener('click', stop, { capture: true }), 0);
+        ghost.remove();
+        stage.classList.remove('dragging');
+        for (const x of tree.querySelectorAll('.pt-can, .pt-on, .pt-moving')) x.classList.remove('pt-can', 'pt-on', 'pt-moving');
+        if (!tgt || ev.type === 'pointercancel') return;
+        const to = tgt, keep = g._grp;
+        const did = treeEdit(g._path, bb => {
+          const l2 = M.forksOf(bb), f2 = l2[g._k], a2 = to.own ? null : l2[to.k];
+          if (!f2 || (!to.own && !a2)) return false;
+          if (afterOf(l2, f2)) unhang(l2, f2, keep);
+          if (a2) hang(l2, f2, a2);
+        });
+        if (did) redrawNode(g._path);
+      };
+      addEventListener('pointermove', mv); addEventListener('pointerup', end); addEventListener('pointercancel', end);
+    }
     // A branch taken off. Take them all off, and that part doesn't branch any more: the math it showed stays, not
     // highlighted. (Taking off the first branch shows the next one; the math shown before that is what stays.)
+    // A split that comes after another keeps one branch under each of that one's.
     function dropBranch(path, k, j) {
       const key = pathKey(path) + '#' + k;
       treeEdit(path, b => {
-        const f = M.forksOf(b)[k];
+        const lv = M.forksOf(b), f = lv[k];
         if (!f) return false;
+        if (afterOf(lv, f)) { const g = gOf(f); if (g.filter(v => v === g[j]).length < 2) return false; dropBr(lv, f, j); return; }
         if (j === 0 && f.blocks.length > 1 && f.blocks[0].items.length && !TR.shown.has(key)) TR.shown.set(key, M.toText(f.blocks[0]));
         if (f.blocks.length === 1) {
+          for (const x of afterIt(lv, f)) unhang(lv, x, 0);
           const pb = f.parent, at = pb.items.indexOf(f);
           const keep = TR.shown.has(key) ? M.fromText(TR.shown.get(key)).items : f.blocks[0].items;
           TR.shown.delete(key);
@@ -2454,9 +3549,7 @@
           for (const x of keep) if (x.t !== 'c') x.parent = pb;
           return;
         }
-        f.p = psOf(f);
-        f.blocks.splice(j, 1); f.p.splice(j, 1);
-        if (f.d) f.d.splice(j, 1);
+        dropBr(lv, f, j);
       });
       redrawNode(path);
     }
@@ -2473,21 +3566,20 @@
       TR.dlg.classList.add('has-clip');
       toast('Copied. Paste branch puts it under any split, or Ctrl+V puts it in any math.');
     }
-    function pasteBranch(path, k) {
+    function pasteBranch(path, k, grp) {
       if (!TR.clip) return;
       treeEdit(path, b => {
-        const f = M.forksOf(b)[k];
+        const lv = M.forksOf(b), f = lv[k];
         if (!f) return false;
-        const q = { items: [], node: f };
+        const at = grp == null ? f.blocks.length : groupEnd(f, grp), q = { items: [], node: f };
         setItems(q, M.fromText(TR.clip).items);
-        f.p = psOf(f); f.blocks.push(q); f.p.push(null);
-        if (f.d) f.d.push(null);
+        addBr(lv, f, at, q, { g: grp || 0, from: f.blocks[at - 1] || f.blocks[at] || null });
       });
       redrawNode(path);
     }
     // A branch's description, on its line: as typed, or (on hover) + Note to add one. Click to type it; clear it to
     // take it off.
-    const DESC_BAD = /[⟪⟫¦⦃⦄⦗⦘⟦⟧]/g;
+    const DESC_BAD = /[⟪⟫¦⦃⦄⦗⦘⦅⦆⟦⟧]/g;
     function descEl(path, k, j, fk) {
       const t = fk.d && fk.d[j] ? fk.d[j] : '';
       const b = el('button', { type: 'button', class: 'pt-d' + (t ? '' : ' none'), title: t ? 'Its description. Click to change it.' : 'Add a description to this branch' }, t || '+ Note');
@@ -2547,17 +3639,46 @@
       });
       return b;
     }
-    // The lines: from each math to its split's chances, then on to each branch, in the split's color.
+    // The lines: from each math to its split's chances, then on to each branch, in the split's color. Behind each
+    // split's own branches (not what branches from them), a light box in its color.
+    // Zoomed in or out: from 30% to 200% (the tree's own size; what's on screen is that times the zoom).
+    function zoomBar(d) {
+      const btn = (t, label, f) => { const b = el('button', { type: 'button', class: 'chip pt-zb', title: label, 'aria-label': label }, t); b.addEventListener('click', f); return b; };
+      d._zl = btn('100%', 'Back to 100%', () => setZoom(1));
+      d._zl.classList.add('pt-zl');
+      return el('div', { class: 'pt-zoom', role: 'group', 'aria-label': 'Zoom' },
+        btn('−', 'Zoom out (Ctrl + scroll)', () => setZoom(TR.zoom / 1.25)), d._zl, btn('+', 'Zoom in (Ctrl + scroll)', () => setZoom(TR.zoom * 1.25)));
+    }
+    // cx, cy: the point on screen that stays put (or the middle).
+    function setZoom(z, cx, cy) {
+      const d = TR.dlg, st = d._stage, r = st.getBoundingClientRect(), z0 = TR.zoom;
+      z = Math.min(2, Math.max(0.3, Math.round(z * 100) / 100));
+      if (cx == null) { cx = r.left + r.width / 2; cy = r.top + r.height / 2; }
+      // Measured from the whole math's box (the tree centers itself as it grows, so the page's corner won't do).
+      const ref = d._tree.querySelector('.pt-box.root'), a = ref && ref.getBoundingClientRect();
+      const ox = a ? (cx - a.left) / z0 : 0, oy = a ? (cy - a.top) / z0 : 0;
+      TR.zoom = z;
+      d._tree.style.zoom = z;
+      if (a) { const b = ref.getBoundingClientRect(); st.scrollLeft += b.left + ox * z - cx; st.scrollTop += b.top + oy * z - cy; }
+      d._zl.textContent = Math.round(z * 100) + '%';
+      drawLines();
+    }
     function drawLines() {
       const d = TR.dlg;
       if (!d || !d.open) return;
-      const tree = d._tree, svg = d._svg, o = tree.getBoundingClientRect();
+      const tree = d._tree, svg = d._svg, o = tree.getBoundingClientRect(), Z = TR.zoom || 1;
       svg.setAttribute('width', tree.scrollWidth); svg.setAttribute('height', tree.scrollHeight);
-      const at = (e, side) => { const r = e.getBoundingClientRect(); return [(side ? r.right : r.left) - o.left, r.top + r.height / 2 - o.top]; };
-      let out = '';
+      // (Where things are on screen, back in the tree's own size.)
+      const at = (e, side) => { const r = e.getBoundingClientRect(); return [((side ? r.right : r.left) - o.left) / Z, (r.top + r.height / 2 - o.top) / Z]; };
+      let out = '', boxes = '';
       for (const g of tree.querySelectorAll('.pt-fork')) {
         const card = g.parentElement.parentElement._card;
-        if (!card) continue;
+        if (!card || !g.offsetParent) continue;           // folded up
+        const own = [...g.querySelectorAll(':scope > .pt-foot2 > *')];
+        for (const row of g.querySelectorAll(':scope > .pt-br')) { own.push(row.firstElementChild); const nd = row.querySelector(':scope > .pt-node'); if (nd) own.push(nd._card); }
+        let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
+        for (const e of own) { if (!e) continue; const r = e.getBoundingClientRect(); if (!r.width && !r.height) continue; bx0 = Math.min(bx0, r.left); by0 = Math.min(by0, r.top); bx1 = Math.max(bx1, r.right); by1 = Math.max(by1, r.bottom); }
+        if (bx1 > bx0) boxes += `<rect x="${(bx0 - o.left) / Z - 12}" y="${(by0 - o.top) / Z - 10}" width="${(bx1 - bx0) / Z + 24}" height="${(by1 - by0) / Z + 16}" rx="14" fill="rgba(${g._col},0.06)" stroke="rgba(${g._col},0.22)" stroke-width="1"/>`;
         const [x0, y0] = at(card, true), col = g._col;
         for (const row of g.querySelectorAll(':scope > .pt-br')) {
           const pill = row.firstElementChild, node = row.querySelector(':scope > .pt-node'), kid = node && node._card, desc = row._desc;
@@ -2565,16 +3686,24 @@
           const [x1, y1] = at(pill, false), [x2, y2] = at(pill, true), [x3, y3] = at(kid, false);
           out += `<path d="M${x0} ${y0}L${x1} ${y1}M${x2} ${y2}L${x3} ${y3}" stroke="rgb(${col})"/>`;
           // Its description sits on the slanted line, halfway along.
-          if (desc) { const rr = row.getBoundingClientRect(); desc.style.left = `${(x0 + x1) / 2 - (rr.left - o.left)}px`; desc.style.top = `${(y0 + y1) / 2 - (rr.top - o.top)}px`; }
+          if (desc) { const rr = row.getBoundingClientRect(); desc.style.left = `${(x0 + x1) / 2 - (rr.left - o.left) / Z}px`; desc.style.top = `${(y0 + y1) / 2 - (rr.top - o.top) / Z}px`; }
         }
       }
-      svg.innerHTML = out;
+      svg.innerHTML = boxes + out;
     }
     function drawGraphPanel() {
-      const it = S.sel && S.sel.k === 'g' ? S.sel : null;
-      graphBox.hidden = !it;
+      const it = graphNow();
       S.panelRows = null;
       if (!it) { graphBox.replaceChildren(); return; }
+      // More than one graph: which one's lines these are.
+      const gs = S.cur.items.filter(x => x.k === 'g');
+      const which = gs.length > 1 ? el('div', { class: 'qm-gwhich', role: 'group', 'aria-label': 'Which graph' }, ...gs.map((g, k) => {
+        const b = el('button', { type: 'button', class: 'chip', 'aria-pressed': String(g === it) }, `Graph ${k + 1}`);
+        b.addEventListener('pointerenter', () => { const v = S.views.get(g.id); if (v) v.node.classList.add('hint'); });
+        b.addEventListener('pointerleave', () => { const v = S.views.get(g.id); if (v) v.node.classList.remove('hint'); });
+        b.addEventListener('click', () => { const v = S.views.get(g.id); if (v) v.node.classList.remove('hint'); select(g); });
+        return b;
+      })) : null;
       const st = it.wg.st, view = S.views.get(it.id);
       const seg = el('div', { class: 'seg qm-seg', role: 'group', 'aria-label': 'How the graph is kept' });
       for (const [still, t] of [[1, 'Still picture'], [0, 'Interactive']]) {
@@ -2639,7 +3768,7 @@
         }));
         pick.hidden = false;
       });
-      graphBox.replaceChildren(el('h3', {}, 'Graph'), seg, ul, el('div', { class: 'qm-gadd' }, add, from), pick);
+      graphBox.replaceChildren(el('h3', {}, 'Graph'), ...(which ? [which] : []), seg, ul, el('div', { class: 'qm-gadd' }, add, from), pick);
     }
 
     // Ctrl+Z undoes, Ctrl+Y (or Ctrl+Shift+Z) redoes, on the question. Not in a math box being typed in, or a field
@@ -2680,5 +3809,6 @@
     return { refresh() { if (S.cur) { redrawGraphs(); preview(true); } } };
   }
 
-  window.RTNQuestions = { mount, clean: cleanQ, version, boardParts, view: verView, _: { fill, pick, serVal, settle, chances, varLetters } };
+  window.RTNQuestions = { mount, clean: cleanQ, version, boardParts, view: verView, pickTree: pinTreeEl, make, check, checkAll, versions: leavesOf, MField,
+    _: { fill, pick, serVal, settle, chances, varLetters, sameMath } };
 })();

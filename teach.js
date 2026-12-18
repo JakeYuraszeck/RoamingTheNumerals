@@ -1487,7 +1487,7 @@
     sec.innerHTML = `<input class="search rp-q" type="search" placeholder="Search by name or tag…" autocomplete="off" aria-label="Search your questions">
       <div class="qb-list"></div><div class="qb-one" hidden></div>`;
     const find = $('.rp-q', sec), list = $('.qb-list', sec), one = $('.qb-one', sec);
-    let qs = [], cur = null, m = null;
+    let qs = [], cur = null, m = null, pins = new Map();      // pins: branches picked by hand (by their notes)
     async function load() {
       const j = Q && data ? await readJson(data, 'questions.json', null) : null;
       qs = (j && Array.isArray(j.questions) ? j.questions : []).map(Q.clean).filter(Boolean);
@@ -1507,13 +1507,13 @@
       list.replaceChildren(elWith('ul', { class: 'qb-qs' }, ...hits.map(x => {
         const b = elWith('button', { type: 'button', class: 'qb-q' }, el('span', { class: 'qb-name' }, x.name));
         if (x.tags) b.append(tagsOf(x));
-        b.addEventListener('click', () => { cur = x; m = new Map(); draw(); });
+        b.addEventListener('click', () => { cur = x; m = new Map(); pins = new Map(); draw(); });
         return elWith('li', {}, b);
       })));
     }
     function drawOne() {
       list.hidden = true; find.hidden = true; one.hidden = false;
-      const ver = Q.version(cur, m);
+      const ver = Q.version(cur, m, pins);
       const back = el('button', { type: 'button', class: 'link-btn qb-back' }, '‹ All questions');
       back.addEventListener('click', () => { cur = null; draw(); find.focus(); });
       const card = elWith('div', { class: 'qb-card', draggable: 'true', title: 'Drag it onto the board' }, Q.view(ver, Math.max(200, (sec.clientWidth || 300) - 18)));
@@ -1522,9 +1522,11 @@
       again.addEventListener('click', () => { m = new Map(); drawOne(); });
       const add = el('button', { type: 'button', class: 'btn qb-add' }, 'Add to the board');
       add.addEventListener('click', () => { if (B.addQuestion) B.addQuestion(Q.boardParts(ver)); });
+      // Its branches with notes: click one to always get it (New numbers keeps it).
+      const pick = Q.pickTree ? Q.pickTree(cur, pins, { notesOnly: true, taken: ver.taken, changed: drawOne }) : null;
       one.replaceChildren(back, el('h3', { class: 'qb-title' }, cur.name),
         cur.tags ? elWith('div', { class: 'qb-tags' }, ...cur.tags.map(t => el('span', { class: 'qb-tag' }, t))) : '',
-        card, elWith('div', { class: 'qb-acts' }, again, add));
+        card, elWith('div', { class: 'qb-acts' }, again, add), pick ? elWith('div', { class: 'qb-pins' }, pick) : '');
     }
     find.addEventListener('input', draw);
     if (!Q) list.replaceChildren(el('p', { class: 'muted rp-none' }, 'The question maker did not load. Reload the page.'));

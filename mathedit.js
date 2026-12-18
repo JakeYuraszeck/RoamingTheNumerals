@@ -14,7 +14,9 @@
  * What's typed is kept as plain text (MathKit reads it): fractions as {(top)/(bottom)}, powers as ^2 or ^(…),
  * roots as sqrt(…) and nthroot(n, …), bars as abs(…), piecewise functions as cases(math : when; math : when), and a
  * part that branches (a probability tree's split, from branch()) as ⟪branch¦branch¦…⟫, a branch whose chance was set
- * starting ⦃1/4⦄ and a branch with a description ⦗like this⦘ (after its chance). A part to be calculated (calc(), its
+ * starting ⦃1/4⦄ and a branch with a description ⦗like this⦘ (after its chance). A split that others come after has a
+ * name, and one that comes after another says which, and which of its branches each branch goes under: ⟪⦅#s1⦆…⟫,
+ * ⟪⦅@s1:0,0,1,1⦆…⟫, or both ⟪⦅#s2@s1:0,1⦆…⟫ (at the split's start). A part to be calculated (calc(), its
 math worked out the way the calculator does it) is ⟦…⟧. Text typed in by hand, or pasted, is read into the same shapes.
  *
  *   const ed = new MathKit.Editor('y = 2x + 1');
@@ -49,6 +51,21 @@ math worked out the way the calculator does it) is ⟦…⟧. Text typed in by h
       n.blocks.push(b);
     }
     return n;
+  }
+  // Whether a box is inside a part to calculate.
+  function inCalc(b) {
+    for (let n = b && b.node; n; n = n.parent && n.parent.node) if (n.t === 'calc') return true;
+    return false;
+  }
+  // Parts to calculate taken out of their boxes (their math stays), all through some items.
+  function noCalc(items) {
+    const out = [];
+    for (const x of items) {
+      if (x.t === 'calc') { out.push(...noCalc(x.blocks[0].items)); continue; }
+      if (x.t !== 'c') for (const q of x.blocks) { q.items = noCalc(q.items); for (const y of q.items) if (y.t !== 'c') y.parent = q; }
+      out.push(x);
+    }
+    return out;
   }
   const root = list => { const b = { items: list || [], node: null }; for (const x of b.items) if (x.t !== 'c') x.parent = b; return b; };
 
@@ -112,7 +129,8 @@ math worked out the way the calculator does it) is ⟦…⟧. Text typed in by h
       if (c === '(' || c === '[') { list.push(node('paren', [group(c)])); return; }
       if (c === '|') { list.push(node('abs', [group(c)])); return; }
       if (c === '⟪') { list.push(fork()); return; }
-      if (c === '⟦') { i++; calcs++; const g = []; seq(g, '⟧'); calcs--; list.push(node('calc', [g])); return; }
+      // A part to calculate (one inside another is just part of it).
+      if (c === '⟦') { i++; calcs++; const g = []; seq(g, '⟧'); calcs--; if (calcs) list.push(...g); else list.push(node('calc', [g])); return; }
       if (c === '^' || c === '_') { i++; list.push(node(c === '^' ? 'sup' : 'sub', [operand(c === '_')])); return; }
       if (c === '/') {
         i++;
@@ -123,7 +141,7 @@ math worked out the way the calculator does it) is ⟦…⟧. Text typed in by h
         return;
       }
       if (isL(c)) { letters(list); return; }
-      if (')]}¦⟫⦃⦄⦗⦘⟧'.includes(c)) { i++; return; }        // a bracket that never opened
+      if (')]}¦⟫⦃⦄⦗⦘⦅⦆⟧'.includes(c)) { i++; return; }        // a bracket that never opened
       list.push(ch(c)); i++;
     }
     function letters(list) {
@@ -177,7 +195,9 @@ math worked out the way the calculator does it) is ⟦…⟧. Text typed in by h
       end();
       return node('pw', lists);
     }
-    // ⟪branch¦branch⟫: a part that branches. A branch whose chance was set starts with it: ⦃1/4⦄.
+    // ⟪branch¦branch⟫: a part that branches. A branch whose chance was set starts with it: ⦃1/4⦄. A split that comes
+    // after another (or that one comes after) starts ⦅#its name@the one it comes after:the branch of that one each of
+    // its branches goes under⦆.
     function fork() {
       i++;
       forks++;
@@ -190,6 +210,7 @@ math worked out the way the calculator does it) is ⟦…⟧. Text typed in by h
         i = e + 1;
         return p || null;
       };
+      const meta = /^(?:#(\w{1,12}))?(?:@(\w{1,12}):([\d,]*))?$/.exec((tag('⦅', '⦆') || '').replace(/\s+/g, ''));
       let g = [], p = tag('⦃', '⦄'), d = tag('⦗', '⦘');
       while (i < s.length && s[i] !== '⟫') {
         if (s[i] === '¦') { i++; lists.push(g); ps.push(p); ds.push(d); g = []; p = tag('⦃', '⦄'); d = tag('⦗', '⦘'); continue; }
@@ -201,6 +222,8 @@ math worked out the way the calculator does it) is ⟦…⟧. Text typed in by h
       const n = node('fk', lists);
       n.p = ps;
       if (ds.some(Boolean)) n.d = ds;
+      if (meta && meta[1]) n.id = meta[1];
+      if (meta && meta[2]) { const gs = meta[3].split(','); n.on = meta[2]; n.g = lists.map((_, k) => +gs[k] || 0); }
       return n;
     }
     function num() { const m = /^[0-9]*\.?[0-9]*/.exec(s.slice(i)); i += m[0].length; return [...m[0]].map(ch); }
@@ -243,7 +266,7 @@ math worked out the way the calculator does it) is ⟦…⟧. Text typed in by h
           out += `cases(${rows.join(';')})`;
           break;
         }
-        case 'fk': out += '⟪' + x.blocks.map((q, k) => (x.p && x.p[k] ? '⦃' + x.p[k] + '⦄' : '') + (x.d && x.d[k] ? '⦗' + x.d[k] + '⦘' : '') + txt(q.items)).join('¦') + '⟫'; break;
+        case 'fk': out += '⟪' + forkTag(x) + x.blocks.map((q, k) => (x.p && x.p[k] ? '⦃' + x.p[k] + '⦄' : '') + (x.d && x.d[k] ? '⦗' + x.d[k] + '⦘' : '') + txt(q.items)).join('¦') + '⟫'; break;
         case 'calc': out += '⟦' + t0(0) + '⟧'; break;
         default: break;
       }
@@ -440,6 +463,11 @@ math worked out the way the calculator does it) is ⟦…⟧. Text typed in by h
       default: return textBox(c, '?', fs);
     }
   }
+  // A split's name, and the split it comes after: ⦅#s2@s1:0,0,1,1⦆ (or nothing).
+  function forkTag(x) {
+    if (!x.id && !x.on) return '';
+    return '⦅' + (x.id ? '#' + x.id : '') + (x.on ? '@' + x.on + ':' + x.blocks.map((_, k) => (x.g && x.g[k]) || 0).join(',') : '') + '⦆';
+  }
   // The parts that branch, in reading order (only those not inside another).
   function forksOf(b) {
     const out = [];
@@ -485,6 +513,11 @@ math worked out the way the calculator does it) is ⟦…⟧. Text typed in by h
     empty() { return !this.root.items.length; }
     keep() { this.undo.push(this.text()); if (this.undo.length > 200) this.undo.shift(); this.redo.length = 0; }
     range() { const a = this.sel.a, i = this.cur.i; return [Math.min(a, i), Math.max(a, i)]; }
+    // Typing a number right after a letter made it a subscript (a1 is a₁): anything else typed goes after it, on the line.
+    leaveSub() {
+      const { b, i } = this.cur, n = b.node;
+      if (!this.sel && n && n.t === 'sub' && i === b.items.length && b.items.length && b.items.every(x => x.t === 'c' && /^[0-9]$/.test(x.v))) this.after(n);
+    }
     put(list) {
       const { b, i } = this.cur;
       b.items.splice(i, 0, ...list);
@@ -510,6 +543,7 @@ math worked out the way the calculator does it) is ⟦…⟧. Text typed in by h
       if (c === '÷') c = '/';
       if (!TYPEABLE.test(c) && !'/^_()[]|{'.includes(c)) return false;
       this.keep();
+      if (!/^[0-9]$/.test(c)) this.leaveSub();
       if (c === '{') {
         // A piecewise function: what's selected becomes the first piece's math.
         const n = node('pw', [this.cutSel() || [], []]);
@@ -565,8 +599,6 @@ math worked out the way the calculator does it) is ⟦…⟧. Text typed in by h
       // As in Desmos: a number typed right after a letter is its subscript (a1 is a₁, x12 is x₁₂). More digits go on
       // in it; anything else goes after it.
       const isN = v => /^[0-9]$/.test(v);
-      { const { b, i } = this.cur, n = b.node;
-        if (n && n.t === 'sub' && i === b.items.length && b.items.length && !isN(c) && b.items.every(x => x.t === 'c' && isN(x.v))) this.after(n); }
       const { b, i } = this.cur, pv = b.items[i - 1];
       if (isN(c) && pv && pv.t === 'c' && isL(pv.v) && !(b.node && b.node.t === 'sub')) {
         let r0 = i;
@@ -790,9 +822,13 @@ math worked out the way the calculator does it) is ⟦…⟧. Text typed in by h
       return n;
     }
     // What's selected becomes a part to calculate (or an empty one at the cursor, to type in).
+    // Inside one already: no box in a box, it all stays the one part to calculate.
     calc() {
       this.keep();
-      const inside = this.cutSel() || [], n = node('calc', [inside]);
+      this.leaveSub();
+      const inside = noCalc(this.cutSel() || []);
+      if (inCalc(this.cur.b)) { this.put(inside); return null; }
+      const n = node('calc', [inside]);
       this.put([n]);
       if (inside.length) this.after(n); else this.into(n, 0, false);
       return n;
@@ -802,9 +838,11 @@ math worked out the way the calculator does it) is ⟦…⟧. Text typed in by h
     all() { this.sel = { b: this.root, a: 0 }; this.cur = { b: this.root, i: this.root.items.length }; }
     copyText() { if (!this.sel) return this.text(); const [s0, s1] = this.range(); return txt(this.sel.b.items.slice(s0, s1)); }
     paste(t) {
-      const list = fromText(t).items;
+      let list = fromText(t).items;
       if (!list.length) return false;
-      this.keep(); this.cutSel(); this.put(list);
+      this.keep(); this.cutSel();
+      if (inCalc(this.cur.b)) list = noCalc(list);
+      this.put(list);
       return true;
     }
     cut() { if (!this.sel) return false; this.keep(); this.cutSel(); return true; }
