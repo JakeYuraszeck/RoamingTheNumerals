@@ -1,22 +1,22 @@
 // A library on the page: folders in folders
 // Part of the teacher's pages (js/teach): its modules run one after another, in a fixed order (see main.js).
 
-import { searchLib } from './tags-page.js?v=50';
-import { shared } from './shared.js?v=50';
-import { $, $$, ask, askText, B, el, elWith, toast } from './core.js?v=50';
-import { dirPath, writeFile } from './folder.js?v=50';
-import { nameOf } from './classrooms.js?v=50';
-import { shownCanvas } from './canvases.js?v=50';
-import { freeName } from './skills-panel.js?v=50';
+import { searchLib } from './tags-page.js?v=51';
+import { shared } from './shared.js?v=51';
+import { $, $$, ask, askText, B, el, elWith, toast } from './core.js?v=51';
+import { dirPath, writeFile } from './folder.js?v=51';
+import { nameOf } from './classrooms.js?v=51';
+import { shownCanvas } from './canvases.js?v=51';
+import { freeName } from './skills-panel.js?v=51';
 import {
   classLibs, closed, dropItem, isPdfName, isStack, libByKey, partDir, partsOf, R, resOfItem, saveClosed,
   setItemResource, stackOnto, unstack,
-} from './libraries.js?v=50';
-import { openPreview, placeOf, tagNew, thumbInto } from './previews.js?v=50';
-import { renameItem } from './file-question.js?v=50';
-import { tagsOf } from './tags.js?v=50';
-import { isClip, qtCheck, resToClass, stMatch, stSorter, stView, toResources } from './resources.js?v=50';
-import { closeMenus, moreMenu, urlPool } from './canvas-resources.js?v=50';
+} from './libraries.js?v=51';
+import { openPreview, placeOf, tagNew, thumbInto } from './previews.js?v=51';
+import { renameItem } from './file-question.js?v=51';
+import { tagsOf } from './tags.js?v=51';
+import { isClip, qtCheck, resToClass, stMatch, stSorter, stView, toResources } from './resources.js?v=51';
+import { closeMenus, moreMenu, urlPool } from './canvas-resources.js?v=51';
 
 // ---------- a library on the page: folders in folders ----------
 // Drag a file or a folder onto a folder to move it there; onto the space outside every folder to take it out; onto

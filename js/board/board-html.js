@@ -1,7 +1,7 @@
 // The board's HTML, the same on both pages
 // Part of the whiteboard (js/board): its modules run one after another, in a fixed order (see main.js).
 
-import './student.js?v=50';
+import './student.js?v=51';
 
 // =====================================================================
 // ENTRY: which screen to show

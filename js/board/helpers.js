@@ -1,8 +1,8 @@
 // Small helpers used everywhere on the board
 // Part of the whiteboard (js/board): its modules run one after another, in a fixed order (see main.js).
 
-import { ALPHABET } from './settings.js?v=50';
-import { shared } from './shared.js?v=50';
+import { ALPHABET } from './settings.js?v=51';
+import { shared } from './shared.js?v=51';
 
 // ---------- helpers ----------
 export const $ = (s, root = document) => root.querySelector(s);

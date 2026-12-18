@@ -1,14 +1,14 @@
 // Libraries: your resources, and each classroom's files
 // Part of the teacher's pages (js/teach): its modules run one after another, in a fixed order (see main.js).
 
-import { freeName, readStacks, STACKS } from './skills-panel.js?v=50';
-import { B, toast } from './core.js?v=50';
-import { data, dirIn, dirPath, listDir, readJson, writeFile, writeJson } from './folder.js?v=50';
-import { classDir } from './classrooms.js?v=50';
-import { listCanvases } from './canvases.js?v=50';
-import { dropThumb, tagNew } from './previews.js?v=50';
-import { tagsOf } from './tags.js?v=50';
-import { inWork, renderStationsSoon } from './resources.js?v=50';
+import { freeName, readStacks, STACKS } from './skills-panel.js?v=51';
+import { B, toast } from './core.js?v=51';
+import { data, dirIn, dirPath, listDir, readJson, writeFile, writeJson } from './folder.js?v=51';
+import { classDir } from './classrooms.js?v=51';
+import { listCanvases } from './canvases.js?v=51';
+import { dropThumb, tagNew } from './previews.js?v=51';
+import { tagsOf } from './tags.js?v=51';
+import { inWork, renderStationsSoon } from './resources.js?v=51';
 
 // ---------- libraries: your resources, and each classroom's files ----------
 // A library is files (or stacks of files, paged through as one picture on a board) sorted into folders, folders

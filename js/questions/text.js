@@ -1,8 +1,8 @@
 // A text box's words and math
 // Part of the question maker (js/questions): its modules run one after another, in a fixed order (see main.js).
 
-import './math-box.js?v=50';
-import { el } from './core.js?v=50';
+import './math-box.js?v=51';
+import { el } from './core.js?v=51';
 
 // ---------- a text box's words and math ----------
 export function putRuns(div, runs, mk) {

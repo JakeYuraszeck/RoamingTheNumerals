@@ -1,18 +1,18 @@
 // Start-up shared by both roles
 // Part of the whiteboard (js/board): its modules run one after another, in a fixed order (see main.js).
 
-import { fatal, toast, updatePager } from './pages.js?v=50';
-import { shared } from './shared.js?v=50';
-import { $ } from './helpers.js?v=50';
-import { evX, evY, role } from './board-state.js?v=50';
-import { frame, resize, setupMinimap, toWorld } from './view.js?v=50';
-import { bindInput } from './pointer.js?v=50';
-import { clip, CLIP_TAG, copySel, deleteSel, pasteClip, updatePasteBtn } from './clipboard.js?v=50';
-import { buildToolbar, placeToolbar, updateToolbar } from './toolbar.js?v=50';
-import { buildTime } from './time.js?v=50';
-import { insertFiles } from './adding-files.js?v=50';
-import { BOARD_HTML } from './board-html.js?v=50';
-import { studentPics, stuPicsOn } from './student-pictures.js?v=50';
+import { fatal, toast, updatePager } from './pages.js?v=51';
+import { shared } from './shared.js?v=51';
+import { $ } from './helpers.js?v=51';
+import { evX, evY, role } from './board-state.js?v=51';
+import { frame, resize, setupMinimap, toWorld } from './view.js?v=51';
+import { bindInput } from './pointer.js?v=51';
+import { clip, CLIP_TAG, copySel, deleteSel, pasteClip, updatePasteBtn } from './clipboard.js?v=51';
+import { buildToolbar, placeToolbar, updateToolbar } from './toolbar.js?v=51';
+import { buildTime } from './time.js?v=51';
+import { insertFiles } from './adding-files.js?v=51';
+import { BOARD_HTML } from './board-html.js?v=51';
+import { studentPics, stuPicsOn } from './student-pictures.js?v=51';
 
 // ---------- start-up shared by both roles ----------
 export function startApp() {

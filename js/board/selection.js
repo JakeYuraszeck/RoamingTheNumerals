@@ -1,21 +1,21 @@
 // Selecting and moving, and seeing each other select
 // Part of the whiteboard (js/board): its modules run one after another, in a fixed order (see main.js).
 
-import './pointer.js?v=50';
-import { shared } from './shared.js?v=50';
-import { $$, clamp, num, numArr, r2, store } from './helpers.js?v=50';
-import { cam, canErase, onLayer, page, role, shown, strokes } from './board-state.js?v=50';
-import { nat, place, placed, plain, r7, setPts } from './strokes.js?v=50';
-import { insideShare } from './clipboard.js?v=50';
-import { endCrop, r4 } from './pictures.js?v=50';
-import { pushUndo } from './pen-path.js?v=50';
-import { cleanShape, shapes, shCopy } from './shapes.js?v=50';
-import { shapeBox, shapeKeyPts, shNet } from './skill-check.js?v=50';
-import { toast } from './pages.js?v=50';
-import { rm, students } from './remarkable.js?v=50';
-import { hostBroadcast } from './connection.js?v=50';
-import { save } from './adding-files.js?v=50';
-import { send, student } from './student.js?v=50';
+import './pointer.js?v=51';
+import { shared } from './shared.js?v=51';
+import { $$, clamp, num, numArr, r2, store } from './helpers.js?v=51';
+import { cam, canErase, onLayer, page, role, shown, strokes } from './board-state.js?v=51';
+import { nat, place, placed, plain, r7, setPts } from './strokes.js?v=51';
+import { insideShare } from './clipboard.js?v=51';
+import { endCrop, r4 } from './pictures.js?v=51';
+import { pushUndo } from './pen-path.js?v=51';
+import { cleanShape, shapes, shCopy } from './shapes.js?v=51';
+import { shapeBox, shapeKeyPts, shNet } from './skill-check.js?v=51';
+import { toast } from './pages.js?v=51';
+import { rm, students } from './remarkable.js?v=51';
+import { hostBroadcast } from './connection.js?v=51';
+import { save } from './adding-files.js?v=51';
+import { send, student } from './student.js?v=51';
 
 // ---------- select and move ----------
 // Draw a loop around writing to select it, then drag inside the dashed box to move it.

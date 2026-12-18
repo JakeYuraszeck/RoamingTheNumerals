@@ -1,10 +1,10 @@
 // Calculating
 // Part of the question maker (js/questions): its modules run one after another, in a fixed order (see main.js).
 
-import { settle } from './trees.js?v=50';
-import { M } from './core.js?v=50';
-import { R0, rat, val } from './exact.js?v=50';
-import { calls, fold, hasVar, isV, mapKids, ser, subst, tidy, tidyLite } from './substitute.js?v=50';
+import { settle } from './trees.js?v=51';
+import { M } from './core.js?v=51';
+import { R0, rat, val } from './exact.js?v=51';
+import { calls, fold, hasVar, isV, mapKids, ser, subst, tidy, tidyLite } from './substitute.js?v=51';
 
 // ---------- calculating ----------
 // A part to calculate, worked out as the calculator does: exactly when it can be (7, 3/4, 2i), as a decimal when not

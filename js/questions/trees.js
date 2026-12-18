@@ -1,9 +1,9 @@
 // Probability trees: parts of the math branch, each branch with its chance
 // Part of the question maker (js/questions): its modules run one after another, in a fixed order (see main.js).
 
-import './substitute.js?v=50';
-import { M } from './core.js?v=50';
-import { numVal, R0, R1, radd, rat, rdiv, rsub } from './exact.js?v=50';
+import './substitute.js?v=51';
+import { M } from './core.js?v=51';
+import { numVal, R0, R1, radd, rat, rdiv, rsub } from './exact.js?v=51';
 
 // ---------- probability trees: part of the math branches, each branch with its chance ----------
 // In the math each split is ⟪branch¦branch¦…⟫ (js/math/mathedit.js reads it into a part that branches). A branch's chance is

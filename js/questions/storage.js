@@ -1,10 +1,10 @@
 // Saved questions, made safe
 // Part of the question maker (js/questions): its modules run one after another, in a fixed order (see main.js).
 
-import './text.js?v=50';
-import { ALIGN, clamp, fin, SHEET_W, uid, WG } from './core.js?v=50';
-import { readChance } from './trees.js?v=50';
-import { NAME, SETS } from './variables.js?v=50';
+import './text.js?v=51';
+import { ALIGN, clamp, fin, SHEET_W, uid, WG } from './core.js?v=51';
+import { readChance } from './trees.js?v=51';
+import { NAME, SETS } from './variables.js?v=51';
 
 // ---------- saved questions, made safe ----------
 export function cleanRuns(r) {

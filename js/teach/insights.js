@@ -1,14 +1,14 @@
 // Insights: skills added up, time on the site, lessons
 // Part of the teacher's pages (js/teach): its modules run one after another, in a fixed order (see main.js).
 
-import { boardLesson } from './lessons.js?v=50';
-import { shared } from './shared.js?v=50';
-import { $, $$, el, elWith } from './core.js?v=50';
-import { data, readJson, writeJson } from './folder.js?v=50';
-import { classrooms, nameOf } from './classrooms.js?v=50';
-import { showPage } from './todos.js?v=50';
-import { isoDay, KINDS, skillsOf } from './skill-checks.js?v=50';
-import { tagKey } from './tags.js?v=50';
+import { boardLesson } from './lessons.js?v=51';
+import { shared } from './shared.js?v=51';
+import { $, $$, el, elWith } from './core.js?v=51';
+import { data, readJson, writeJson } from './folder.js?v=51';
+import { classrooms, nameOf } from './classrooms.js?v=51';
+import { showPage } from './todos.js?v=51';
+import { isoDay, KINDS, skillsOf } from './skill-checks.js?v=51';
+import { tagKey } from './tags.js?v=51';
 
 // ---------- skills, added up (Insights, and a classroom's Skills on a lesson canvas) ----------
 // For each tag: how its steps went. A step counts for its own tags and its problem's tags (once each).

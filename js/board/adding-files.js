@@ -1,25 +1,25 @@
 // Adding pictures and PDFs: iPhone photos, drag and drop, paste, and choosing a PDF's pages
 // Part of the whiteboard (js/board): its modules run one after another, in a fixed order (see main.js).
 
-import { visibleArea, visibleView } from './students.js?v=50';
-import { shared } from './shared.js?v=50';
-import { LOG, MAX_IMG_PX, MAX_PICTURE_PAGES, PAGE_H, PAGE_W, PDFJS } from './settings.js?v=50';
-import { $, $$, clamp, el, r2, randCode } from './helpers.js?v=50';
-import { cam, curLayer, MAX_PAGES, page, paperOf, role, shown, strokes } from './board-state.js?v=50';
-import { imgsChanged, placed, plain } from './strokes.js?v=50';
-import { drawBoard, drawPaper } from './layers.js?v=50';
-import { removeAll } from './clipboard.js?v=50';
+import { visibleArea, visibleView } from './students.js?v=51';
+import { shared } from './shared.js?v=51';
+import { LOG, MAX_IMG_PX, MAX_PICTURE_PAGES, PAGE_H, PAGE_W, PDFJS } from './settings.js?v=51';
+import { $, $$, clamp, el, r2, randCode } from './helpers.js?v=51';
+import { cam, curLayer, MAX_PAGES, page, paperOf, role, shown, strokes } from './board-state.js?v=51';
+import { imgsChanged, placed, plain } from './strokes.js?v=51';
+import { drawBoard, drawPaper } from './layers.js?v=51';
+import { removeAll } from './clipboard.js?v=51';
 import {
   cleanToc, dropEls, endCrop, images, imgNet, imgSnap, nextBorder, picked, saveImages, stampLv,
-} from './pictures.js?v=50';
-import { pushUndo } from './pen-path.js?v=50';
-import { shapes, shCopy } from './shapes.js?v=50';
-import { cards, cardWire, covers } from './cards.js?v=50';
-import { setTool } from './toolbar.js?v=50';
-import { changePage, dupTab, toast } from './pages.js?v=50';
-import { lesson, tmWire } from './time.js?v=50';
-import { rm, students } from './remarkable.js?v=50';
-import { hostBroadcast } from './connection.js?v=50';
+} from './pictures.js?v=51';
+import { pushUndo } from './pen-path.js?v=51';
+import { shapes, shCopy } from './shapes.js?v=51';
+import { cards, cardWire, covers } from './cards.js?v=51';
+import { setTool } from './toolbar.js?v=51';
+import { changePage, dupTab, toast } from './pages.js?v=51';
+import { lesson, tmWire } from './time.js?v=51';
+import { rm, students } from './remarkable.js?v=51';
+import { hostBroadcast } from './connection.js?v=51';
 
 // ---------- iPhone photos (HEIC): made into JPEGs on the way in, since most browsers can't show them ----------
 // The converter is big (about 3 MB), so it only downloads the first time a HEIC photo comes in.

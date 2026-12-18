@@ -3,21 +3,21 @@
 
 import {
   allTags, bankTag, cleanTag, hasTag, loadTagHolders, retagAll, TAG_GROUPS, tagKey, tagsOf, tagUses,
-} from './tags.js?v=50';
-import { shared } from './shared.js?v=50';
-import { $, $$, ask, askText, B, el, elWith, toast } from './core.js?v=50';
-import { classrooms, MAIN, nameOf, saveSoon, showClassroom } from './classrooms.js?v=50';
-import { layoutPanels } from './board-panels.js?v=50';
-import { deleteLibItem } from './saved-graphs.js?v=50';
-import { TRAITS } from './traits.js?v=50';
-import { editText } from './ideas.js?v=50';
-import { countSteps, dayText, picImg, skillSets } from './skill-checks.js?v=50';
-import { openCheck } from './skills-panel.js?v=50';
-import { classLibs, partsOf, R } from './libraries.js?v=50';
-import { openPreview, placeOf, thumbInto } from './previews.js?v=50';
-import { drawBody, homeTagUI, qMode, qSide, renameItem } from './file-question.js?v=50';
-import { isClip, openClipSource, renderStationsSoon } from './resources.js?v=50';
-import { closeMenus, moreMenu, urlPool } from './canvas-resources.js?v=50';
+} from './tags.js?v=51';
+import { shared } from './shared.js?v=51';
+import { $, $$, ask, askText, B, el, elWith, toast } from './core.js?v=51';
+import { classrooms, MAIN, nameOf, saveSoon, showClassroom } from './classrooms.js?v=51';
+import { layoutPanels } from './board-panels.js?v=51';
+import { deleteLibItem } from './saved-graphs.js?v=51';
+import { TRAITS } from './traits.js?v=51';
+import { editText } from './ideas.js?v=51';
+import { countSteps, dayText, picImg, skillSets } from './skill-checks.js?v=51';
+import { openCheck } from './skills-panel.js?v=51';
+import { classLibs, partsOf, R } from './libraries.js?v=51';
+import { openPreview, placeOf, thumbInto } from './previews.js?v=51';
+import { drawBody, homeTagUI, qMode, qSide, renameItem } from './file-question.js?v=51';
+import { isClip, openClipSource, renderStationsSoon } from './resources.js?v=51';
+import { closeMenus, moreMenu, urlPool } from './canvas-resources.js?v=51';
 
 // ---------- the Tags page: folders on the left, a folder's tags on the right ----------
 // The ready-made folders come from js/data/tags.js; your own folders sit above them. A tag can be dragged (or moved from its

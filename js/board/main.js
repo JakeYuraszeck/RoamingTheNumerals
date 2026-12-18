@@ -45,4 +45,4 @@
 //   board-html.js
 //   student-pictures.js
 //   start.js
-import './start.js?v=50';
+import './start.js?v=51';

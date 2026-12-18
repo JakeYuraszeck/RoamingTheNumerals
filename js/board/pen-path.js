@@ -1,41 +1,41 @@
 // One path for the mouse and the reMarkable pen
 // Part of the whiteboard (js/board): its modules run one after another, in a fixed order (see main.js).
 
-import { imageAt, imgApply, imgDone, imgDrag, imgGrab, r4, winStart } from './pictures.js?v=50';
-import { shared } from './shared.js?v=50';
-import { ERASER_PX, PAGE_W, SIZES, TEACHER } from './settings.js?v=50';
-import { clamp, now, r2, randCode, store } from './helpers.js?v=50';
+import { imageAt, imgApply, imgDone, imgDrag, imgGrab, r4, winStart } from './pictures.js?v=51';
+import { shared } from './shared.js?v=51';
+import { ERASER_PX, PAGE_W, SIZES, TEACHER } from './settings.js?v=51';
+import { clamp, now, r2, randCode, store } from './helpers.js?v=51';
 import {
   actor, awayIds, awayOn, cam, curLayer, locks, me, onSheet, page, redoStack, role, strokes, undoStack, viewLocked,
-} from './board-state.js?v=50';
-import { addPts, anchorPlain, mkStroke, nat, natW, placed, plain } from './strokes.js?v=50';
-import { setCam, toWorld } from './view.js?v=50';
-import { eraseWorld, flushOut, laserWorld } from './pointer.js?v=50';
+} from './board-state.js?v=51';
+import { addPts, anchorPlain, mkStroke, nat, natW, placed, plain } from './strokes.js?v=51';
+import { setCam, toWorld } from './view.js?v=51';
+import { eraseWorld, flushOut, laserWorld } from './pointer.js?v=51';
 import {
   clearSel, inSel, moveStrokes, restoreStroke, sel, selCorner, selectEnd, selectMove, selectStart, selHandleGrab,
   sendRepts, xfStrokes,
-} from './selection.js?v=50';
-import { shapes, shCopy, snapPt } from './shapes.js?v=50';
-import { caretAt, openText, textAt } from './text.js?v=50';
+} from './selection.js?v=51';
+import { shapes, shCopy, snapPt } from './shapes.js?v=51';
+import { caretAt, openText, textAt } from './text.js?v=51';
 import {
   closeText, fboxDone, fillAt, fillClose, fillEdit, fillOpen, isFill, selText, tboxDone, updateTextBar,
-} from './fill-boxes.js?v=50';
-import { tt, TT_R, ttCard, ttGrip, ttIn, ttWire } from './times-tables.js?v=50';
+} from './fill-boxes.js?v=51';
+import { tt, TT_R, ttCard, ttGrip, ttIn, ttWire } from './times-tables.js?v=51';
 import {
   cardMenu, cardMenuHide, cardOpen, cardResize, cards, cardSendR1, cdGrab, cdHandles, cdOpen, lvAt,
-} from './cards.js?v=50';
-import { snipDone, snipFree } from './snip.js?v=50';
+} from './cards.js?v=51';
+import { snipDone, snipFree } from './snip.js?v=51';
 import {
   addShape, axesHandleGrab, polyTap, shapeDone, shapeDrag, shapeFromDrag, shapeGrab, shapeHandles, shApply,
   skillDrop, skNetBox,
-} from './skill-check.js?v=50';
-import { wgDown, wgHover, wgMove, wgSetDraw, wgSwAt, wgUp, wgUse } from './widgets.js?v=50';
-import { toast } from './pages.js?v=50';
-import { armHold, lineTo, rmWidth, sendLine } from './remarkable.js?v=50';
-import { hostBroadcast } from './connection.js?v=50';
-import { boxStart, hitBox, moveBox, sendView } from './students.js?v=50';
-import { save } from './adding-files.js?v=50';
-import { applyView, send, student } from './student.js?v=50';
+} from './skill-check.js?v=51';
+import { wgDown, wgHover, wgMove, wgSetDraw, wgSwAt, wgUp, wgUse } from './widgets.js?v=51';
+import { toast } from './pages.js?v=51';
+import { armHold, lineTo, rmWidth, sendLine } from './remarkable.js?v=51';
+import { hostBroadcast } from './connection.js?v=51';
+import { boxStart, hitBox, moveBox, sendView } from './students.js?v=51';
+import { save } from './adding-files.js?v=51';
+import { applyView, send, student } from './student.js?v=51';
 
 // ---------- one path for the mouse and the reMarkable pen ----------
 // What each tool does is written once, here, for every input: the mouse (or a finger, or a tablet's own pen) and the

@@ -1,15 +1,15 @@
 // One version of a question (here, and in a board's Library), and Pick a branch
 // Part of the question maker (js/questions): its modules run one after another, in a fixed order (see main.js).
 
-import './storage.js?v=50';
-import { el, M } from './core.js?v=50';
-import { rat, rdiv } from './exact.js?v=50';
-import { isV } from './substitute.js?v=50';
-import { afterOf, chances, comesAfter, gOf, pinKey, psOf, ratStr } from './trees.js?v=50';
-import { calcNode, fill } from './calc.js?v=50';
-import { defKey, isDep, numOf, pick, varOrder, varUses } from './variables.js?v=50';
-import { MField } from './math-box.js?v=50';
-import { leavesOf, pathTo, vtName } from './answers.js?v=50';
+import './storage.js?v=51';
+import { el, M } from './core.js?v=51';
+import { rat, rdiv } from './exact.js?v=51';
+import { isV } from './substitute.js?v=51';
+import { afterOf, chances, comesAfter, gOf, pinKey, psOf, ratStr } from './trees.js?v=51';
+import { calcNode, fill } from './calc.js?v=51';
+import { defKey, isDep, numOf, pick, varOrder, varUses } from './variables.js?v=51';
+import { MField } from './math-box.js?v=51';
+import { leavesOf, pathTo, vtName } from './answers.js?v=51';
 
 // ---------- one version of a question (here, and in a board's Library) ----------
 // The values each letter has (m: kept from last time, until a range changes; a new Map is new numbers). Each after

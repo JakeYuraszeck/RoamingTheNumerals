@@ -1,12 +1,12 @@
 // Settings: the build check, the log, and the board's fixed numbers
 // Part of the whiteboard (js/board): its modules run one after another, in a fixed order (see main.js).
 
-import { shared } from './shared.js?v=50';
-import { role } from './board-state.js?v=50';
+import { shared } from './shared.js?v=51';
+import { role } from './board-state.js?v=51';
 
 // Browsers keep each file of the site for a while, so right after an update a page can arrive older than these
 // scripts. tools/set-build.mjs raises BUILD, the pages' rtn-build and every ?v= together. If the page doesn't match, load it again, fresh (once).
-export const BUILD = '50';
+export const BUILD = '51';
 const pageBuild = document.querySelector('meta[name="rtn-build"]');
 if (!pageBuild || pageBuild.content !== BUILD) {
   const u = new URL(location.href);

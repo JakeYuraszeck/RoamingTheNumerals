@@ -1,14 +1,14 @@
 // Whole versions of a question: its tree, each version's answer, and checking an answer
 // Part of the question maker (js/questions): its modules run one after another, in a fixed order (see main.js).
 
-import { envIn, filledSt, mathKey } from './version.js?v=50';
-import { ALIGN, dpr, el, G, GO, INK, M, SHEET_W } from './core.js?v=50';
-import { serVal } from './substitute.js?v=50';
-import { chances, seeded } from './trees.js?v=50';
-import { brk, fill } from './calc.js?v=50';
-import { asMath } from './variables.js?v=50';
-import { MField } from './math-box.js?v=50';
-import { putRuns } from './text.js?v=50';
+import { envIn, filledSt, mathKey } from './version.js?v=51';
+import { ALIGN, dpr, el, G, GO, INK, M, SHEET_W } from './core.js?v=51';
+import { serVal } from './substitute.js?v=51';
+import { chances, seeded } from './trees.js?v=51';
+import { brk, fill } from './calc.js?v=51';
+import { asMath } from './variables.js?v=51';
+import { MField } from './math-box.js?v=51';
+import { putRuns } from './text.js?v=51';
 
 // ---------- whole versions of a question: its tree, and each version's answer ----------
 // A question can be a probability tree of whole versions (vt): a branch is a version, or it splits again. A version

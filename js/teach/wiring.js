@@ -1,31 +1,31 @@
 // Wiring: the page's buttons and what they do
 // Part of the teacher's pages (js/teach): its modules run one after another, in a fixed order (see main.js).
 
-import { deleteOld, ignoreOld, importOld } from './old-classrooms.js?v=50';
-import { shared } from './shared.js?v=50';
-import { $, $$, ask, el, toast } from './core.js?v=50';
-import { cleanName, dirPath, myName, pickFolder, setName, writeJson } from './folder.js?v=50';
+import { deleteOld, ignoreOld, importOld } from './old-classrooms.js?v=51';
+import { shared } from './shared.js?v=51';
+import { $, $$, ask, el, toast } from './core.js?v=51';
+import { cleanName, dirPath, myName, pickFolder, setName, writeJson } from './folder.js?v=51';
 import {
   classrooms, MAIN, nameOf, newClassroom, PRAISE, renderList, saveClass, saveSoon, showClassroom,
-} from './classrooms.js?v=50';
-import { addTodo, showHome, showResources, showTags, sortable } from './todos.js?v=50';
-import { renderHome, showClassrooms, showHomework, showSettings } from './subpages.js?v=50';
-import { canvasDir, newCanvas, openCanvas, renderCanvasSkills, shownCanvas } from './canvases.js?v=50';
+} from './classrooms.js?v=51';
+import { addTodo, showHome, showResources, showTags, sortable } from './todos.js?v=51';
+import { renderHome, showClassrooms, showHomework, showSettings } from './subpages.js?v=51';
+import { canvasDir, newCanvas, openCanvas, renderCanvasSkills, shownCanvas } from './canvases.js?v=51';
 import {
   buildCanvasSettings, makeBridge, openClassSettings, renderSettings, setPraise, wireClassSettings,
-} from './classroom-settings.js?v=50';
-import { drawTagWindow } from './traits.js?v=50';
-import { addIdea, exportIdeas, refreshIdeas, tabbable } from './ideas.js?v=50';
-import { noTags, saveSkills, skillSets, skillsOf } from './skill-checks.js?v=50';
-import { removeDir, renderSkills, renderUntagged } from './skills-panel.js?v=50';
-import { classLib, classLibs, R } from './libraries.js?v=50';
-import { allTags, bankTag, cleanTag, tagKey } from './tags.js?v=50';
-import { homeFolder, renderTagsPage, tgFolder, wirePreview, wireTagsPage } from './tags-page.js?v=50';
-import { addFiles, chooseFiles, newFolder, renderResources, wireFileDrop } from './library-view.js?v=50';
-import { renderCanvasFiles, renderClassFiles, wireStations } from './resources.js?v=50';
-import { newLesson, showLessons, wireLessonViewer } from './lessons.js?v=50';
-import { showInsights, wireInsights } from './insights.js?v=50';
-import { wireClassDrops, wireMenus } from './canvas-resources.js?v=50';
+} from './classroom-settings.js?v=51';
+import { drawTagWindow } from './traits.js?v=51';
+import { addIdea, exportIdeas, refreshIdeas, tabbable } from './ideas.js?v=51';
+import { noTags, saveSkills, skillSets, skillsOf } from './skill-checks.js?v=51';
+import { removeDir, renderSkills, renderUntagged } from './skills-panel.js?v=51';
+import { classLib, classLibs, R } from './libraries.js?v=51';
+import { allTags, bankTag, cleanTag, tagKey } from './tags.js?v=51';
+import { homeFolder, renderTagsPage, tgFolder, wirePreview, wireTagsPage } from './tags-page.js?v=51';
+import { addFiles, chooseFiles, newFolder, renderResources, wireFileDrop } from './library-view.js?v=51';
+import { renderCanvasFiles, renderClassFiles, wireStations } from './resources.js?v=51';
+import { newLesson, showLessons, wireLessonViewer } from './lessons.js?v=51';
+import { showInsights, wireInsights } from './insights.js?v=51';
+import { wireClassDrops, wireMenus } from './canvas-resources.js?v=51';
 
 // ---------- wiring ----------
 $('#new-class').addEventListener('click', newClassroom);

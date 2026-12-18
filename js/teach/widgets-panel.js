@@ -1,11 +1,11 @@
 // Widgets: drag one onto the board (or tap it to put it in the middle)
 // Part of the teacher's pages (js/teach): its modules run one after another, in a fixed order (see main.js).
 
-import { closePanel, narrow, sidePanel } from './board-panels.js?v=50';
-import { $, $$, B, el, toast } from './core.js?v=50';
-import { MAIN, tidyWgSizes } from './classrooms.js?v=50';
-import { mountSavedGraphs } from './saved-graphs.js?v=50';
-import { setSetting } from './classroom-settings.js?v=50';
+import { closePanel, narrow, sidePanel } from './board-panels.js?v=51';
+import { $, $$, B, el, toast } from './core.js?v=51';
+import { MAIN, tidyWgSizes } from './classrooms.js?v=51';
+import { mountSavedGraphs } from './saved-graphs.js?v=51';
+import { setSetting } from './classroom-settings.js?v=51';
 
 // ---------- widgets: drag one onto the board (or tap it to put it in the middle) ----------
 export const WG_TYPE = 'application/x-rtn-widget';

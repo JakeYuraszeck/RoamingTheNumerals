@@ -1,26 +1,26 @@
 // Connections: the teacher's own, their quality, and messages from students
 // Part of the whiteboard (js/board): its modules run one after another, in a fixed order (see main.js).
 
-import { newStudent, previewSync, pvSettings, pvWins, stuPicsAllowed } from './host.js?v=50';
-import { shared } from './shared.js?v=50';
-import { COLOR_SET, COLORS, LOG, STUDENT_TOOLS } from './settings.js?v=50';
-import { $, clamp, cleanName, el, now, num, numArr } from './helpers.js?v=50';
-import { MAX_PAGES, page, role, strokes } from './board-state.js?v=50';
-import { addPts, cleanRect, mkStroke, plain, setPts } from './strokes.js?v=50';
-import { pushLaser } from './layers.js?v=50';
-import { cleanXf, moveStrokes, peerSelSet, setW, xfStrokes } from './selection.js?v=50';
-import { images, SRC_RE } from './pictures.js?v=50';
-import { shapes } from './shapes.js?v=50';
-import { fillEdit, isFill } from './fill-boxes.js?v=50';
-import { cards, cdAnc, cdApply, cdDesc, cdFit } from './cards.js?v=50';
-import { isGraph, WGG, wgHeld, wgTake } from './widgets.js?v=50';
-import { students } from './remarkable.js?v=50';
+import { newStudent, previewSync, pvSettings, pvWins, stuPicsAllowed } from './host.js?v=51';
+import { shared } from './shared.js?v=51';
+import { COLOR_SET, COLORS, LOG, STUDENT_TOOLS } from './settings.js?v=51';
+import { $, clamp, cleanName, el, now, num, numArr } from './helpers.js?v=51';
+import { MAX_PAGES, page, role, strokes } from './board-state.js?v=51';
+import { addPts, cleanRect, mkStroke, plain, setPts } from './strokes.js?v=51';
+import { pushLaser } from './layers.js?v=51';
+import { cleanXf, moveStrokes, peerSelSet, setW, xfStrokes } from './selection.js?v=51';
+import { images, SRC_RE } from './pictures.js?v=51';
+import { shapes } from './shapes.js?v=51';
+import { fillEdit, isFill } from './fill-boxes.js?v=51';
+import { cards, cdAnc, cdApply, cdDesc, cdFit } from './cards.js?v=51';
+import { isGraph, WGG, wgHeld, wgTake } from './widgets.js?v=51';
+import { students } from './remarkable.js?v=51';
 import {
   cleanDev, cleanUi, knock, placeAtMyView, reviews, sendView, showReview, syncFollowers, welcome,
-} from './students.js?v=50';
-import { save } from './adding-files.js?v=50';
-import { refreshPanel } from './teacher-panel.js?v=50';
-import { askPics } from './student-pictures.js?v=50';
+} from './students.js?v=51';
+import { save } from './adding-files.js?v=51';
+import { refreshPanel } from './teacher-panel.js?v=51';
+import { askPics } from './student-pictures.js?v=51';
 
 // ---------- the teacher's own connection ----------
 // Timed every few seconds: a tiny request to the classroom service (the server that puts students through to

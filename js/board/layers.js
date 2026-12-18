@@ -1,24 +1,24 @@
 // The layer panel (the teacher's), opened from the mini map
 // Part of the whiteboard (js/board): its modules run one after another, in a fixed order (see main.js).
 
-import { KRAFT, kraftLine, onKraft } from './view.js?v=50';
-import { shared } from './shared.js?v=50';
-import { ERASER_PX, LASER_MS, PAGE_H, PAGE_W, PAPER } from './settings.js?v=50';
-import { $, $$, clamp, el, now } from './helpers.js?v=50';
+import { KRAFT, kraftLine, onKraft } from './view.js?v=51';
+import { shared } from './shared.js?v=51';
+import { ERASER_PX, LASER_MS, PAGE_H, PAGE_W, PAPER } from './settings.js?v=51';
+import { $, $$, clamp, el, now } from './helpers.js?v=51';
 import {
   cam, curLayer, lasers, lyCount, MAX_LAYERS, me, page, paperOf, rmT, role, strokes,
-} from './board-state.js?v=50';
-import { imgsChanged, placed } from './strokes.js?v=50';
-import { myLaserColor } from './pointer.js?v=50';
-import { clearSel } from './selection.js?v=50';
-import { images } from './pictures.js?v=50';
-import { shapes } from './shapes.js?v=50';
-import { closeText, fillClose, fillEdit } from './fill-boxes.js?v=50';
-import { cardTree, drawCardsCovers, drawLevel, lvBuckets } from './cards.js?v=50';
-import { toast, updatePaperMenu } from './pages.js?v=50';
-import { rm, rmScale } from './remarkable.js?v=50';
-import { hostBroadcast } from './connection.js?v=50';
-import { save } from './adding-files.js?v=50';
+} from './board-state.js?v=51';
+import { imgsChanged, placed } from './strokes.js?v=51';
+import { myLaserColor } from './pointer.js?v=51';
+import { clearSel } from './selection.js?v=51';
+import { images } from './pictures.js?v=51';
+import { shapes } from './shapes.js?v=51';
+import { closeText, fillClose, fillEdit } from './fill-boxes.js?v=51';
+import { cardTree, drawCardsCovers, drawLevel, lvBuckets } from './cards.js?v=51';
+import { toast, updatePaperMenu } from './pages.js?v=51';
+import { rm, rmScale } from './remarkable.js?v=51';
+import { hostBroadcast } from './connection.js?v=51';
+import { save } from './adding-files.js?v=51';
 
 // ---------- the layer panel (the teacher's): opens from the mini map ----------
 export let lyOpen = false, lyT = -1e9, lyTimer = null, lyBuilt = -1, lyBuiltPg = -1;

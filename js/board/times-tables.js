@@ -1,15 +1,15 @@
 // Times-table cards (0 to 12)
 // Part of the whiteboard (js/board): its modules run one after another, in a fixed order (see main.js).
 
-import './fill-boxes.js?v=50';
-import { shared } from './shared.js?v=50';
-import { PAGE_W } from './settings.js?v=50';
-import { $, $$, clamp, el, now, num, r2, store } from './helpers.js?v=50';
-import { cam, page, role } from './board-state.js?v=50';
-import { closePops } from './toolbar.js?v=50';
-import { toast } from './pages.js?v=50';
-import { hostBroadcast } from './connection.js?v=50';
-import { boxList } from './students.js?v=50';
+import './fill-boxes.js?v=51';
+import { shared } from './shared.js?v=51';
+import { PAGE_W } from './settings.js?v=51';
+import { $, $$, clamp, el, now, num, r2, store } from './helpers.js?v=51';
+import { cam, page, role } from './board-state.js?v=51';
+import { closePops } from './toolbar.js?v=51';
+import { toast } from './pages.js?v=51';
+import { hostBroadcast } from './connection.js?v=51';
+import { boxList } from './students.js?v=51';
 
 // ---------- times-table cards (0 to 12) ----------
 // The teacher picks facts on a 13 × 13 table, colored by how the student did in the classroom's last few sessions.

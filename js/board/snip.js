@@ -1,15 +1,15 @@
 // Snip: drag a box on the board, and a picture of it goes to the clipboard
 // Part of the whiteboard (js/board): its modules run one after another, in a fixed order (see main.js).
 
-import { regionDone } from './cards.js?v=50';
-import { shared } from './shared.js?v=50';
-import { clamp } from './helpers.js?v=50';
-import { cam, me, page, paperOf, rmT, tgt } from './board-state.js?v=50';
-import { clipSheet, drawBoard, drawPaper } from './layers.js?v=50';
-import { skillSnip } from './skill-check.js?v=50';
-import { setTool } from './toolbar.js?v=50';
-import { download } from './export.js?v=50';
-import { toast } from './pages.js?v=50';
+import { regionDone } from './cards.js?v=51';
+import { shared } from './shared.js?v=51';
+import { clamp } from './helpers.js?v=51';
+import { cam, me, page, paperOf, rmT, tgt } from './board-state.js?v=51';
+import { clipSheet, drawBoard, drawPaper } from './layers.js?v=51';
+import { skillSnip } from './skill-check.js?v=51';
+import { setTool } from './toolbar.js?v=51';
+import { download } from './export.js?v=51';
+import { toast } from './pages.js?v=51';
 
 // ---------- snip: drag a box on the board, and a picture of it goes to the clipboard ----------
 shared.snipBack = 'pen';

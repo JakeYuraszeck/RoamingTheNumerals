@@ -1,22 +1,22 @@
 // Saved graphs: graphs and calculators kept for every whiteboard in every classroom
 // Part of the teacher's pages (js/teach): its modules run one after another, in a fixed order (see main.js).
 
-import { WG_ICONS, WG_TYPE } from './widgets-panel.js?v=50';
-import { shared } from './shared.js?v=50';
-import { $, $$, ask, askText, B, el, elWith, toast } from './core.js?v=50';
-import { data, readJson, writeJson } from './folder.js?v=50';
-import { saveSoon } from './classrooms.js?v=50';
-import { addTodo, refreshTodos, sortable } from './todos.js?v=50';
-import { closePanel, narrow, sidePanel } from './board-panels.js?v=50';
-import { renderTraits } from './traits.js?v=50';
-import { addIdea, refreshIdeas, tabbable } from './ideas.js?v=50';
-import { closed, dropItem, isStack, libByKey, partsOf, R, resOfItem, saveClosed } from './libraries.js?v=50';
-import { openPreview, thumbInto } from './previews.js?v=50';
-import { renumber } from './file-question.js?v=50';
-import { libInsert, searchLib } from './tags-page.js?v=50';
-import { RES_TYPE } from './library-view.js?v=50';
-import { clipsOf, isClip } from './resources.js?v=50';
-import { urlPool } from './canvas-resources.js?v=50';
+import { WG_ICONS, WG_TYPE } from './widgets-panel.js?v=51';
+import { shared } from './shared.js?v=51';
+import { $, $$, ask, askText, B, el, elWith, toast } from './core.js?v=51';
+import { data, readJson, writeJson } from './folder.js?v=51';
+import { saveSoon } from './classrooms.js?v=51';
+import { addTodo, refreshTodos, sortable } from './todos.js?v=51';
+import { closePanel, narrow, sidePanel } from './board-panels.js?v=51';
+import { renderTraits } from './traits.js?v=51';
+import { addIdea, refreshIdeas, tabbable } from './ideas.js?v=51';
+import { closed, dropItem, isStack, libByKey, partsOf, R, resOfItem, saveClosed } from './libraries.js?v=51';
+import { openPreview, thumbInto } from './previews.js?v=51';
+import { renumber } from './file-question.js?v=51';
+import { libInsert, searchLib } from './tags-page.js?v=51';
+import { RES_TYPE } from './library-view.js?v=51';
+import { clipsOf, isClip } from './resources.js?v=51';
+import { urlPool } from './canvas-resources.js?v=51';
 
 // ---------- Saved graphs: graphs and calculators kept for every whiteboard in every classroom ----------
 // Classroom Data/graphs.json: { folders: [{ id, name, in }], items: [{ id, name, in, calc, at, wg: { k, w, h, st } }] }.

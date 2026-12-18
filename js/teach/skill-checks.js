@@ -1,17 +1,17 @@
 // Skill checks
 // Part of the teacher's pages (js/teach): its modules run one after another, in a fixed order (see main.js).
 
-import './ideas.js?v=50';
-import { shared } from './shared.js?v=50';
-import { $, $$, ask, B, dateText, el, toast } from './core.js?v=50';
-import { dirIn, dirPath, readJson, writeFile, writeJson } from './folder.js?v=50';
-import { classPrefs, classrooms, nameOf, saveSoon } from './classrooms.js?v=50';
-import { sortable } from './todos.js?v=50';
-import { closePanel, layoutPanels, narrow, PANELS } from './board-panels.js?v=50';
-import { tagInput } from './tag-input.js?v=50';
-import { pickPraise } from './classroom-settings.js?v=50';
-import { moveIn, refocusHandle, refreshTraits, sortHandle, TRAITS } from './traits.js?v=50';
-import { tagKey } from './tags.js?v=50';
+import './ideas.js?v=51';
+import { shared } from './shared.js?v=51';
+import { $, $$, ask, B, dateText, el, toast } from './core.js?v=51';
+import { dirIn, dirPath, readJson, writeFile, writeJson } from './folder.js?v=51';
+import { classPrefs, classrooms, nameOf, saveSoon } from './classrooms.js?v=51';
+import { sortable } from './todos.js?v=51';
+import { closePanel, layoutPanels, narrow, PANELS } from './board-panels.js?v=51';
+import { tagInput } from './tag-input.js?v=51';
+import { pickPraise } from './classroom-settings.js?v=51';
+import { moveIn, refocusHandle, refreshTraits, sortHandle, TRAITS } from './traits.js?v=51';
+import { tagKey } from './tags.js?v=51';
 
 // ---------- skill checks ----------
 // On a board: capture the problem a student is working on (a box, or a free-form loop), then each step as it

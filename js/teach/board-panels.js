@@ -1,14 +1,14 @@
 // Panels on the board
 // Part of the teacher's pages (js/teach): its modules run one after another, in a fixed order (see main.js).
 
-import './canvases.js?v=50';
-import { shared } from './shared.js?v=50';
-import { $, B, el } from './core.js?v=50';
-import { nameOf } from './classrooms.js?v=50';
-import { buildWidgetsPanel } from './widgets-panel.js?v=50';
-import { buildLibrary, buildNotesPanel, wireBoardDrop } from './saved-graphs.js?v=50';
-import { openClassSettings } from './classroom-settings.js?v=50';
-import { buildSkillPanel } from './skill-checks.js?v=50';
+import './canvases.js?v=51';
+import { shared } from './shared.js?v=51';
+import { $, B, el } from './core.js?v=51';
+import { nameOf } from './classrooms.js?v=51';
+import { buildWidgetsPanel } from './widgets-panel.js?v=51';
+import { buildLibrary, buildNotesPanel, wireBoardDrop } from './saved-graphs.js?v=51';
+import { openClassSettings } from './classroom-settings.js?v=51';
+import { buildSkillPanel } from './skill-checks.js?v=51';
 
 // ---------- panels on the board ----------
 // Students (the board's own), Notes, Resources, Files and the skill check all sit on the right, side by side, in

@@ -1,24 +1,24 @@
 // A browser tab shared live in a window on the board, and its panel
 // Part of the whiteboard (js/board): its modules run one after another, in a fixed order (see main.js).
 
-import './widgets-panel.js?v=50';
-import { shared } from './shared.js?v=50';
-import { PAGE_H, PAGE_W } from './settings.js?v=50';
-import { $, $$, clamp, num, r2, randCode } from './helpers.js?v=50';
-import { cam, curLayer, page, role } from './board-state.js?v=50';
-import { imgsChanged } from './strokes.js?v=50';
-import { clearSel } from './selection.js?v=50';
+import './widgets-panel.js?v=51';
+import { shared } from './shared.js?v=51';
+import { PAGE_H, PAGE_W } from './settings.js?v=51';
+import { $, $$, clamp, num, r2, randCode } from './helpers.js?v=51';
+import { cam, curLayer, page, role } from './board-state.js?v=51';
+import { imgsChanged } from './strokes.js?v=51';
+import { clearSel } from './selection.js?v=51';
 import {
   contentRect, drawBorder, dropEls, images, imgEl, imgNet, imgSnap, nextBorder, picked, r4, saveImages, stampLv,
-} from './pictures.js?v=50';
-import { pushUndo } from './pen-path.js?v=50';
-import { startShape } from './skill-check.js?v=50';
-import { closePops, setTool } from './toolbar.js?v=50';
-import { toast } from './pages.js?v=50';
-import { students } from './remarkable.js?v=50';
-import { pvWins } from './host.js?v=50';
-import { hostSendTo } from './connection.js?v=50';
-import { visibleArea } from './students.js?v=50';
+} from './pictures.js?v=51';
+import { pushUndo } from './pen-path.js?v=51';
+import { startShape } from './skill-check.js?v=51';
+import { closePops, setTool } from './toolbar.js?v=51';
+import { toast } from './pages.js?v=51';
+import { students } from './remarkable.js?v=51';
+import { pvWins } from './host.js?v=51';
+import { hostSendTo } from './connection.js?v=51';
+import { visibleArea } from './students.js?v=51';
 
 // ---------- a browser tab, shared live in a window on the board ----------
 // The teacher shares a tab (any site, signed in or not) and picks, in the Shared tab panel, the part of it the

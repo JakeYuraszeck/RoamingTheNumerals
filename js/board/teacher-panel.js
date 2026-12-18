@@ -1,21 +1,21 @@
 // Going back to the classrooms, and the teacher's panel
 // Part of the whiteboard (js/board): its modules run one after another, in a fixed order (see main.js).
 
-import { addPage, clearStudent, doSave, insertFiles, save, setPage } from './adding-files.js?v=50';
-import { shared } from './shared.js?v=50';
-import { COLORS, SIZE_NAMES, STUDENT_TOOL_NAMES, STUDENT_TOOLS } from './settings.js?v=50';
-import { $, $$, el, store } from './helpers.js?v=50';
-import { page, role } from './board-state.js?v=50';
-import { liveEnd, liveShares } from './shared-tab.js?v=50';
-import { closePops, placeToolbar } from './toolbar.js?v=50';
-import { overlay, toast } from './pages.js?v=50';
-import { rm, rmFit, rmRotate, rmSetEnabled, students } from './remarkable.js?v=50';
-import { joins, openPreview, previewsSync } from './host.js?v=50';
-import { hostBroadcast, hostSendTo, sigEl, sigOf } from './connection.js?v=50';
+import { addPage, clearStudent, doSave, insertFiles, save, setPage } from './adding-files.js?v=51';
+import { shared } from './shared.js?v=51';
+import { COLORS, SIZE_NAMES, STUDENT_TOOL_NAMES, STUDENT_TOOLS } from './settings.js?v=51';
+import { $, $$, el, store } from './helpers.js?v=51';
+import { page, role } from './board-state.js?v=51';
+import { liveEnd, liveShares } from './shared-tab.js?v=51';
+import { closePops, placeToolbar } from './toolbar.js?v=51';
+import { overlay, toast } from './pages.js?v=51';
+import { rm, rmFit, rmRotate, rmSetEnabled, students } from './remarkable.js?v=51';
+import { joins, openPreview, previewsSync } from './host.js?v=51';
+import { hostBroadcast, hostSendTo, sigEl, sigOf } from './connection.js?v=51';
 import {
   admit, deny, findStudent, placeAtMyView, removeStudent, setFollow, setShare, syncFollowers,
-} from './students.js?v=50';
-import { studentLink } from './board-html.js?v=50';
+} from './students.js?v=51';
+import { studentLink } from './board-html.js?v=51';
 
 // Back to the list of classrooms: save first. Students wait until the teacher opens a canvas again.
 export async function goBack() {

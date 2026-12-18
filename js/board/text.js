@@ -1,13 +1,13 @@
 // Text boxes (the teacher's)
 // Part of the whiteboard (js/board): its modules run one after another, in a fixed order (see main.js).
 
-import { shapes } from './shapes.js?v=50';
-import { shared } from './shared.js?v=50';
-import { $, clamp, el, now, num, r2, store } from './helpers.js?v=50';
-import { cam, me, onLayer, page, role } from './board-state.js?v=50';
-import { clearSel, rotP } from './selection.js?v=50';
-import { closeText, fillOpen, updateTextBar } from './fill-boxes.js?v=50';
-import { shapeNear } from './skill-check.js?v=50';
+import { shapes } from './shapes.js?v=51';
+import { shared } from './shared.js?v=51';
+import { $, clamp, el, now, num, r2, store } from './helpers.js?v=51';
+import { cam, me, onLayer, page, role } from './board-state.js?v=51';
+import { clearSel, rotP } from './selection.js?v=51';
+import { closeText, fillOpen, updateTextBar } from './fill-boxes.js?v=51';
+import { shapeNear } from './skill-check.js?v=51';
 
 // ---------- text (the teacher's): always Times New Roman, in a size the teacher picks ----------
 export const TEXT_FONT = '"Times New Roman", Times, serif';

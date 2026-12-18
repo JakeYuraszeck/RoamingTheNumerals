@@ -1,17 +1,17 @@
 // Putting things in order; strengths, growths and weaknesses
 // Part of the teacher's pages (js/teach): its modules run one after another, in a fixed order (see main.js).
 
-import './classroom-settings.js?v=50';
-import { shared } from './shared.js?v=50';
-import { $, $$, dateText, el } from './core.js?v=50';
-import { CUT_USUAL, cutOf, saveSoon } from './classrooms.js?v=50';
-import { tagInput } from './tag-input.js?v=50';
+import './classroom-settings.js?v=51';
+import { shared } from './shared.js?v=51';
+import { $, $$, dateText, el } from './core.js?v=51';
+import { CUT_USUAL, cutOf, saveSoon } from './classrooms.js?v=51';
+import { tagInput } from './tag-input.js?v=51';
 import {
   bigPic, countSteps, dayText, KINDS, picImg, probNote, saveSkills, skillSets, skillsOf, stepNote,
-} from './skill-checks.js?v=50';
-import { openCheck } from './skills-panel.js?v=50';
-import { tagKey } from './tags.js?v=50';
-import { closeMenus, moreMenu } from './canvas-resources.js?v=50';
+} from './skill-checks.js?v=51';
+import { openCheck } from './skills-panel.js?v=51';
+import { tagKey } from './tags.js?v=51';
+import { closeMenus, moreMenu } from './canvas-resources.js?v=51';
 
 // ---------- putting things in order ----------
 // A list whose rows can be put in another order: drag a row by its ⠿ handle, or focus the handle and press ↑ or ↓.

@@ -1,13 +1,13 @@
 // Strokes, and which picture page a stroke is written on
 // Part of the whiteboard (js/board): its modules run one after another, in a fixed order (see main.js).
 
-import { cleanLy, MAX_PAGES, strokes } from './board-state.js?v=50';
-import { shared } from './shared.js?v=50';
-import { COLOR_SET, COLORS } from './settings.js?v=50';
-import { clamp, num, numArr, r2 } from './helpers.js?v=50';
-import { contentRect, imageAt, images } from './pictures.js?v=50';
-import { isEqs, isGraph, wgAt, wgBoardList, wgEd, WGG, wgO } from './widgets.js?v=50';
-import { pageSrc } from './shared-tab.js?v=50';
+import { cleanLy, MAX_PAGES, strokes } from './board-state.js?v=51';
+import { shared } from './shared.js?v=51';
+import { COLOR_SET, COLORS } from './settings.js?v=51';
+import { clamp, num, numArr, r2 } from './helpers.js?v=51';
+import { contentRect, imageAt, images } from './pictures.js?v=51';
+import { isEqs, isGraph, wgAt, wgBoardList, wgEd, WGG, wgO } from './widgets.js?v=51';
+import { pageSrc } from './shared-tab.js?v=51';
 
 // ---------- strokes ----------
 // Writing that starts on a picture belongs to the page of the picture showing there. It is kept in that page's own

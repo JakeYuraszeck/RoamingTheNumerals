@@ -1,16 +1,16 @@
 // The remembered folder, and reading and writing its files
 // Part of the teacher's pages (js/teach): its modules run one after another, in a fixed order (see main.js).
 
-import { $, ask, DATA, el, params, toast } from './core.js?v=50';
-import { shared } from './shared.js?v=50';
-import { classrooms, loadClassrooms, loadMain, MAIN, saveClass, saveSoon, showClassroom } from './classrooms.js?v=50';
-import { loadOrder, showHome, showResources, showTags } from './todos.js?v=50';
-import { mountHomework, showClassrooms, showHomework, showSettings } from './subpages.js?v=50';
-import { openCanvas, showCanvas } from './canvases.js?v=50';
-import { loadRes } from './libraries.js?v=50';
-import { openLesson, showLessons } from './lessons.js?v=50';
-import { showInsights, startTimeKeeping } from './insights.js?v=50';
-import { checkImport } from './old-classrooms.js?v=50';
+import { $, ask, DATA, el, params, toast } from './core.js?v=51';
+import { shared } from './shared.js?v=51';
+import { classrooms, loadClassrooms, loadMain, MAIN, saveClass, saveSoon, showClassroom } from './classrooms.js?v=51';
+import { loadOrder, showHome, showResources, showTags } from './todos.js?v=51';
+import { mountHomework, showClassrooms, showHomework, showSettings } from './subpages.js?v=51';
+import { openCanvas, showCanvas } from './canvases.js?v=51';
+import { loadRes } from './libraries.js?v=51';
+import { openLesson, showLessons } from './lessons.js?v=51';
+import { showInsights, startTimeKeeping } from './insights.js?v=51';
+import { checkImport } from './old-classrooms.js?v=51';
 
 // ---------- the remembered folder ----------
 function kv() {

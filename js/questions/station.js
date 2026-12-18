@@ -4,23 +4,23 @@
 import {
   boardParts, check, checkAll, checkKey, keyVer, leavesOf, make, pagesOf, pathTo, sameMath, version, verView,
   vtName,
-} from './answers.js?v=50';
-import { shared } from './shared.js?v=50';
-import { ALIGN, clamp, dpr, el, fin, G, GO, INK, M, SHEET_W, SIZES, uid } from './core.js?v=50';
-import { R1, rat, rdiv, rmul } from './exact.js?v=50';
-import { serVal } from './substitute.js?v=50';
+} from './answers.js?v=51';
+import { shared } from './shared.js?v=51';
+import { ALIGN, clamp, dpr, el, fin, G, GO, INK, M, SHEET_W, SIZES, uid } from './core.js?v=51';
+import { R1, rat, rdiv, rmul } from './exact.js?v=51';
+import { serVal } from './substitute.js?v=51';
 import {
   addBr, afterIt, afterOf, chances, comesAfter, dropBr, gOf, groupEnd, hang, psOf, ratStr, readChance, settle,
   tidyTree, unhang,
-} from './trees.js?v=50';
-import { fill } from './calc.js?v=50';
+} from './trees.js?v=51';
+import { fill } from './calc.js?v=51';
 import {
   asMath, DEFAULTS, isDep, pick, readIv, readName, SET_NAMES, SETS, shown, varLetters, varTrouble, varUses,
-} from './variables.js?v=50';
-import { CLIP, MField, readClip, sameDollar } from './math-box.js?v=50';
-import { caretBy, hasDollars, putRuns, readRuns, splitDollars } from './text.js?v=50';
-import { cleanQ, fdName } from './storage.js?v=50';
-import { envIn, filledSt, hueAt, HUES, mathKey, pinTreeEl, runIn } from './version.js?v=50';
+} from './variables.js?v=51';
+import { CLIP, MField, readClip, sameDollar } from './math-box.js?v=51';
+import { caretBy, hasDollars, putRuns, readRuns, splitDollars } from './text.js?v=51';
+import { cleanQ, fdName } from './storage.js?v=51';
+import { envIn, filledSt, hueAt, HUES, mathKey, pinTreeEl, runIn } from './version.js?v=51';
 
 // ---------- the station ----------
 function mount(box, store) {

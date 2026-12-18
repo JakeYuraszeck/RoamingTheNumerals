@@ -1,39 +1,39 @@
 // The student's side: connecting to the teacher, and messages from the teacher
 // Part of the whiteboard (js/board): its modules run one after another, in a fixed order (see main.js).
 
-import './teacher-panel.js?v=50';
-import { shared } from './shared.js?v=50';
+import './teacher-panel.js?v=51';
+import { shared } from './shared.js?v=51';
 import {
   COLOR_SET, COLORS, MAX_PICTURE_PAGES, MAX_Z, MIN_Z, PREFIX, STUDENT_TOOLS, TEACHER,
-} from './settings.js?v=50';
-import { $, $$, clamp, cleanName, now, num, numArr, randCode } from './helpers.js?v=50';
+} from './settings.js?v=51';
+import { $, $$, clamp, cleanName, now, num, numArr, randCode } from './helpers.js?v=51';
 import {
   awayIds, cam, lasers, locks, me, page, redoStack, role, strokes, undoStack, viewLocked,
-} from './board-state.js?v=50';
+} from './board-state.js?v=51';
 import {
   addPts, cleanKey, cleanRect, imgsChanged, mkStroke, pageStore, plain, setPts, srcKey, srcKeys,
-} from './strokes.js?v=50';
-import { resize, setCam, setFramed } from './view.js?v=50';
-import { lyMerge, pushLaser } from './layers.js?v=50';
-import { cleanXf, moveStrokes, peerSelSet, setW, xfStrokes } from './selection.js?v=50';
-import { cleanView, dropEls, images, imgEls, mkImage, SRC_RE } from './pictures.js?v=50';
-import { awayKey, endAction, offerAway } from './pen-path.js?v=50';
-import { cleanShape, shapes } from './shapes.js?v=50';
-import { ttShow } from './times-tables.js?v=50';
+} from './strokes.js?v=51';
+import { resize, setCam, setFramed } from './view.js?v=51';
+import { lyMerge, pushLaser } from './layers.js?v=51';
+import { cleanXf, moveStrokes, peerSelSet, setW, xfStrokes } from './selection.js?v=51';
+import { cleanView, dropEls, images, imgEls, mkImage, SRC_RE } from './pictures.js?v=51';
+import { awayKey, endAction, offerAway } from './pen-path.js?v=51';
+import { cleanShape, shapes } from './shapes.js?v=51';
+import { ttShow } from './times-tables.js?v=51';
 import {
   cardMenu, cardMenuHide, cards, cardStates, cdApply, cdFit, cdOpen, cleanCard, cleanCover, coverFades, covers,
   lvSet,
-} from './cards.js?v=50';
-import { SK_FLASH } from './skill-check.js?v=50';
-import { wgTake } from './widgets.js?v=50';
-import { cleanLive, liveFrames, setLiveFrame } from './shared-tab.js?v=50';
-import { orient, tbPos, updateToolbar } from './toolbar.js?v=50';
-import { changePage, hideOverlay, overlay, rtcBroken, setStatus, toast } from './pages.js?v=50';
-import { startApp } from './startup.js?v=50';
-import { lsApply, tmApply } from './time.js?v=50';
-import { sendStrokes, setSigEl, sigEl } from './connection.js?v=50';
-import { cleanDev } from './students.js?v=50';
-import { setStuPics } from './student-pictures.js?v=50';
+} from './cards.js?v=51';
+import { SK_FLASH } from './skill-check.js?v=51';
+import { wgTake } from './widgets.js?v=51';
+import { cleanLive, liveFrames, setLiveFrame } from './shared-tab.js?v=51';
+import { orient, tbPos, updateToolbar } from './toolbar.js?v=51';
+import { changePage, hideOverlay, overlay, rtcBroken, setStatus, toast } from './pages.js?v=51';
+import { startApp } from './startup.js?v=51';
+import { lsApply, tmApply } from './time.js?v=51';
+import { sendStrokes, setSigEl, sigEl } from './connection.js?v=51';
+import { cleanDev } from './students.js?v=51';
+import { setStuPics } from './student-pictures.js?v=51';
 
 // =====================================================================
 // STUDENT

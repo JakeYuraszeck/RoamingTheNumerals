@@ -1,11 +1,11 @@
 // Tags typed in place (skill checks; strengths, growths and weaknesses)
 // Part of the teacher's pages (js/teach): its modules run one after another, in a fixed order (see main.js).
 
-import './saved-graphs.js?v=50';
-import { shared } from './shared.js?v=50';
-import { $, el } from './core.js?v=50';
-import { allTags, bankTag, classTagCounts, cleanTag, tagKey } from './tags.js?v=50';
-import { findTags } from './tags-page.js?v=50';
+import './saved-graphs.js?v=51';
+import { shared } from './shared.js?v=51';
+import { $, el } from './core.js?v=51';
+import { allTags, bankTag, classTagCounts, cleanTag, tagKey } from './tags.js?v=51';
+import { findTags } from './tags-page.js?v=51';
 
 // ---------- tags typed in place (skill checks; strengths, growths and weaknesses) ----------
 // Chips for the tags chosen, and a box to add one: pick from the same list as resources, or type a new one.

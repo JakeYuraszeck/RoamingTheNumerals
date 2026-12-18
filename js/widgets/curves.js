@@ -1,11 +1,11 @@
 // Curves
 // Part of the widgets (js/widgets): its modules run one after another, in a fixed order (see main.js).
 
-import { viewOf } from './geometry.js?v=50';
-import { clamp, M } from './core.js?v=50';
-import { hiddenAt, walk } from './state.js?v=50';
-import { rt } from './derived.js?v=50';
-import { trVals } from './changes.js?v=50';
+import { viewOf } from './geometry.js?v=51';
+import { clamp, M } from './core.js?v=51';
+import { hiddenAt, walk } from './state.js?v=51';
+import { rt } from './derived.js?v=51';
+import { trVals } from './changes.js?v=51';
 
 // ---------- curves ----------
 // Sampled in graph numbers, again only when the lines, the view or the size change.

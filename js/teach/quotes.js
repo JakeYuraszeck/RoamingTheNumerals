@@ -1,10 +1,10 @@
 // Quote of the day (header) and This day in mathematics (Home)
 // Part of the teacher's pages (js/teach): its modules run one after another, in a fixed order (see main.js).
 
-import './wiring.js?v=50';
-import { shared } from './shared.js?v=50';
-import { $, $$, el, elWith, toast } from './core.js?v=50';
-import { askForFolder, myName, start } from './folder.js?v=50';
+import './wiring.js?v=51';
+import { shared } from './shared.js?v=51';
+import { $, $$, el, elWith, toast } from './core.js?v=51';
+import { askForFolder, myName, start } from './folder.js?v=51';
 
 // ---------- Quote of the day (header) and This day in mathematics (Home) ----------
 // The data is in js/data/math-days.js: a quote and a piece of history for every day of the year, keyed MM-DD.

@@ -1,7 +1,7 @@
 // Exact numbers: fractions, and complex numbers made of them
 // Part of the question maker (js/questions): its modules run one after another, in a fixed order (see main.js).
 
-import './core.js?v=50';
+import './core.js?v=51';
 
 // ---------- exact numbers: fractions, and complex numbers made of them ----------
 const BIG = Number.MAX_SAFE_INTEGER, LIM = 1e9;

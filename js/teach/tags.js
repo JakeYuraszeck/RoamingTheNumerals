@@ -1,13 +1,13 @@
 // Tags, and managing them on Home
 // Part of the teacher's pages (js/teach): its modules run one after another, in a fixed order (see main.js).
 
-import './file-question.js?v=50';
-import { shared } from './shared.js?v=50';
-import { classrooms, MAIN, saveClass, saveSoon } from './classrooms.js?v=50';
-import { traitAtKey, TRAITS } from './traits.js?v=50';
-import { saveSkills, skillSets, skillsOf, usedTags } from './skill-checks.js?v=50';
-import { classLib, classLibs, R } from './libraries.js?v=50';
-import { tagFolders } from './tags-page.js?v=50';
+import './file-question.js?v=51';
+import { shared } from './shared.js?v=51';
+import { classrooms, MAIN, saveClass, saveSoon } from './classrooms.js?v=51';
+import { traitAtKey, TRAITS } from './traits.js?v=51';
+import { saveSkills, skillSets, skillsOf, usedTags } from './skill-checks.js?v=51';
+import { classLib, classLibs, R } from './libraries.js?v=51';
+import { tagFolders } from './tags-page.js?v=51';
 
 // ---------- tags ----------
 // Short labels for what something practices (js/data/tags.js has the list, by area). Typing a new one makes your own tag.

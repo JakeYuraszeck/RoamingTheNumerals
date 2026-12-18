@@ -1,30 +1,30 @@
 // Pointer input: mouse, pen and touch
 // Part of the whiteboard (js/board): its modules run one after another, in a fixed order (see main.js).
 
-import { pushLaser } from './layers.js?v=50';
-import { shared } from './shared.js?v=50';
-import { MAX_Z, MIN_Z, TEACHER } from './settings.js?v=50';
-import { clamp, now, r2 } from './helpers.js?v=50';
+import { pushLaser } from './layers.js?v=51';
+import { shared } from './shared.js?v=51';
+import { MAX_Z, MIN_Z, TEACHER } from './settings.js?v=51';
+import { clamp, now, r2 } from './helpers.js?v=51';
 import {
   awayOn, cam, canErase, evX, evY, locks, me, onLayer, page, ptrs, rmT, role, shown, strokes, viewLocked,
-} from './board-state.js?v=50';
-import { placed, plain } from './strokes.js?v=50';
-import { setCam, toWorld, zoomAt } from './view.js?v=50';
-import { clearSel, sel } from './selection.js?v=50';
-import { deleteSel, duplicateSel } from './clipboard.js?v=50';
-import { images, imgCrop, inBox, wheelPicture } from './pictures.js?v=50';
-import { endAction, redo, toolDown, toolMove, undo, updateCursor } from './pen-path.js?v=50';
-import { shapes, snapPt } from './shapes.js?v=50';
-import { fillAt } from './fill-boxes.js?v=50';
-import { lvAt } from './cards.js?v=50';
-import { finishPoly, skillDrop, skillPend } from './skill-check.js?v=50';
-import { wgListWheel, wgPoiHover, wgUse, wgWheel } from './widgets.js?v=50';
-import { closePops, setTool } from './toolbar.js?v=50';
-import { toast } from './pages.js?v=50';
-import { rm, rmScale, students } from './remarkable.js?v=50';
-import { hitBox } from './students.js?v=50';
-import { setPage } from './adding-files.js?v=50';
-import { send, student } from './student.js?v=50';
+} from './board-state.js?v=51';
+import { placed, plain } from './strokes.js?v=51';
+import { setCam, toWorld, zoomAt } from './view.js?v=51';
+import { clearSel, sel } from './selection.js?v=51';
+import { deleteSel, duplicateSel } from './clipboard.js?v=51';
+import { images, imgCrop, inBox, wheelPicture } from './pictures.js?v=51';
+import { endAction, redo, toolDown, toolMove, undo, updateCursor } from './pen-path.js?v=51';
+import { shapes, snapPt } from './shapes.js?v=51';
+import { fillAt } from './fill-boxes.js?v=51';
+import { lvAt } from './cards.js?v=51';
+import { finishPoly, skillDrop, skillPend } from './skill-check.js?v=51';
+import { wgListWheel, wgPoiHover, wgUse, wgWheel } from './widgets.js?v=51';
+import { closePops, setTool } from './toolbar.js?v=51';
+import { toast } from './pages.js?v=51';
+import { rm, rmScale, students } from './remarkable.js?v=51';
+import { hitBox } from './students.js?v=51';
+import { setPage } from './adding-files.js?v=51';
+import { send, student } from './student.js?v=51';
 
 // ---------- pointer input ----------
 export function bindInput() {

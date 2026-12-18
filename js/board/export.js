@@ -1,22 +1,22 @@
 // Saving the board as a picture or a PDF
 // Part of the whiteboard (js/board): its modules run one after another, in a fixed order (see main.js).
 
-import './toolbar.js?v=50';
-import { shared } from './shared.js?v=50';
-import { PAGE_H, PAGE_W } from './settings.js?v=50';
-import { el } from './helpers.js?v=50';
-import { lyOf, page, paperOf, shown, strokes } from './board-state.js?v=50';
-import { anchorImg, listKeys, placed, srcKey } from './strokes.js?v=50';
-import { clipSheet, drawBoard, drawPaper, drawStrokes, hlTint, paperGroups } from './layers.js?v=50';
-import { contentRect, images, imgEl } from './pictures.js?v=50';
-import { axesParts, shapes } from './shapes.js?v=50';
-import { textLines } from './text.js?v=50';
-import { FILL_PAD, fillFs } from './fill-boxes.js?v=50';
-import { cards, cdDesc, lvOf } from './cards.js?v=50';
-import { shapeBox } from './skill-check.js?v=50';
-import { drawWidget, imReach, isGraph } from './widgets.js?v=50';
-import { liveEl } from './shared-tab.js?v=50';
-import { toast } from './pages.js?v=50';
+import './toolbar.js?v=51';
+import { shared } from './shared.js?v=51';
+import { PAGE_H, PAGE_W } from './settings.js?v=51';
+import { el } from './helpers.js?v=51';
+import { lyOf, page, paperOf, shown, strokes } from './board-state.js?v=51';
+import { anchorImg, listKeys, placed, srcKey } from './strokes.js?v=51';
+import { clipSheet, drawBoard, drawPaper, drawStrokes, hlTint, paperGroups } from './layers.js?v=51';
+import { contentRect, images, imgEl } from './pictures.js?v=51';
+import { axesParts, shapes } from './shapes.js?v=51';
+import { textLines } from './text.js?v=51';
+import { FILL_PAD, fillFs } from './fill-boxes.js?v=51';
+import { cards, cdDesc, lvOf } from './cards.js?v=51';
+import { shapeBox } from './skill-check.js?v=51';
+import { drawWidget, imReach, isGraph } from './widgets.js?v=51';
+import { liveEl } from './shared-tab.js?v=51';
+import { toast } from './pages.js?v=51';
 
 export function exportPNG() {
   placed();

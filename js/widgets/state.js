@@ -1,7 +1,7 @@
 // The graph's state (shared between teacher and student, and saved)
 // Part of the widgets (js/widgets): its modules run one after another, in a fixed order (see main.js).
 
-import { clamp, COLORS, fin, LOCS, M, MAXD, THICK } from './core.js?v=50';
+import { clamp, COLORS, fin, LOCS, M, MAXD, THICK } from './core.js?v=51';
 
 // ---------- the graph's state (shared between teacher and student, and saved) ----------
 // { type: 'graph', k (board units per screen point when made),

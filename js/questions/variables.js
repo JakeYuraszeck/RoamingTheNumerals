@@ -1,10 +1,10 @@
 // Variables: where their values come from
 // Part of the question maker (js/questions): its modules run one after another, in a fixed order (see main.js).
 
-import { brk, calcNode } from './calc.js?v=50';
-import { M } from './core.js?v=50';
-import { R0, rat, val } from './exact.js?v=50';
-import { isV } from './substitute.js?v=50';
+import { brk, calcNode } from './calc.js?v=51';
+import { M } from './core.js?v=51';
+import { R0, rat, val } from './exact.js?v=51';
+import { isV } from './substitute.js?v=51';
 
 // ---------- variables: where their values come from ----------
 // Written in interval notation: [-10, 10], (0, 5], a union [-10, 0) ∪ (0, 10] (U works for ∪), a list {1, 2, 5},

@@ -1,15 +1,15 @@
 // Pictures from a student, waiting for the teacher to accept them
 // Part of the whiteboard (js/board): its modules run one after another, in a fixed order (see main.js).
 
-import './board-html.js?v=50';
-import { shared } from './shared.js?v=50';
-import { LOG, TEACHER } from './settings.js?v=50';
-import { $, clamp, cleanCode, cleanName, el, num, params, r2, randCode, store } from './helpers.js?v=50';
-import { page, role } from './board-state.js?v=50';
-import { toast } from './pages.js?v=50';
-import { hostSendTo } from './connection.js?v=50';
-import { convertHeic, filePicture, insertFiles, isHeic } from './adding-files.js?v=50';
-import { send, startStudent, student } from './student.js?v=50';
+import './board-html.js?v=51';
+import { shared } from './shared.js?v=51';
+import { LOG, TEACHER } from './settings.js?v=51';
+import { $, clamp, cleanCode, cleanName, el, num, params, r2, randCode, store } from './helpers.js?v=51';
+import { page, role } from './board-state.js?v=51';
+import { toast } from './pages.js?v=51';
+import { hostSendTo } from './connection.js?v=51';
+import { convertHeic, filePicture, insertFiles, isHeic } from './adding-files.js?v=51';
+import { send, startStudent, student } from './student.js?v=51';
 
 // ---------- pictures from a student, when the classroom allows it: each waits for the teacher to accept it ----------
 export let stuPicsOn = false;

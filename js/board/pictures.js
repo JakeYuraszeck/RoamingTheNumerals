@@ -1,28 +1,28 @@
 // Pictures and PDF pages on the board (the teacher adds them; everyone sees them)
 // Part of the whiteboard (js/board): its modules run one after another, in a fixed order (see main.js).
 
-import './clipboard.js?v=50';
-import { shared } from './shared.js?v=50';
-import { MAX_PICTURE_PAGES } from './settings.js?v=50';
-import { $, clamp, num, r2, randCode, store } from './helpers.js?v=50';
-import { cam, cleanLy, evX, evY, MAX_PAGES, onLayer, page, role } from './board-state.js?v=50';
-import { imgsChanged, lvKc } from './strokes.js?v=50';
-import { toWorld } from './view.js?v=50';
-import { clearSel, sel } from './selection.js?v=50';
-import { pushUndo, updateCursor } from './pen-path.js?v=50';
-import { lvAt } from './cards.js?v=50';
-import { drawWidget, wgClose, wgEdit, WGG } from './widgets.js?v=50';
-import { wgNotify } from './widgets-panel.js?v=50';
+import './clipboard.js?v=51';
+import { shared } from './shared.js?v=51';
+import { MAX_PICTURE_PAGES } from './settings.js?v=51';
+import { $, clamp, num, r2, randCode, store } from './helpers.js?v=51';
+import { cam, cleanLy, evX, evY, MAX_PAGES, onLayer, page, role } from './board-state.js?v=51';
+import { imgsChanged, lvKc } from './strokes.js?v=51';
+import { toWorld } from './view.js?v=51';
+import { clearSel, sel } from './selection.js?v=51';
+import { pushUndo, updateCursor } from './pen-path.js?v=51';
+import { lvAt } from './cards.js?v=51';
+import { drawWidget, wgClose, wgEdit, WGG } from './widgets.js?v=51';
+import { wgNotify } from './widgets-panel.js?v=51';
 import {
   cleanLive, drawLive, forStudents, liveEnd, liveShares, openLivePanel, refreshLivePanel,
-} from './shared-tab.js?v=50';
-import { closePops } from './toolbar.js?v=50';
-import { toast } from './pages.js?v=50';
-import { students } from './remarkable.js?v=50';
-import { pvWins } from './host.js?v=50';
-import { hostBroadcast } from './connection.js?v=50';
-import { sendImgs } from './students.js?v=50';
-import { pdfFiles, save } from './adding-files.js?v=50';
+} from './shared-tab.js?v=51';
+import { closePops } from './toolbar.js?v=51';
+import { toast } from './pages.js?v=51';
+import { students } from './remarkable.js?v=51';
+import { pvWins } from './host.js?v=51';
+import { hostBroadcast } from './connection.js?v=51';
+import { sendImgs } from './students.js?v=51';
+import { pdfFiles, save } from './adding-files.js?v=51';
 
 // ---------- pictures and PDF pages (the teacher adds them; everyone sees them) ----------
 // A picture is a window on the board (x, y, w, h). It can hold several pages (a PDF, or photos stacked together)

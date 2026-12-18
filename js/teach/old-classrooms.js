@@ -1,13 +1,13 @@
 // Classrooms made before this dashboard (kept in this browser), and small things
 // Part of the teacher's pages (js/teach): its modules run one after another, in a fixed order (see main.js).
 
-import { renderRecent } from './canvas-resources.js?v=50';
-import { $, ask, B, el, toast } from './core.js?v=50';
-import { readJson } from './folder.js?v=50';
-import { classrooms, normClass, renderList, saveClass } from './classrooms.js?v=50';
-import { refreshTodos } from './todos.js?v=50';
-import { canvasDir, newCanvas } from './canvases.js?v=50';
-import { saveBoard } from './skills-panel.js?v=50';
+import { renderRecent } from './canvas-resources.js?v=51';
+import { $, ask, B, el, toast } from './core.js?v=51';
+import { readJson } from './folder.js?v=51';
+import { classrooms, normClass, renderList, saveClass } from './classrooms.js?v=51';
+import { refreshTodos } from './todos.js?v=51';
+import { canvasDir, newCanvas } from './canvases.js?v=51';
+import { saveBoard } from './skills-panel.js?v=51';
 
 // ---------- classrooms made before this dashboard (kept in this browser) ----------
 function legacyCodes() {

@@ -1,28 +1,28 @@
 // The toolbar, and dragging it by its grip
 // Part of the whiteboard (js/board): its modules run one after another, in a fixed order (see main.js).
 
-import './shared-tab.js?v=50';
-import { shared } from './shared.js?v=50';
-import { COLORS, LOG, SIZE_NAMES, SIZES, TEACHER, TOOL_NAMES } from './settings.js?v=50';
-import { $, $$, clamp, el, store } from './helpers.js?v=50';
-import { cam, canChooseTools, inkFor, inks, me, rmT, role, tgt, viewLocked } from './board-state.js?v=50';
-import { framed, zoomAt } from './view.js?v=50';
-import { clearSel, flipSel, markSelBy } from './selection.js?v=50';
-import { clearMine, copyBtn, deleteSel, duplicateSel, pasteClip, updatePasteBtn } from './clipboard.js?v=50';
-import { imgCrop, imgTurn, openToc, picked, setCrop, zoomContent } from './pictures.js?v=50';
-import { pushUndo, redo, undo, updateCursor } from './pen-path.js?v=50';
-import { shapes, shCopy } from './shapes.js?v=50';
-import { placeText } from './text.js?v=50';
-import { closeText, updateTextBar } from './fill-boxes.js?v=50';
-import { cardMenuHide, regionTool } from './cards.js?v=50';
-import { buildSkillMenu, shNet, skillDrop } from './skill-check.js?v=50';
-import { exportPDF, exportPNG, savePictureToFiles } from './export.js?v=50';
-import { isStandalone, toast, toggleFullscreen, updateFsBtn } from './pages.js?v=50';
-import { rm } from './remarkable.js?v=50';
-import { clearBoard } from './students.js?v=50';
-import { imgChoosePages, save } from './adding-files.js?v=50';
-import { scheduleReport, student } from './student.js?v=50';
-import { studentPics } from './student-pictures.js?v=50';
+import './shared-tab.js?v=51';
+import { shared } from './shared.js?v=51';
+import { COLORS, LOG, SIZE_NAMES, SIZES, TEACHER, TOOL_NAMES } from './settings.js?v=51';
+import { $, $$, clamp, el, store } from './helpers.js?v=51';
+import { cam, canChooseTools, inkFor, inks, me, rmT, role, tgt, viewLocked } from './board-state.js?v=51';
+import { framed, zoomAt } from './view.js?v=51';
+import { clearSel, flipSel, markSelBy } from './selection.js?v=51';
+import { clearMine, copyBtn, deleteSel, duplicateSel, pasteClip, updatePasteBtn } from './clipboard.js?v=51';
+import { imgCrop, imgTurn, openToc, picked, setCrop, zoomContent } from './pictures.js?v=51';
+import { pushUndo, redo, undo, updateCursor } from './pen-path.js?v=51';
+import { shapes, shCopy } from './shapes.js?v=51';
+import { placeText } from './text.js?v=51';
+import { closeText, updateTextBar } from './fill-boxes.js?v=51';
+import { cardMenuHide, regionTool } from './cards.js?v=51';
+import { buildSkillMenu, shNet, skillDrop } from './skill-check.js?v=51';
+import { exportPDF, exportPNG, savePictureToFiles } from './export.js?v=51';
+import { isStandalone, toast, toggleFullscreen, updateFsBtn } from './pages.js?v=51';
+import { rm } from './remarkable.js?v=51';
+import { clearBoard } from './students.js?v=51';
+import { imgChoosePages, save } from './adding-files.js?v=51';
+import { scheduleReport, student } from './student.js?v=51';
+import { studentPics } from './student-pictures.js?v=51';
 
 // ---------- toolbar ----------
 export function buildToolbar() {

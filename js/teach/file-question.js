@@ -1,16 +1,16 @@
 // A question out of a file
 // Part of the teacher's pages (js/teach): its modules run one after another, in a fixed order (see main.js).
 
-import './previews.js?v=50';
-import { shared } from './shared.js?v=50';
-import { $, $$, ask, askText, B, el, elWith, toast } from './core.js?v=50';
-import { dirPath, writeFile } from './folder.js?v=50';
-import { freeName } from './skills-panel.js?v=50';
-import { dropItem, isStack, partsOf, R, resOfItem } from './libraries.js?v=50';
-import { tagsOf } from './tags.js?v=50';
-import { renderTagBar } from './tags-page.js?v=50';
-import { clipsOf, isClip } from './resources.js?v=50';
-import { urlPool } from './canvas-resources.js?v=50';
+import './previews.js?v=51';
+import { shared } from './shared.js?v=51';
+import { $, $$, ask, askText, B, el, elWith, toast } from './core.js?v=51';
+import { dirPath, writeFile } from './folder.js?v=51';
+import { freeName } from './skills-panel.js?v=51';
+import { dropItem, isStack, partsOf, R, resOfItem } from './libraries.js?v=51';
+import { tagsOf } from './tags.js?v=51';
+import { renderTagBar } from './tags-page.js?v=51';
+import { clipsOf, isClip } from './resources.js?v=51';
+import { urlPool } from './canvas-resources.js?v=51';
 
 // ---------- a question out of a file ----------
 // Box select or Free select in the preview: drag a box (or draw around) a question on a picture or a PDF page, and

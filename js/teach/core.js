@@ -1,7 +1,7 @@
 // Core: the board, small page helpers, dates, and messages
 // Part of the teacher's pages (js/teach): its modules run one after another, in a fixed order (see main.js).
 
-import { shared } from './shared.js?v=50';
+import { shared } from './shared.js?v=51';
 
 export const B = window.RTNBoard;
 if (!B) throw new Error('No whiteboard: the page is reloading.');   // js/board reloads the page itself when it is out of date

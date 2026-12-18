@@ -1,7 +1,7 @@
 // Core: what it needs, and small helpers
 // Part of the question maker (js/questions): its modules run one after another, in a fixed order (see main.js).
 
-import { shared } from './shared.js?v=50';
+import { shared } from './shared.js?v=51';
 
 export const M = window.MathKit, WG = window.RTNWidgets, G = WG && WG.graph;
 if (!M || !M.Editor) throw new Error('The question maker needs js/math/mathkit.js and js/math/mathedit.js first.');

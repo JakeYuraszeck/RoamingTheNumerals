@@ -3,28 +3,28 @@
 
 import {
   clearSel, sel, selBox, selHandles, selList, selPad, selRotHandle, selShapes, shMove,
-} from './selection.js?v=50';
-import { shared } from './shared.js?v=50';
-import { $, clamp, r2, randCode } from './helpers.js?v=50';
+} from './selection.js?v=51';
+import { shared } from './shared.js?v=51';
+import { $, clamp, r2, randCode } from './helpers.js?v=51';
 import {
   actor, cam, canChooseTools, canErase, curLayer, locks, page, role, shown, strokes,
-} from './board-state.js?v=50';
-import { anchorPlain, imgsChanged, mkStroke, placed, plain, plainLoose } from './strokes.js?v=50';
+} from './board-state.js?v=51';
+import { anchorPlain, imgsChanged, mkStroke, placed, plain, plainLoose } from './strokes.js?v=51';
 import {
   contentRect, images, imgApply, imgCrop, imgEl, imgNet, imgSnap, placePicBar, saveImages, scrollBars, wgCopy,
-} from './pictures.js?v=50';
-import { pushUndo } from './pen-path.js?v=50';
-import { cleanShape, shapes, shCopy } from './shapes.js?v=50';
-import { selText } from './fill-boxes.js?v=50';
-import { lvAt } from './cards.js?v=50';
-import { drawShapeSel, shapeBox, shApply, shNet } from './skill-check.js?v=50';
-import { eqsOf, isGraph } from './widgets.js?v=50';
-import { liveFrames } from './shared-tab.js?v=50';
-import { setTool } from './toolbar.js?v=50';
-import { toast } from './pages.js?v=50';
-import { rm } from './remarkable.js?v=50';
-import { save } from './adding-files.js?v=50';
-import { student } from './student.js?v=50';
+} from './pictures.js?v=51';
+import { pushUndo } from './pen-path.js?v=51';
+import { cleanShape, shapes, shCopy } from './shapes.js?v=51';
+import { selText } from './fill-boxes.js?v=51';
+import { lvAt } from './cards.js?v=51';
+import { drawShapeSel, shapeBox, shApply, shNet } from './skill-check.js?v=51';
+import { eqsOf, isGraph } from './widgets.js?v=51';
+import { liveFrames } from './shared-tab.js?v=51';
+import { setTool } from './toolbar.js?v=51';
+import { toast } from './pages.js?v=51';
+import { rm } from './remarkable.js?v=51';
+import { save } from './adding-files.js?v=51';
+import { student } from './student.js?v=51';
 
 // ---------- copy and paste ----------
 // Copies stay inside the classroom (writing, and for the teacher pictures with their writing). The system

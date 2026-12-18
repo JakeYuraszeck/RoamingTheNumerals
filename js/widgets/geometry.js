@@ -1,11 +1,11 @@
 // Where everything is on the graph (board units), sliders, and grid steps
 // Part of the widgets (js/widgets): its modules run one after another, in a fixed order (see main.js).
 
-import { DH, listGeom, MC, TB } from './list.js?v=50';
-import { clamp, M, UI } from './core.js?v=50';
-import { ES, NAME } from './state.js?v=50';
-import { canOf, locOf, rt } from './derived.js?v=50';
-import { barButtons } from './draw.js?v=50';
+import { DH, listGeom, MC, TB } from './list.js?v=51';
+import { clamp, M, UI } from './core.js?v=51';
+import { ES, NAME } from './state.js?v=51';
+import { canOf, locOf, rt } from './derived.js?v=51';
+import { barButtons } from './draw.js?v=51';
 
 // ---------- where everything is on the graph (board units) ----------
 // The graph's own rectangle is the top bar and the grid. The list, when it's under the grid, hangs below that,

@@ -1,10 +1,10 @@
 // A math box: typed like the calculator and the graph, drawn on a little canvas
 // Part of the question maker (js/questions): its modules run one after another, in a fixed order (see main.js).
 
-import './variables.js?v=50';
-import { shared } from './shared.js?v=50';
-import { dpr, el, INK, M, MAG } from './core.js?v=50';
-import { cleanRuns } from './storage.js?v=50';
+import './variables.js?v=51';
+import { shared } from './shared.js?v=51';
+import { dpr, el, INK, M, MAG } from './core.js?v=51';
+import { cleanRuns } from './storage.js?v=51';
 
 // ---------- a math box: typed like the calculator and the graph, drawn on a little canvas ----------
 // A $ key that just left a math box: the same press can also arrive as typing, which mustn't start another.

@@ -1,24 +1,24 @@
 // Widgets on the board: graphs, calculators and more (js/widgets knows each kind)
 // Part of the whiteboard (js/board): its modules run one after another, in a fixed order (see main.js).
 
-import './skill-check.js?v=50';
-import { shared } from './shared.js?v=50';
-import { PAGE_H, PAGE_W, TEACHER } from './settings.js?v=50';
-import { $, clamp, el, r2, randCode } from './helpers.js?v=50';
-import { cam, curLayer, evX, evY, locks, me, onLayer, page, role } from './board-state.js?v=50';
-import { imgsChanged } from './strokes.js?v=50';
-import { toWorld } from './view.js?v=50';
-import { clearSel } from './selection.js?v=50';
-import { borderOf, images, imgNet, imgSnap, nextBorder, saveImages, SRC_RE, stampLv } from './pictures.js?v=50';
-import { pushUndo } from './pen-path.js?v=50';
-import { closeText, fillClose, fillEdit } from './fill-boxes.js?v=50';
-import { wgLoc, wgNotify, wgPanelGeom, wgPanelReveal, wgSetCur } from './widgets-panel.js?v=50';
-import { closePops, setTool } from './toolbar.js?v=50';
-import { toast } from './pages.js?v=50';
-import { hostBroadcast } from './connection.js?v=50';
-import { visibleArea, visibleView } from './students.js?v=50';
-import { save } from './adding-files.js?v=50';
-import { send, student } from './student.js?v=50';
+import './skill-check.js?v=51';
+import { shared } from './shared.js?v=51';
+import { PAGE_H, PAGE_W, TEACHER } from './settings.js?v=51';
+import { $, clamp, el, r2, randCode } from './helpers.js?v=51';
+import { cam, curLayer, evX, evY, locks, me, onLayer, page, role } from './board-state.js?v=51';
+import { imgsChanged } from './strokes.js?v=51';
+import { toWorld } from './view.js?v=51';
+import { clearSel } from './selection.js?v=51';
+import { borderOf, images, imgNet, imgSnap, nextBorder, saveImages, SRC_RE, stampLv } from './pictures.js?v=51';
+import { pushUndo } from './pen-path.js?v=51';
+import { closeText, fillClose, fillEdit } from './fill-boxes.js?v=51';
+import { wgLoc, wgNotify, wgPanelGeom, wgPanelReveal, wgSetCur } from './widgets-panel.js?v=51';
+import { closePops, setTool } from './toolbar.js?v=51';
+import { toast } from './pages.js?v=51';
+import { hostBroadcast } from './connection.js?v=51';
+import { visibleArea, visibleView } from './students.js?v=51';
+import { save } from './adding-files.js?v=51';
+import { send, student } from './student.js?v=51';
 
 // ---------- widgets: things to play with on the board (js/widgets knows each kind) ----------
 // A widget sits on the board like a picture. With the window tool, its top bar moves it (the teacher's; a

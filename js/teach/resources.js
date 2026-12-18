@@ -1,20 +1,20 @@
 // Resources: the stations
 // Part of the teacher's pages (js/teach): its modules run one after another, in a fixed order (see main.js).
 
-import { mountLib, renderResources, RES_TYPE } from './library-view.js?v=50';
-import { shared } from './shared.js?v=50';
-import { $, ask, B, el, elWith, toast, whenText } from './core.js?v=50';
-import { writeFile } from './folder.js?v=50';
-import { classrooms, MAIN, nameOf, saveSoon } from './classrooms.js?v=50';
-import { freeName } from './skills-panel.js?v=50';
+import { mountLib, renderResources, RES_TYPE } from './library-view.js?v=51';
+import { shared } from './shared.js?v=51';
+import { $, ask, B, el, elWith, toast, whenText } from './core.js?v=51';
+import { writeFile } from './folder.js?v=51';
+import { classrooms, MAIN, nameOf, saveSoon } from './classrooms.js?v=51';
+import { freeName } from './skills-panel.js?v=51';
 import {
   byName, classLib, isPdfName, isStack, libByKey, partDir, partsOf, R, resOfItem, setItemResource, setParts,
-} from './libraries.js?v=50';
-import { dropThumb, openPreview, placeOf, thumbInto } from './previews.js?v=50';
-import { qMode, renameItem, showClip } from './file-question.js?v=50';
-import { tagsOf } from './tags.js?v=50';
-import { libMatches } from './tags-page.js?v=50';
-import { drawResCanvases, moreMenu, urlPool } from './canvas-resources.js?v=50';
+} from './libraries.js?v=51';
+import { dropThumb, openPreview, placeOf, thumbInto } from './previews.js?v=51';
+import { qMode, renameItem, showClip } from './file-question.js?v=51';
+import { tagsOf } from './tags.js?v=51';
+import { libMatches } from './tags-page.js?v=51';
+import { drawResCanvases, moreMenu, urlPool } from './canvas-resources.js?v=51';
 
 // ---------- Resources: three stations ----------
 // Canvas files: every file from every classroom. Your resources: the folders of resources (drag files in). Work

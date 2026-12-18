@@ -1,30 +1,30 @@
 // Start: which screen to show, and window.RTNBoard for the other scripts
 // Part of the whiteboard (js/board): its modules run one after another, in a fixed order (see main.js).
 
-import { showJoin, showNoRoom } from './student-pictures.js?v=50';
-import { shared } from './shared.js?v=50';
+import { showJoin, showNoRoom } from './student-pictures.js?v=51';
+import { shared } from './shared.js?v=51';
 import {
   BUILD, COLOR_SET, COLORS, DEFAULT_PAPER, PAPER, SIZE_NAMES, STUDENT_TOOL_NAMES, STUDENT_TOOLS,
-} from './settings.js?v=50';
-import { $$, clamp, cleanCode, randCode, TEACH_PAGE } from './helpers.js?v=50';
-import { page, tgt } from './board-state.js?v=50';
-import { imgsChanged, srcKey } from './strokes.js?v=50';
-import { toWorld } from './view.js?v=50';
-import { dropEls, images, imgNet, saveImages, wgCopy } from './pictures.js?v=50';
-import { endCapture, startCapture } from './snip.js?v=50';
-import { skillDrop, skillPend } from './skill-check.js?v=50';
-import { isGraph, placeWgEdit, qAdd, wgAdd, wgChanged, wgEdit, wgFromSaved, wgReplace } from './widgets.js?v=50';
-import { wgLoc, wgNotify, wgSliderWin, wirePanelCanvas } from './widgets-panel.js?v=50';
-import { placeToolbar, setTool, updateToolbar } from './toolbar.js?v=50';
-import { imagesPdf } from './export.js?v=50';
-import { rmFit, students } from './remarkable.js?v=50';
-import { startHost, stuPicsAllowed } from './host.js?v=50';
-import { hostBroadcast, hostNet, hostSendTo } from './connection.js?v=50';
-import { setFollow, syncFollowers } from './students.js?v=50';
-import { convertHeic, doSave, insertFiles, isHeic, pdfCover, pdfPage, save } from './adding-files.js?v=50';
-import { refreshPanel } from './teacher-panel.js?v=50';
-import { studentNet } from './student.js?v=50';
-import { studentLink } from './board-html.js?v=50';
+} from './settings.js?v=51';
+import { $$, clamp, cleanCode, randCode, TEACH_PAGE } from './helpers.js?v=51';
+import { page, tgt } from './board-state.js?v=51';
+import { imgsChanged, srcKey } from './strokes.js?v=51';
+import { toWorld } from './view.js?v=51';
+import { dropEls, images, imgNet, saveImages, wgCopy } from './pictures.js?v=51';
+import { endCapture, startCapture } from './snip.js?v=51';
+import { skillDrop, skillPend } from './skill-check.js?v=51';
+import { isGraph, placeWgEdit, qAdd, wgAdd, wgChanged, wgEdit, wgFromSaved, wgReplace } from './widgets.js?v=51';
+import { wgLoc, wgNotify, wgSliderWin, wirePanelCanvas } from './widgets-panel.js?v=51';
+import { placeToolbar, setTool, updateToolbar } from './toolbar.js?v=51';
+import { imagesPdf } from './export.js?v=51';
+import { rmFit, students } from './remarkable.js?v=51';
+import { startHost, stuPicsAllowed } from './host.js?v=51';
+import { hostBroadcast, hostNet, hostSendTo } from './connection.js?v=51';
+import { setFollow, syncFollowers } from './students.js?v=51';
+import { convertHeic, doSave, insertFiles, isHeic, pdfCover, pdfPage, save } from './adding-files.js?v=51';
+import { refreshPanel } from './teacher-panel.js?v=51';
+import { studentNet } from './student.js?v=51';
+import { studentLink } from './board-html.js?v=51';
 
 if (TEACH_PAGE) {
   window.RTNBoard = {

@@ -1,20 +1,20 @@
 // Canvases (whiteboards), and opening one on the board
 // Part of the teacher's pages (js/teach): its modules run one after another, in a fixed order (see main.js).
 
-import './subpages.js?v=50';
-import { shared } from './shared.js?v=50';
-import { $, B, dateText, el, params, whenText } from './core.js?v=50';
-import { dirIn, dirPath, listDir, readJson, writeJson } from './folder.js?v=50';
+import './subpages.js?v=51';
+import { shared } from './shared.js?v=51';
+import { $, B, dateText, el, params, whenText } from './core.js?v=51';
+import { dirIn, dirPath, listDir, readJson, writeJson } from './folder.js?v=51';
 import {
   classPrefs, classrooms, factStats, MAIN, nameOf, recordFact, saveClass, saveSoon,
-} from './classrooms.js?v=50';
-import { buildPanels } from './board-panels.js?v=50';
-import { canvasChecks, skillsOf } from './skill-checks.js?v=50';
-import { loadPictures, renderSkillPanel, saveBoard, saveUpload, skillPanel } from './skills-panel.js?v=50';
-import { classLib, partFile, partsOf, R, sameFrom, setPick, splitRef, syncClassLib } from './libraries.js?v=50';
-import { renderCanvasFiles } from './resources.js?v=50';
-import { canvasToRes } from './canvas-resources.js?v=50';
-import { setUrl } from './old-classrooms.js?v=50';
+} from './classrooms.js?v=51';
+import { buildPanels } from './board-panels.js?v=51';
+import { canvasChecks, skillsOf } from './skill-checks.js?v=51';
+import { loadPictures, renderSkillPanel, saveBoard, saveUpload, skillPanel } from './skills-panel.js?v=51';
+import { classLib, partFile, partsOf, R, sameFrom, setPick, splitRef, syncClassLib } from './libraries.js?v=51';
+import { renderCanvasFiles } from './resources.js?v=51';
+import { canvasToRes } from './canvas-resources.js?v=51';
+import { setUrl } from './old-classrooms.js?v=51';
 
 // ---------- canvases ----------
 export const canvasDir = (code, id) => dirPath('classrooms', code, 'canvases', id);

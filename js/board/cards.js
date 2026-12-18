@@ -1,27 +1,27 @@
 // Hidden writing (covers) and cards
 // Part of the whiteboard (js/board): its modules run one after another, in a fixed order (see main.js).
 
-import { drawTT } from './times-tables.js?v=50';
-import { shared } from './shared.js?v=50';
-import { PAGE_H, PAGE_W, TEACHER } from './settings.js?v=50';
-import { $, $$, clamp, el, now, num, numArr, r2, randCode, store } from './helpers.js?v=50';
+import { drawTT } from './times-tables.js?v=51';
+import { shared } from './shared.js?v=51';
+import { PAGE_H, PAGE_W, TEACHER } from './settings.js?v=51';
+import { $, $$, clamp, el, now, num, numArr, r2, randCode, store } from './helpers.js?v=51';
 import {
   cam, locks, lyCount, lyOf, MAX_PAGES, me, page, paperOf, rmT, role, strokes, tgt,
-} from './board-state.js?v=50';
-import { cleanKey, cleanRect, imgsChanged, listKeys, mkStroke, placed, plain } from './strokes.js?v=50';
-import { KRAFT, onKraft } from './view.js?v=50';
-import { drawPaper, drawStrokes, inkOf } from './layers.js?v=50';
-import { clearSel } from './selection.js?v=50';
-import { drawImage, dropEls, images, imgNet, inBox, wgCopy } from './pictures.js?v=50';
-import { cleanShape, drawShape, shapes, shCopy } from './shapes.js?v=50';
-import { shapeBox, shNet } from './skill-check.js?v=50';
-import { imReach, isGraph } from './widgets.js?v=50';
-import { setTool } from './toolbar.js?v=50';
-import { toast } from './pages.js?v=50';
-import { rm } from './remarkable.js?v=50';
-import { hostBroadcast } from './connection.js?v=50';
-import { save } from './adding-files.js?v=50';
-import { send, student } from './student.js?v=50';
+} from './board-state.js?v=51';
+import { cleanKey, cleanRect, imgsChanged, listKeys, mkStroke, placed, plain } from './strokes.js?v=51';
+import { KRAFT, onKraft } from './view.js?v=51';
+import { drawPaper, drawStrokes, inkOf } from './layers.js?v=51';
+import { clearSel } from './selection.js?v=51';
+import { drawImage, dropEls, images, imgNet, inBox, wgCopy } from './pictures.js?v=51';
+import { cleanShape, drawShape, shapes, shCopy } from './shapes.js?v=51';
+import { shapeBox, shNet } from './skill-check.js?v=51';
+import { imReach, isGraph } from './widgets.js?v=51';
+import { setTool } from './toolbar.js?v=51';
+import { toast } from './pages.js?v=51';
+import { rm } from './remarkable.js?v=51';
+import { hostBroadcast } from './connection.js?v=51';
+import { save } from './adding-files.js?v=51';
+import { send, student } from './student.js?v=51';
 
 // ---------- hidden writing (covers) and cards ----------
 // A cover starts as an area marked out with a box or a free loop (Box / Free form, in Tools). It hides what is under

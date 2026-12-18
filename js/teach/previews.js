@@ -1,16 +1,16 @@
 // Previews of files
 // Part of the teacher's pages (js/teach): its modules run one after another, in a fixed order (see main.js).
 
-import { isPdfName, isStack, partsOf, R } from './libraries.js?v=50';
-import { shared } from './shared.js?v=50';
-import { $, B, el, sizeText, toast } from './core.js?v=50';
-import { writeFile } from './folder.js?v=50';
-import { classrooms, nameOf } from './classrooms.js?v=50';
-import { layoutPanels, narrow } from './board-panels.js?v=50';
-import { drawBody, qSide } from './file-question.js?v=50';
-import { renderTagBar } from './tags-page.js?v=50';
-import { isClip } from './resources.js?v=50';
-import { urlPool } from './canvas-resources.js?v=50';
+import { isPdfName, isStack, partsOf, R } from './libraries.js?v=51';
+import { shared } from './shared.js?v=51';
+import { $, B, el, sizeText, toast } from './core.js?v=51';
+import { writeFile } from './folder.js?v=51';
+import { classrooms, nameOf } from './classrooms.js?v=51';
+import { layoutPanels, narrow } from './board-panels.js?v=51';
+import { drawBody, qSide } from './file-question.js?v=51';
+import { renderTagBar } from './tags-page.js?v=51';
+import { isClip } from './resources.js?v=51';
+import { urlPool } from './canvas-resources.js?v=51';
 
 // ---------- previews ----------
 // A picture is its own preview; a PDF's is a picture of its first page, made once and kept beside the library.

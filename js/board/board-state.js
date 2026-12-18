@@ -1,12 +1,12 @@
 // The board's state, shared by teacher and student
 // Part of the whiteboard (js/board): its modules run one after another, in a fixed order (see main.js).
 
-import { clamp, num } from './helpers.js?v=50';
-import { shared } from './shared.js?v=50';
-import { COLORS, DEFAULT_PAPER, PAGE_H, PAGE_W, PAPER } from './settings.js?v=50';
-import { images } from './pictures.js?v=50';
-import { lvOf } from './cards.js?v=50';
-import { student } from './student.js?v=50';
+import { clamp, num } from './helpers.js?v=51';
+import { shared } from './shared.js?v=51';
+import { COLORS, DEFAULT_PAPER, PAGE_H, PAGE_W, PAPER } from './settings.js?v=51';
+import { images } from './pictures.js?v=51';
+import { lvOf } from './cards.js?v=51';
+import { student } from './student.js?v=51';
 
 // ---------- board state (shared by teacher and student) ----------
 export const role = { host: false, sid: 'T', preview: false };

@@ -30,4 +30,4 @@
 //   draw.js
 //   hit.js
 //   changes.js
-import './changes.js?v=50';
+import './changes.js?v=51';

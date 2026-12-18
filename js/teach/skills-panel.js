@@ -4,14 +4,14 @@
 import {
   canvasChecks, checkCard, checkEditor, checkList, countSteps, dayText, KINDS, skillSaves, skillSets, skillsOf,
   toTag,
-} from './skill-checks.js?v=50';
-import { shared } from './shared.js?v=50';
-import { $, B, el } from './core.js?v=50';
-import { dirIn, exists, listDir, readJson, writeFile, writeJson } from './folder.js?v=50';
-import { classrooms, nameOf, saveClass } from './classrooms.js?v=50';
-import { clampN, openCanvas } from './canvases.js?v=50';
-import { R } from './libraries.js?v=50';
-import { tagKey } from './tags.js?v=50';
+} from './skill-checks.js?v=51';
+import { shared } from './shared.js?v=51';
+import { $, B, el } from './core.js?v=51';
+import { dirIn, exists, listDir, readJson, writeFile, writeJson } from './folder.js?v=51';
+import { classrooms, nameOf, saveClass } from './classrooms.js?v=51';
+import { clampN, openCanvas } from './canvases.js?v=51';
+import { R } from './libraries.js?v=51';
+import { tagKey } from './tags.js?v=51';
 
 // ---------- skills: one panel for a classroom's page (all its problems) and a canvas's page (that canvas's) ----------
 // Both pages draw this same panel, so they have the same filters and the same insights, and a change to how the

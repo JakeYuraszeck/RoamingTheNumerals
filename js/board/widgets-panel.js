@@ -3,14 +3,14 @@
 
 import {
   eqsOf, isEqs, isGraph, placeWgEdit, slwOf, wgChanged, wgClose, wgEd, wgEdit, WGG, wgListAct,
-} from './widgets.js?v=50';
-import { shared } from './shared.js?v=50';
-import { PAGE_H, PAGE_W } from './settings.js?v=50';
-import { clamp, r2, randCode } from './helpers.js?v=50';
-import { role, strokes } from './board-state.js?v=50';
-import { imgsChanged, listKeys } from './strokes.js?v=50';
-import { drawStrokes } from './layers.js?v=50';
-import { images, imgNet, nextBorder, saveImages } from './pictures.js?v=50';
+} from './widgets.js?v=51';
+import { shared } from './shared.js?v=51';
+import { PAGE_H, PAGE_W } from './settings.js?v=51';
+import { clamp, r2, randCode } from './helpers.js?v=51';
+import { role, strokes } from './board-state.js?v=51';
+import { imgsChanged, listKeys } from './strokes.js?v=51';
+import { drawStrokes } from './layers.js?v=51';
+import { images, imgNet, nextBorder, saveImages } from './pictures.js?v=51';
 
 // ---- the teacher's Widgets panel: the graph picked, its settings, and its list when it lives there ----
 // The panel follows the widget the teacher picked with the window tool (or last worked).

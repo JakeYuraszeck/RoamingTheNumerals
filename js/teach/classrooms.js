@@ -1,21 +1,21 @@
 // Classrooms: the list, each one's page, and its link code
 // Part of the teacher's pages (js/teach): its modules run one after another, in a fixed order (see main.js).
 
-import { cleanName, data, dirPath, listDir, readJson, showName, writeJson } from './folder.js?v=50';
-import { shared } from './shared.js?v=50';
-import { $, B, el, toast, whenText } from './core.js?v=50';
-import { refreshTodos } from './todos.js?v=50';
-import { hwBadge, hwWaiting } from './subpages.js?v=50';
-import { renderCanvases } from './canvases.js?v=50';
-import { renderSettings } from './classroom-settings.js?v=50';
-import { renderTraits } from './traits.js?v=50';
-import { refreshIdeas } from './ideas.js?v=50';
-import { isoDay } from './skill-checks.js?v=50';
-import { renderSkills } from './skills-panel.js?v=50';
-import { cleanTag } from './tags.js?v=50';
-import { renderClassFiles, renderClassRes, renderStationsSoon } from './resources.js?v=50';
-import { continueClass, copyLink, moreMenu } from './canvas-resources.js?v=50';
-import { setUrl } from './old-classrooms.js?v=50';
+import { cleanName, data, dirPath, listDir, readJson, showName, writeJson } from './folder.js?v=51';
+import { shared } from './shared.js?v=51';
+import { $, B, el, toast, whenText } from './core.js?v=51';
+import { refreshTodos } from './todos.js?v=51';
+import { hwBadge, hwWaiting } from './subpages.js?v=51';
+import { renderCanvases } from './canvases.js?v=51';
+import { renderSettings } from './classroom-settings.js?v=51';
+import { renderTraits } from './traits.js?v=51';
+import { refreshIdeas } from './ideas.js?v=51';
+import { isoDay } from './skill-checks.js?v=51';
+import { renderSkills } from './skills-panel.js?v=51';
+import { cleanTag } from './tags.js?v=51';
+import { renderClassFiles, renderClassRes, renderStationsSoon } from './resources.js?v=51';
+import { continueClass, copyLink, moreMenu } from './canvas-resources.js?v=51';
+import { setUrl } from './old-classrooms.js?v=51';
 
 // ---------- classrooms ----------
 export const classrooms = new Map();          // code -> classroom.json contents

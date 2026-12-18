@@ -1,31 +1,31 @@
 // The teacher's side: previews of a student's screen, starting the classroom, students joining
 // Part of the whiteboard (js/board): its modules run one after another, in a fixed order (see main.js).
 
-import { rm, rmClaim, rmConnect, students, updateRmMenu } from './remarkable.js?v=50';
-import { shared } from './shared.js?v=50';
+import { rm, rmClaim, rmConnect, students, updateRmMenu } from './remarkable.js?v=51';
+import { shared } from './shared.js?v=51';
 import {
   BOX_COLORS, COLOR_SET, COLORS, LOG, MAX_Z, MIN_Z, PAPER, PICKABLE, PREFIX, STUDENT_TOOLS,
-} from './settings.js?v=50';
-import { $, clamp, cleanCode, cleanName, num, store } from './helpers.js?v=50';
+} from './settings.js?v=51';
+import { $, clamp, cleanCode, cleanName, num, store } from './helpers.js?v=51';
 import {
   cam, cleanLys, cleanPaper, inks, lasers, lyCount, MAX_PAGES, me, page, rmT, role, strokes,
-} from './board-state.js?v=50';
-import { imgsChanged, mkStroke } from './strokes.js?v=50';
-import { buildLayers, fillLys } from './layers.js?v=50';
-import { peerSel } from './selection.js?v=50';
-import { images, mkImage } from './pictures.js?v=50';
-import { cleanShape, SH_KINDS, shapes } from './shapes.js?v=50';
-import { buildTextBar } from './fill-boxes.js?v=50';
-import { cards, cleanCard, cleanCover, covers } from './cards.js?v=50';
-import { buildLivePanel } from './shared-tab.js?v=50';
-import { closePops, tbPos } from './toolbar.js?v=50';
-import { buildPaperMenu, fatal, otherTabOpen, rtcBroken, setStatus, toast } from './pages.js?v=50';
-import { startApp } from './startup.js?v=50';
-import { lesson, lsRender, tmApply, tmRender } from './time.js?v=50';
-import { hostBroadcast, hostNetCheck, hostSendTo, onHostData, showSig, sigOf } from './connection.js?v=50';
-import { buildReview, placeAtMyView, sendView, updateShareBanner } from './students.js?v=50';
-import { doSave, save } from './adding-files.js?v=50';
-import { buildPanel, goBack, refreshPanel } from './teacher-panel.js?v=50';
+} from './board-state.js?v=51';
+import { imgsChanged, mkStroke } from './strokes.js?v=51';
+import { buildLayers, fillLys } from './layers.js?v=51';
+import { peerSel } from './selection.js?v=51';
+import { images, mkImage } from './pictures.js?v=51';
+import { cleanShape, SH_KINDS, shapes } from './shapes.js?v=51';
+import { buildTextBar } from './fill-boxes.js?v=51';
+import { cards, cleanCard, cleanCover, covers } from './cards.js?v=51';
+import { buildLivePanel } from './shared-tab.js?v=51';
+import { closePops, tbPos } from './toolbar.js?v=51';
+import { buildPaperMenu, fatal, otherTabOpen, rtcBroken, setStatus, toast } from './pages.js?v=51';
+import { startApp } from './startup.js?v=51';
+import { lesson, lsRender, tmApply, tmRender } from './time.js?v=51';
+import { hostBroadcast, hostNetCheck, hostSendTo, onHostData, showSig, sigOf } from './connection.js?v=51';
+import { buildReview, placeAtMyView, sendView, updateShareBanner } from './students.js?v=51';
+import { doSave, save } from './adding-files.js?v=51';
+import { buildPanel, goBack, refreshPanel } from './teacher-panel.js?v=51';
 
 // The teacher's own window on a student's view (the eye on their card in the Students panel): joins like a student,
 // is let in by itself, never listed or saved, and can't write. It copies that student: their tools, and exactly the

@@ -1,8 +1,8 @@
 // What's worked out from the state (kept per widget, never sent)
 // Part of the widgets (js/widgets): its modules run one after another, in a fixed order (see main.js).
 
-import { texts } from './state.js?v=50';
-import { M } from './core.js?v=50';
+import { texts } from './state.js?v=51';
+import { M } from './core.js?v=51';
 
 // ---------- what's worked out from the state (kept per widget, never sent) ----------
 const rts = new Map();

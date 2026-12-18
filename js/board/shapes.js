@@ -1,15 +1,15 @@
 // Math shapes: coordinate axes, circles and polygons
 // Part of the whiteboard (js/board): its modules run one after another, in a fixed order (see main.js).
 
-import './pen-path.js?v=50';
-import { shared } from './shared.js?v=50';
-import { COLOR_SET, COLORS, PAPER } from './settings.js?v=50';
-import { clamp, num, numArr, r2, randCode } from './helpers.js?v=50';
-import { cleanLy, MAX_PAGES, page, paperOf } from './board-state.js?v=50';
-import { cleanKey, lvKc } from './strokes.js?v=50';
-import { r4 } from './pictures.js?v=50';
-import { TEXT_FONT, textLines } from './text.js?v=50';
-import { drawFill } from './fill-boxes.js?v=50';
+import './pen-path.js?v=51';
+import { shared } from './shared.js?v=51';
+import { COLOR_SET, COLORS, PAPER } from './settings.js?v=51';
+import { clamp, num, numArr, r2, randCode } from './helpers.js?v=51';
+import { cleanLy, MAX_PAGES, page, paperOf } from './board-state.js?v=51';
+import { cleanKey, lvKc } from './strokes.js?v=51';
+import { r4 } from './pictures.js?v=51';
+import { TEXT_FONT, textLines } from './text.js?v=51';
+import { drawFill } from './fill-boxes.js?v=51';
 
 // ---------- math shapes: coordinate axes, circles and polygons (the teacher makes them; everyone sees them) ----------
 // They stay editable: with the select tool, tap one, then drag its handles (or drag it to move it). Everything goes

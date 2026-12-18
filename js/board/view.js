@@ -1,30 +1,30 @@
 // The camera, drawing the board, and the mini map
 // Part of the whiteboard (js/board): its modules run one after another, in a fixed order (see main.js).
 
-import { placed } from './strokes.js?v=50';
-import { shared } from './shared.js?v=50';
-import { MAX_Z, MIN_Z, PAGE_H, PAGE_W } from './settings.js?v=50';
-import { $, clamp, now } from './helpers.js?v=50';
-import { cam, curLayer, lasers, lyCount, page, paperOf, role } from './board-state.js?v=50';
+import { placed } from './strokes.js?v=51';
+import { shared } from './shared.js?v=51';
+import { MAX_Z, MIN_Z, PAGE_H, PAGE_W } from './settings.js?v=51';
+import { $, clamp, now } from './helpers.js?v=51';
+import { cam, curLayer, lasers, lyCount, page, paperOf, role } from './board-state.js?v=51';
 import {
   clipSheet, drawBoard, drawEraserRings, drawHover, drawLasers, drawLayerCards, drawPaper, drawPointer, lyOpen,
   pruneLasers, toggleLayers,
-} from './layers.js?v=50';
-import { drawPtrs, flushOut } from './pointer.js?v=50';
-import { drawPeerSel, selShare } from './selection.js?v=50';
-import { drawSelection } from './clipboard.js?v=50';
-import { placeText } from './text.js?v=50';
-import { fillEdit, placeFill } from './fill-boxes.js?v=50';
-import { placeTTCtl } from './times-tables.js?v=50';
-import { cardMenu, placeCardMenu, placeCoverBtns } from './cards.js?v=50';
-import { drawDraft, drawSnip, placeSkillMenu, skillPend } from './skill-check.js?v=50';
-import { placeWgEdit, wgEdit } from './widgets.js?v=50';
-import { drawWgPanel, wgCurCheck } from './widgets-panel.js?v=50';
-import { placeToolbar } from './toolbar.js?v=50';
-import { drawRmFrame, placeRmCursor, rm, rmFit } from './remarkable.js?v=50';
-import { boxList, drawBoxes, drawReview, syncFollowers } from './students.js?v=50';
-import { save } from './adding-files.js?v=50';
-import { applyView, scheduleReport, student } from './student.js?v=50';
+} from './layers.js?v=51';
+import { drawPtrs, flushOut } from './pointer.js?v=51';
+import { drawPeerSel, selShare } from './selection.js?v=51';
+import { drawSelection } from './clipboard.js?v=51';
+import { placeText } from './text.js?v=51';
+import { fillEdit, placeFill } from './fill-boxes.js?v=51';
+import { placeTTCtl } from './times-tables.js?v=51';
+import { cardMenu, placeCardMenu, placeCoverBtns } from './cards.js?v=51';
+import { drawDraft, drawSnip, placeSkillMenu, skillPend } from './skill-check.js?v=51';
+import { placeWgEdit, wgEdit } from './widgets.js?v=51';
+import { drawWgPanel, wgCurCheck } from './widgets-panel.js?v=51';
+import { placeToolbar } from './toolbar.js?v=51';
+import { drawRmFrame, placeRmCursor, rm, rmFit } from './remarkable.js?v=51';
+import { boxList, drawBoxes, drawReview, syncFollowers } from './students.js?v=51';
+import { save } from './adding-files.js?v=51';
+import { applyView, scheduleReport, student } from './student.js?v=51';
 
 // ---------- camera ----------
 export const toWorld = (sx, sy) => [sx / cam.z + cam.x, sy / cam.z + cam.y];

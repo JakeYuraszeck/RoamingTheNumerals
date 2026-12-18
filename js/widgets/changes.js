@@ -1,18 +1,18 @@
 // Changes (each changes im.wg.st; js/board shares them), and window.RTNWidgets
 // Part of the widgets (js/widgets): its modules run one after another, in a fixed order (see main.js).
 
-import { drawEqs, eqsGeom, hit, hitEqs, onGrid, titleRect } from './hit.js?v=50';
-import { clamp, COLORS, M, THICK } from './core.js?v=50';
-import { blockEnd, clean, EFS, ES, LW, make, NAME, newSizes, NFS, PFS, texts, tidy, walk } from './state.js?v=50';
-import { forget, hooks, locOf, rt } from './derived.js?v=50';
+import { drawEqs, eqsGeom, hit, hitEqs, onGrid, titleRect } from './hit.js?v=51';
+import { clamp, COLORS, M, THICK } from './core.js?v=51';
+import { blockEnd, clean, EFS, ES, LW, make, NAME, newSizes, NFS, PFS, texts, tidy, walk } from './state.js?v=51';
+import { forget, hooks, locOf, rt } from './derived.js?v=51';
 import {
   drawList, dropAt, hitList, listBoxRect, listEditRect, listGeom, listMax, listReveal, listSlFrac, moveTo,
   slideRow, TB,
-} from './list.js?v=50';
-import { covers, extent, frame, geom, gx2m, gy2m, mx2g, my2g, numText, slRange, slValue } from './geometry.js?v=50';
-import { dropPins, focus, hoverAt, prunePins, togglePin } from './points.js?v=50';
-import { labelBounds, labelBox, labelSize } from './labels.js?v=50';
-import { draw } from './draw.js?v=50';
+} from './list.js?v=51';
+import { covers, extent, frame, geom, gx2m, gy2m, mx2g, my2g, numText, slRange, slValue } from './geometry.js?v=51';
+import { dropPins, focus, hoverAt, prunePins, togglePin } from './points.js?v=51';
+import { labelBounds, labelBox, labelSize } from './labels.js?v=51';
+import { draw } from './draw.js?v=51';
 
 // ---------- changes (each changes im.wg.st; js/board shares them) ----------
 const newId = () => 'e' + Date.now().toString(36).slice(-5) + Math.floor(Math.random() * 1296).toString(36);

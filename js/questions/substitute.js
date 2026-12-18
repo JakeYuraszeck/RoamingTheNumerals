@@ -1,8 +1,8 @@
 // Putting values into math
 // Part of the question maker (js/questions): its modules run one after another, in a fixed order (see main.js).
 
-import { isReal, numVal, R0, R1, vadd, val, vdiv, vfact, vfn, vmul, vneg, vpow, vsub } from './exact.js?v=50';
-import { asMath } from './variables.js?v=50';
+import { isReal, numVal, R0, R1, vadd, val, vdiv, vfact, vfn, vmul, vneg, vpow, vsub } from './exact.js?v=51';
+import { asMath } from './variables.js?v=51';
 
 // ---------- putting values into math ----------
 // MathKit reads the math into a tree; the letters that are variables get their values, then (for a graph's lines,

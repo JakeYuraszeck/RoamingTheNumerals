@@ -1,23 +1,23 @@
 // The teacher (host) begins here: the students, and the reMarkable pen (teacher only)
 // Part of the whiteboard (js/board): its modules run one after another, in a fixed order (see main.js).
 
-import './time.js?v=50';
-import { shared } from './shared.js?v=50';
-import { LOG, MAX_Z, MIN_Z, RM_ASPECT, RM_PORT } from './settings.js?v=50';
-import { $, clamp, num, r2, randCode, store } from './helpers.js?v=50';
-import { cam, rmT, role } from './board-state.js?v=50';
-import { nat, natW, setPts } from './strokes.js?v=50';
-import { setCam, toWorld } from './view.js?v=50';
-import { toggleLayers } from './layers.js?v=50';
-import { flushOut, PEN } from './pointer.js?v=50';
-import { sendRepts } from './selection.js?v=50';
-import { toolDown, toolMove, toolUp } from './pen-path.js?v=50';
-import { snapPt } from './shapes.js?v=50';
-import { closePops, placeToolbar, updateToolbar } from './toolbar.js?v=50';
-import { dupTab, toast } from './pages.js?v=50';
-import { hostBroadcast } from './connection.js?v=50';
-import { visibleArea } from './students.js?v=50';
-import { save } from './adding-files.js?v=50';
+import './time.js?v=51';
+import { shared } from './shared.js?v=51';
+import { LOG, MAX_Z, MIN_Z, RM_ASPECT, RM_PORT } from './settings.js?v=51';
+import { $, clamp, num, r2, randCode, store } from './helpers.js?v=51';
+import { cam, rmT, role } from './board-state.js?v=51';
+import { nat, natW, setPts } from './strokes.js?v=51';
+import { setCam, toWorld } from './view.js?v=51';
+import { toggleLayers } from './layers.js?v=51';
+import { flushOut, PEN } from './pointer.js?v=51';
+import { sendRepts } from './selection.js?v=51';
+import { toolDown, toolMove, toolUp } from './pen-path.js?v=51';
+import { snapPt } from './shapes.js?v=51';
+import { closePops, placeToolbar, updateToolbar } from './toolbar.js?v=51';
+import { dupTab, toast } from './pages.js?v=51';
+import { hostBroadcast } from './connection.js?v=51';
+import { visibleArea } from './students.js?v=51';
+import { save } from './adding-files.js?v=51';
 
 // =====================================================================
 // TEACHER (host)

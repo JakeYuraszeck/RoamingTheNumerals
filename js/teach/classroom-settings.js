@@ -1,15 +1,15 @@
 // Settings, and a classroom's own settings (its gear, on its page and on its whiteboard)
 // Part of the teacher's pages (js/teach): its modules run one after another, in a fixed order (see main.js).
 
-import './tag-input.js?v=50';
-import { shared } from './shared.js?v=50';
-import { $, $$, ask, B, el, toast } from './core.js?v=50';
-import { root } from './folder.js?v=50';
+import './tag-input.js?v=51';
+import { shared } from './shared.js?v=51';
+import { $, $$, ask, B, el, toast } from './core.js?v=51';
+import { root } from './folder.js?v=51';
 import {
   classPrefs, classrooms, CUT_USUAL, cutOf, MAIN, mainPrefs, nameOf, PRAISE, saveSoon, START_TOOLS, STU_USUAL,
   tidyStu,
-} from './classrooms.js?v=50';
-import { drawTagWindow, refreshTraits } from './traits.js?v=50';
+} from './classrooms.js?v=51';
+import { drawTagWindow, refreshTraits } from './traits.js?v=51';
 
 // ---------- settings ----------
 let lastPraise = '';

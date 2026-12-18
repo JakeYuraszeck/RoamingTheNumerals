@@ -1,30 +1,30 @@
 // Students: work done while the teacher was away, letting them in, following and sharing views
 // Part of the whiteboard (js/board): its modules run one after another, in a fixed order (see main.js).
 
-import { hostBroadcast, hostSendTo, sendStrokes } from './connection.js?v=50';
-import { shared } from './shared.js?v=50';
-import { LOG, MAX_Z, MIN_Z, TAB_H } from './settings.js?v=50';
-import { $, $$, clamp, el, num } from './helpers.js?v=50';
-import { cam, page, role, shown, strokes } from './board-state.js?v=50';
-import { place, placed, srcKey } from './strokes.js?v=50';
-import { setCam, toWorld } from './view.js?v=50';
-import { clipSheet, drawStrokes } from './layers.js?v=50';
-import { clearSel } from './selection.js?v=50';
-import { removeStrokes } from './clipboard.js?v=50';
-import { images, SRC_RE } from './pictures.js?v=50';
-import { pushUndo } from './pen-path.js?v=50';
-import { shapes, shCopy } from './shapes.js?v=50';
-import { tt, ttWire } from './times-tables.js?v=50';
-import { cards, cardWire, covers } from './cards.js?v=50';
-import { shApply } from './skill-check.js?v=50';
-import { forStudents, liveMsgs } from './shared-tab.js?v=50';
-import { updateToolbar } from './toolbar.js?v=50';
-import { toast } from './pages.js?v=50';
-import { lsWire, tmWire } from './time.js?v=50';
-import { rm, students } from './remarkable.js?v=50';
-import { previewSync, pvWins, stuPicsAllowed } from './host.js?v=50';
-import { save, setPage } from './adding-files.js?v=50';
-import { refreshPanel, selectStudent, setPanel } from './teacher-panel.js?v=50';
+import { hostBroadcast, hostSendTo, sendStrokes } from './connection.js?v=51';
+import { shared } from './shared.js?v=51';
+import { LOG, MAX_Z, MIN_Z, TAB_H } from './settings.js?v=51';
+import { $, $$, clamp, el, num } from './helpers.js?v=51';
+import { cam, page, role, shown, strokes } from './board-state.js?v=51';
+import { place, placed, srcKey } from './strokes.js?v=51';
+import { setCam, toWorld } from './view.js?v=51';
+import { clipSheet, drawStrokes } from './layers.js?v=51';
+import { clearSel } from './selection.js?v=51';
+import { removeStrokes } from './clipboard.js?v=51';
+import { images, SRC_RE } from './pictures.js?v=51';
+import { pushUndo } from './pen-path.js?v=51';
+import { shapes, shCopy } from './shapes.js?v=51';
+import { tt, ttWire } from './times-tables.js?v=51';
+import { cards, cardWire, covers } from './cards.js?v=51';
+import { shApply } from './skill-check.js?v=51';
+import { forStudents, liveMsgs } from './shared-tab.js?v=51';
+import { updateToolbar } from './toolbar.js?v=51';
+import { toast } from './pages.js?v=51';
+import { lsWire, tmWire } from './time.js?v=51';
+import { rm, students } from './remarkable.js?v=51';
+import { previewSync, pvWins, stuPicsAllowed } from './host.js?v=51';
+import { save, setPage } from './adding-files.js?v=51';
+import { refreshPanel, selectStudent, setPanel } from './teacher-panel.js?v=51';
 
 // ---------- work a student did while the teacher was away ----------
 export const reviews = new Map();         // sid -> { st, list: [strokes, not on the board yet] }

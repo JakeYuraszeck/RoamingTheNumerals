@@ -1,12 +1,12 @@
 // Points of interest: highest and lowest points, where a curve meets the axes and other curves
 // Part of the widgets (js/widgets): its modules run one after another, in a fixed order (see main.js).
 
-import { curves } from './curves.js?v=50';
-import { clamp, GREY, M, UI } from './core.js?v=50';
-import { PFS } from './state.js?v=50';
-import { rt } from './derived.js?v=50';
-import { geom, inR, mx2g, my2g, viewOf } from './geometry.js?v=50';
-import { rr, uiText } from './draw.js?v=50';
+import { curves } from './curves.js?v=51';
+import { clamp, GREY, M, UI } from './core.js?v=51';
+import { PFS } from './state.js?v=51';
+import { rt } from './derived.js?v=51';
+import { geom, inR, mx2g, my2g, viewOf } from './geometry.js?v=51';
+import { rr, uiText } from './draw.js?v=51';
 
 // ---------- points of interest: highest and lowest points, where a curve meets the axes and other curves ----------
 // Worked out for what the grid shows, again only when the curves change. Each: { x, y, a (its line's id), b (the

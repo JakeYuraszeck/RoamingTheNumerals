@@ -1,9 +1,9 @@
 // RTNC ideas
 // Part of the teacher's pages (js/teach): its modules run one after another, in a fixed order (see main.js).
 
-import './traits.js?v=50';
-import { $, $$, B, dateText, el, toast } from './core.js?v=50';
-import { MAIN, saveSoon } from './classrooms.js?v=50';
+import './traits.js?v=51';
+import { $, $$, B, dateText, el, toast } from './core.js?v=51';
+import { MAIN, saveSoon } from './classrooms.js?v=51';
 
 // ---------- RTNC ideas ----------
 // Quick notes about the classroom itself, jotted anywhere; they all show on Home.

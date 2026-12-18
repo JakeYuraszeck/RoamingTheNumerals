@@ -1,18 +1,18 @@
 // To-dos, and every to-do on Home
 // Part of the teacher's pages (js/teach): its modules run one after another, in a fixed order (see main.js).
 
-import { classrooms, MAIN, nameOf, renderList, saveSoon, showClassroom } from './classrooms.js?v=50';
-import { shared } from './shared.js?v=50';
-import { $, ask, askText, B, el, toast } from './core.js?v=50';
-import { data, readJson, writeJson } from './folder.js?v=50';
-import { renderHome } from './subpages.js?v=50';
-import { tagInput } from './tag-input.js?v=50';
-import { editText } from './ideas.js?v=50';
-import { renderUntagged } from './skills-panel.js?v=50';
-import { renderTagsPage } from './tags-page.js?v=50';
-import { renderStations } from './resources.js?v=50';
-import { renderRecent } from './canvas-resources.js?v=50';
-import { setUrl } from './old-classrooms.js?v=50';
+import { classrooms, MAIN, nameOf, renderList, saveSoon, showClassroom } from './classrooms.js?v=51';
+import { shared } from './shared.js?v=51';
+import { $, ask, askText, B, el, toast } from './core.js?v=51';
+import { data, readJson, writeJson } from './folder.js?v=51';
+import { renderHome } from './subpages.js?v=51';
+import { tagInput } from './tag-input.js?v=51';
+import { editText } from './ideas.js?v=51';
+import { renderUntagged } from './skills-panel.js?v=51';
+import { renderTagsPage } from './tags-page.js?v=51';
+import { renderStations } from './resources.js?v=51';
+import { renderRecent } from './canvas-resources.js?v=51';
+import { setUrl } from './old-classrooms.js?v=51';
 
 // ---------- to-dos ----------
 // One order for every to-do, kept in todo-order.json. A to-do not placed yet goes after the others, oldest first,

@@ -1,14 +1,14 @@
 // Drawing
 // Part of the widgets (js/widgets): its modules run one after another, in a fixed order (see main.js).
 
-import { drawLabels, placeLabels } from './labels.js?v=50';
-import { clamp, GREY, LINE, LWof, M, MUTED, NAVY, UI } from './core.js?v=50';
-import { NAME, NFS, PFS } from './state.js?v=50';
-import { rt } from './derived.js?v=50';
-import { DH, drawList, MC } from './list.js?v=50';
-import { geom, label, mx2g, my2g, piLabel, stepFor, viewOf } from './geometry.js?v=50';
-import { curves } from './curves.js?v=50';
-import { coordBox, drawPois } from './points.js?v=50';
+import { drawLabels, placeLabels } from './labels.js?v=51';
+import { clamp, GREY, LINE, LWof, M, MUTED, NAVY, UI } from './core.js?v=51';
+import { NAME, NFS, PFS } from './state.js?v=51';
+import { rt } from './derived.js?v=51';
+import { DH, drawList, MC } from './list.js?v=51';
+import { geom, label, mx2g, my2g, piLabel, stepFor, viewOf } from './geometry.js?v=51';
+import { curves } from './curves.js?v=51';
+import { coordBox, drawPois } from './points.js?v=51';
 
 // ---------- drawing ----------
 export function rr(c, x, y, w, h, r) { c.beginPath(); c.roundRect ? c.roundRect(x, y, w, h, r) : c.rect(x, y, w, h); }

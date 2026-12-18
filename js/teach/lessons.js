@@ -1,23 +1,23 @@
 // Lessons: canvases for designing a lesson
 // Part of the teacher's pages (js/teach): its modules run one after another, in a fixed order (see main.js).
 
-import { isClip } from './resources.js?v=50';
-import { shared } from './shared.js?v=50';
-import { $, ask, askText, B, dateText, el, elWith, toast, whenText } from './core.js?v=50';
-import { dirIn, dirPath, listDir, readJson, writeJson } from './folder.js?v=50';
-import { classrooms, cutOf, DOTS, MAIN, nameOf } from './classrooms.js?v=50';
-import { showPage } from './todos.js?v=50';
-import { canvasDir, firstPage, listCanvases, loading } from './canvases.js?v=50';
-import { layoutPanels, PANELS, sidePanel } from './board-panels.js?v=50';
-import { buildLibrary, wireBoardDrop } from './saved-graphs.js?v=50';
-import { traitStats, traitTags } from './traits.js?v=50';
-import { bigPic, checkCard, skillsOf } from './skill-checks.js?v=50';
-import { loadPictures, saveBoard, saveUpload } from './skills-panel.js?v=50';
-import { classLib, partFile, partsOf, R, setPick } from './libraries.js?v=50';
-import { openPreview, thumbInto } from './previews.js?v=50';
-import { skillRow, skillRows } from './insights.js?v=50';
-import { moreMenu, resCanvasDir, urlPool } from './canvas-resources.js?v=50';
-import { setUrl } from './old-classrooms.js?v=50';
+import { isClip } from './resources.js?v=51';
+import { shared } from './shared.js?v=51';
+import { $, ask, askText, B, dateText, el, elWith, toast, whenText } from './core.js?v=51';
+import { dirIn, dirPath, listDir, readJson, writeJson } from './folder.js?v=51';
+import { classrooms, cutOf, DOTS, MAIN, nameOf } from './classrooms.js?v=51';
+import { showPage } from './todos.js?v=51';
+import { canvasDir, firstPage, listCanvases, loading } from './canvases.js?v=51';
+import { layoutPanels, PANELS, sidePanel } from './board-panels.js?v=51';
+import { buildLibrary, wireBoardDrop } from './saved-graphs.js?v=51';
+import { traitStats, traitTags } from './traits.js?v=51';
+import { bigPic, checkCard, skillsOf } from './skill-checks.js?v=51';
+import { loadPictures, saveBoard, saveUpload } from './skills-panel.js?v=51';
+import { classLib, partFile, partsOf, R, setPick } from './libraries.js?v=51';
+import { openPreview, thumbInto } from './previews.js?v=51';
+import { skillRow, skillRows } from './insights.js?v=51';
+import { moreMenu, resCanvasDir, urlPool } from './canvas-resources.js?v=51';
+import { setUrl } from './old-classrooms.js?v=51';
 
 // ---------- lessons: canvases for designing a lesson ----------
 // A lesson canvas is a canvas kept in resources (Classroom Data/resource-canvases/<id>), so it can be dragged into any

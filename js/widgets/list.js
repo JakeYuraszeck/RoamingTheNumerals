@@ -1,12 +1,12 @@
 // The list: lines, sliders and folders (the same wherever it is)
 // Part of the widgets (js/widgets): its modules run one after another, in a fixed order (see main.js).
 
-import { rt } from './derived.js?v=50';
-import { clamp, FAINT, INK, LINE, M, MAG, MAXD, MUTED, NAVY, UI } from './core.js?v=50';
-import { blockEnd, EFS, ES, tidy, walk } from './state.js?v=50';
-import { inR, slRange } from './geometry.js?v=50';
-import { rr, uiText } from './draw.js?v=50';
-import { trShow } from './changes.js?v=50';
+import { rt } from './derived.js?v=51';
+import { clamp, FAINT, INK, LINE, M, MAG, MAXD, MUTED, NAVY, UI } from './core.js?v=51';
+import { blockEnd, EFS, ES, tidy, walk } from './state.js?v=51';
+import { inR, slRange } from './geometry.js?v=51';
+import { rr, uiText } from './draw.js?v=51';
+import { trShow } from './changes.js?v=51';
 
 // ---------- the list: lines, sliders and folders (the same wherever it is) ----------
 export const RH = 52, SUB = 18, ADD = 44, FS = 21, TB = 40, DH = 34, IND = 20, SLT = 34, FH = 42, LGAP = 40;

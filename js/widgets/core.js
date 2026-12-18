@@ -1,7 +1,7 @@
 // Core: colors, sizes and small helpers
 // Part of the widgets (js/widgets): its modules run one after another, in a fixed order (see main.js).
 
-import { LW } from './state.js?v=50';
+import { LW } from './state.js?v=51';
 
 export const M = window.MathKit;
 export const clamp = (v, a, b) => Math.min(b, Math.max(a, v));

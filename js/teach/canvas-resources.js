@@ -1,16 +1,16 @@
 // Canvases kept as resources
 // Part of the teacher's pages (js/teach): its modules run one after another, in a fixed order (see main.js).
 
-import './insights.js?v=50';
-import { shared } from './shared.js?v=50';
-import { $, $$, ask, askText, B, dateText, el, toast, whenText } from './core.js?v=50';
-import { dirIn, dirPath, listDir, readJson, writeFile, writeJson } from './folder.js?v=50';
-import { classrooms, nameOf } from './classrooms.js?v=50';
+import './insights.js?v=51';
+import { shared } from './shared.js?v=51';
+import { $, $$, ask, askText, B, dateText, el, toast, whenText } from './core.js?v=51';
+import { dirIn, dirPath, listDir, readJson, writeFile, writeJson } from './folder.js?v=51';
+import { classrooms, nameOf } from './classrooms.js?v=51';
 import {
   canvasDir, canvasLink, firstPage, listCanvases, newCanvas, openCanvas, renderCanvases,
-} from './canvases.js?v=50';
-import { classLib, R, syncClassLib } from './libraries.js?v=50';
-import { resToClass } from './resources.js?v=50';
+} from './canvases.js?v=51';
+import { classLib, R, syncClassLib } from './libraries.js?v=51';
+import { resToClass } from './resources.js?v=51';
 
 // ---------- canvases kept as resources ----------
 // "Save as a resource" on a canvas's page copies the whole canvas (its board, pictures, files and page previews) into

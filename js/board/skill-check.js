@@ -1,23 +1,23 @@
 // The skill check tool
 // Part of the whiteboard (js/board): its modules run one after another, in a fixed order (see main.js).
 
-import { snipBox, snipCanvas } from './snip.js?v=50';
-import { shared } from './shared.js?v=50';
-import { SIZES } from './settings.js?v=50';
-import { $, $$, clamp, now, r2, randCode } from './helpers.js?v=50';
-import { cam, curLayer, me, onLayer, page, rmT, role, tgt } from './board-state.js?v=50';
-import { segDist } from './pointer.js?v=50';
-import { clearSel, inSel, rotP, sel } from './selection.js?v=50';
-import { pointInPoly } from './clipboard.js?v=50';
-import { pushUndo } from './pen-path.js?v=50';
-import { axEnd, axMove, cleanShape, drawShape, SH_HELP, SH_KINDS, shapes, shCopy, snapStep } from './shapes.js?v=50';
-import { TEXT_FONT, textCorners, textDims } from './text.js?v=50';
-import { FILL_K, FILL_PAD, updateTextBar } from './fill-boxes.js?v=50';
-import { setTool } from './toolbar.js?v=50';
-import { toast } from './pages.js?v=50';
-import { rm } from './remarkable.js?v=50';
-import { hostBroadcast } from './connection.js?v=50';
-import { save } from './adding-files.js?v=50';
+import { snipBox, snipCanvas } from './snip.js?v=51';
+import { shared } from './shared.js?v=51';
+import { SIZES } from './settings.js?v=51';
+import { $, $$, clamp, now, r2, randCode } from './helpers.js?v=51';
+import { cam, curLayer, me, onLayer, page, rmT, role, tgt } from './board-state.js?v=51';
+import { segDist } from './pointer.js?v=51';
+import { clearSel, inSel, rotP, sel } from './selection.js?v=51';
+import { pointInPoly } from './clipboard.js?v=51';
+import { pushUndo } from './pen-path.js?v=51';
+import { axEnd, axMove, cleanShape, drawShape, SH_HELP, SH_KINDS, shapes, shCopy, snapStep } from './shapes.js?v=51';
+import { TEXT_FONT, textCorners, textDims } from './text.js?v=51';
+import { FILL_K, FILL_PAD, updateTextBar } from './fill-boxes.js?v=51';
+import { setTool } from './toolbar.js?v=51';
+import { toast } from './pages.js?v=51';
+import { rm } from './remarkable.js?v=51';
+import { hostBroadcast } from './connection.js?v=51';
+import { save } from './adding-files.js?v=51';
 
 // ---------- the skill check tool ----------
 // With the Skill check tool, each box or loop drawn on the board stays marked, with a column of choices beside it:

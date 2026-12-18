@@ -1,14 +1,14 @@
 // Pages of their own: a classroom's Homework page, and Settings
 // Part of the teacher's pages (js/teach): its modules run one after another, in a fixed order (see main.js).
 
-import { allTodos, renderTodoList, showPage } from './todos.js?v=50';
-import { shared } from './shared.js?v=50';
-import { $, ask, askText, el, toast } from './core.js?v=50';
-import { data, dirIn, myName, readJson, writeJson } from './folder.js?v=50';
-import { classDir, classrooms, nameOf, renderList, showClassroom } from './classrooms.js?v=50';
-import { renderSettings } from './classroom-settings.js?v=50';
-import { refreshIdeas } from './ideas.js?v=50';
-import { setUrl } from './old-classrooms.js?v=50';
+import { allTodos, renderTodoList, showPage } from './todos.js?v=51';
+import { shared } from './shared.js?v=51';
+import { $, ask, askText, el, toast } from './core.js?v=51';
+import { data, dirIn, myName, readJson, writeJson } from './folder.js?v=51';
+import { classDir, classrooms, nameOf, renderList, showClassroom } from './classrooms.js?v=51';
+import { renderSettings } from './classroom-settings.js?v=51';
+import { refreshIdeas } from './ideas.js?v=51';
+import { setUrl } from './old-classrooms.js?v=51';
 
 // ---------- a classroom's Homework page (js/homework/teacher.js): its own page, apart from the classroom's ----------
 export function showHomework(code) {

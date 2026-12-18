@@ -1,18 +1,18 @@
 // Time: timer, stopwatch and clock in the top bar, and the lesson bar
 // Part of the whiteboard (js/board): its modules run one after another, in a fixed order (see main.js).
 
-import './startup.js?v=50';
-import { shared } from './shared.js?v=50';
-import { LOG } from './settings.js?v=50';
-import { $, $$, clamp, now, num } from './helpers.js?v=50';
-import { role } from './board-state.js?v=50';
-import { closePops } from './toolbar.js?v=50';
-import { toast } from './pages.js?v=50';
-import { students } from './remarkable.js?v=50';
-import { hostBroadcast } from './connection.js?v=50';
-import { chime } from './students.js?v=50';
-import { save } from './adding-files.js?v=50';
-import { myTz } from './student.js?v=50';
+import './startup.js?v=51';
+import { shared } from './shared.js?v=51';
+import { LOG } from './settings.js?v=51';
+import { $, $$, clamp, now, num } from './helpers.js?v=51';
+import { role } from './board-state.js?v=51';
+import { closePops } from './toolbar.js?v=51';
+import { toast } from './pages.js?v=51';
+import { students } from './remarkable.js?v=51';
+import { hostBroadcast } from './connection.js?v=51';
+import { chime } from './students.js?v=51';
+import { save } from './adding-files.js?v=51';
+import { myTz } from './student.js?v=51';
 
 // ---------- time: timer, stopwatch and clock, in one place in the top bar ----------
 // The teacher always has the chip in the top bar. Setting a timer (or starting the stopwatch) shows it in every

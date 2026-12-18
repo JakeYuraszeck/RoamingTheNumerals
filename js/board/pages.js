@@ -1,18 +1,18 @@
 // Full screen, pages, paper, and messages on screen
 // Part of the whiteboard (js/board): its modules run one after another, in a fixed order (see main.js).
 
-import './export.js?v=50';
-import { shared } from './shared.js?v=50';
-import { LOG, PAPER } from './settings.js?v=50';
-import { $, $$, clamp, el } from './helpers.js?v=50';
-import { cleanLys, cleanPaper, lasers, MAX_PAGES, page, paperOf, role } from './board-state.js?v=50';
-import { resize } from './view.js?v=50';
-import { drawPaper } from './layers.js?v=50';
-import { clearSel } from './selection.js?v=50';
-import { endAction } from './pen-path.js?v=50';
-import { rm, rmEndStroke } from './remarkable.js?v=50';
-import { hostBroadcast } from './connection.js?v=50';
-import { save } from './adding-files.js?v=50';
+import './export.js?v=51';
+import { shared } from './shared.js?v=51';
+import { LOG, PAPER } from './settings.js?v=51';
+import { $, $$, clamp, el } from './helpers.js?v=51';
+import { cleanLys, cleanPaper, lasers, MAX_PAGES, page, paperOf, role } from './board-state.js?v=51';
+import { resize } from './view.js?v=51';
+import { drawPaper } from './layers.js?v=51';
+import { clearSel } from './selection.js?v=51';
+import { endAction } from './pen-path.js?v=51';
+import { rm, rmEndStroke } from './remarkable.js?v=51';
+import { hostBroadcast } from './connection.js?v=51';
+import { save } from './adding-files.js?v=51';
 
 // ---------- full screen ----------
 const fsElement = () => document.fullscreenElement || document.webkitFullscreenElement;

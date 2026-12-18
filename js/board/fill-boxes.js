@@ -1,25 +1,25 @@
 // Fill-in boxes: the teacher draws a box, and either of you types one line in it
 // Part of the whiteboard (js/board): its modules run one after another, in a fixed order (see main.js).
 
-import { openText, placeText, TEXT_FONT, TEXT_SIZES } from './text.js?v=50';
-import { shared } from './shared.js?v=50';
-import { COLORS } from './settings.js?v=50';
-import { $, $$, clamp, el, randCode, store } from './helpers.js?v=50';
-import { cam, curLayer, me, onLayer, page, role, tgt } from './board-state.js?v=50';
-import { toWorld } from './view.js?v=50';
-import { MOUSE } from './pointer.js?v=50';
-import { pushUndo } from './pen-path.js?v=50';
-import { cleanShape, shapes, shCopy } from './shapes.js?v=50';
-import { wireTT } from './times-tables.js?v=50';
+import { openText, placeText, TEXT_FONT, TEXT_SIZES } from './text.js?v=51';
+import { shared } from './shared.js?v=51';
+import { COLORS } from './settings.js?v=51';
+import { $, $$, clamp, el, randCode, store } from './helpers.js?v=51';
+import { cam, curLayer, me, onLayer, page, role, tgt } from './board-state.js?v=51';
+import { toWorld } from './view.js?v=51';
+import { MOUSE } from './pointer.js?v=51';
+import { pushUndo } from './pen-path.js?v=51';
+import { cleanShape, shapes, shCopy } from './shapes.js?v=51';
+import { wireTT } from './times-tables.js?v=51';
 import {
   cardDelete, cardMenu, cardMenuHide, cardOpen, cards, cdOpen, lvAt, markRegion, regionTool,
-} from './cards.js?v=50';
-import { shapeNear, shApply, shNet } from './skill-check.js?v=50';
-import { closePops, positionPop, setTool } from './toolbar.js?v=50';
-import { toast } from './pages.js?v=50';
-import { rm } from './remarkable.js?v=50';
-import { save } from './adding-files.js?v=50';
-import { send, student } from './student.js?v=50';
+} from './cards.js?v=51';
+import { shapeNear, shApply, shNet } from './skill-check.js?v=51';
+import { closePops, positionPop, setTool } from './toolbar.js?v=51';
+import { toast } from './pages.js?v=51';
+import { rm } from './remarkable.js?v=51';
+import { save } from './adding-files.js?v=51';
+import { send, student } from './student.js?v=51';
 
 // ---------- fill-in boxes: the teacher draws a box, and either of you types one line in it ----------
 // The words are as tall as the box (in Times New Roman, like the teacher's text), and get smaller only when they

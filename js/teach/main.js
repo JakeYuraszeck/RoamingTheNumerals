@@ -52,4 +52,4 @@
 //   old-classrooms.js
 //   wiring.js
 //   quotes.js
-import './quotes.js?v=50';
+import './quotes.js?v=51';

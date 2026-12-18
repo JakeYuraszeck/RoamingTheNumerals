@@ -1,13 +1,13 @@
 // Labels: each ticked curve's equation, with the sliders' numbers in it
 // Part of the widgets (js/widgets): its modules run one after another, in a fixed order (see main.js).
 
-import './points.js?v=50';
-import { clamp, M } from './core.js?v=50';
-import { LFS } from './state.js?v=50';
-import { rt } from './derived.js?v=50';
-import { LGAP, MC } from './list.js?v=50';
-import { mx2g, my2g } from './geometry.js?v=50';
-import { rr } from './draw.js?v=50';
+import './points.js?v=51';
+import { clamp, M } from './core.js?v=51';
+import { LFS } from './state.js?v=51';
+import { rt } from './derived.js?v=51';
+import { LGAP, MC } from './list.js?v=51';
+import { mx2g, my2g } from './geometry.js?v=51';
+import { rr } from './draw.js?v=51';
 
 // ---------- labels: each ticked curve's equation, with the sliders' numbers in it ----------
 export function labelBox(im, i, k) {

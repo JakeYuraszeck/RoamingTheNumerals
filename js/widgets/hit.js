@@ -1,13 +1,13 @@
 // What's under a tap, and the equations' own window
 // Part of the widgets (js/widgets): its modules run one after another, in a fixed order (see main.js).
 
-import { barButtons, pill, rr, topBar, uiText } from './draw.js?v=50';
-import { MUTED, UI } from './core.js?v=50';
-import { DEF, ES } from './state.js?v=50';
-import { canOf, rt } from './derived.js?v=50';
-import { drawList, hitList, listGeom, listMax, MC, TB } from './list.js?v=50';
-import { geom, inR, mx2g, my2g } from './geometry.js?v=50';
-import { dotAt, nearCurve } from './points.js?v=50';
+import { barButtons, pill, rr, topBar, uiText } from './draw.js?v=51';
+import { MUTED, UI } from './core.js?v=51';
+import { DEF, ES } from './state.js?v=51';
+import { canOf, rt } from './derived.js?v=51';
+import { drawList, hitList, listGeom, listMax, MC, TB } from './list.js?v=51';
+import { geom, inR, mx2g, my2g } from './geometry.js?v=51';
+import { dotAt, nearCurve } from './points.js?v=51';
 
 // ---------- what's under a tap ----------
 // Returns { r: what, i: which line } or null. r: lab | dk* | the list's (with where: 'dock') | dockhdr | top |
