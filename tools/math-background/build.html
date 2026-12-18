@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <title>Build math background data</title>
-<!-- Renders the LaTeX in equations.js with MathJax and saves the result as math-equations.js in the site folder.
-     The site's math-background.js then scatters those equations down the page.
-     To rebuild: from the project folder run  node tools/math-background/server.js
+<!-- Renders the LaTeX in equations.js with MathJax and saves the result as js/data/math-equations.js.
+     The site's js/site/math-background.js then scatters those equations down the page.
+     To rebuild: from the project folder run  node tools/math-background/server.cjs
      then open http://localhost:8765/tools/math-background/build.html in a browser. -->
 <script>
   window.MathJax = { svg: { fontCache: 'none' }, startup: { typeset: false } };

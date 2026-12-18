@@ -3,7 +3,7 @@
 //   2 about         multiplication, fractions 6 booking      calculus
 //   3 subjects      pre-algebra           7 contact/footer   beyond calculus
 //   4 how it works  algebra
-// To rebuild after editing: run  node tools/math-background/server.js  from the project folder, then open
+// To rebuild after editing: run  node tools/math-background/server.cjs  from the project folder, then open
 // http://localhost:8765/tools/math-background/build.html in a browser.
 window.EQUATIONS = {
   1: [

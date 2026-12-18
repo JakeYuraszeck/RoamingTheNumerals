@@ -2,19 +2,26 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <!-- Must match BUILD in classroom.js. Raise both (and the ?v= below) whenever the classroom changes. -->
+  <!-- Must match BUILD in js/board/settings.js. Run  node tools/set-build.mjs <n>  to raise them all together. -->
   <meta name="rtn-build" content="50">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex, nofollow">
   <title>Teaching | Roaming the Numerals</title>
   <link rel="icon" href="favicon.ico" sizes="any">
-  <link rel="icon" type="image/png" sizes="32x32" href="Images/favicon-32.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gelasio&display=swap">
-  <link rel="stylesheet" href="classroom.css?v=50">
-  <link rel="stylesheet" href="teach.css?v=50">
-  <link rel="stylesheet" href="homework.css?v=50">
+  <link rel="stylesheet" href="css/board.css?v=50">
+  <link rel="stylesheet" href="css/teach/dashboard.css?v=50">
+  <link rel="stylesheet" href="css/teach/home.css?v=50">
+  <link rel="stylesheet" href="css/teach/look.css?v=50">
+  <link rel="stylesheet" href="css/teach/pages.css?v=50">
+  <link rel="stylesheet" href="css/teach/question-maker.css?v=50">
+  <link rel="stylesheet" href="css/teach/more-pages.css?v=50">
+  <link rel="stylesheet" href="css/teach/board-library.css?v=50">
+  <link rel="stylesheet" href="css/teach/quotes.css?v=50">
+  <link rel="stylesheet" href="css/homework.css?v=50">
   <script>
     // Light or dark, before anything is drawn (Settings › Appearance). Students' pages are never dark.
     (function () {
@@ -30,7 +37,7 @@
   <!-- Before the dashboard: this browser needs the classroom folder -->
   <main id="gate" class="gate" hidden>
     <section class="gate-card" aria-labelledby="gate-h">
-      <img class="gate-logo" src="Logo%20and%20Color%20Pallet/Logo-shape.png" alt="" width="400" height="437">
+      <img class="gate-logo" src="assets/brand/logo-shape.png" alt="" width="400" height="437">
       <p class="kicker">Roaming the Numerals</p>
       <h1 id="gate-h">Teaching</h1>
       <p id="gate-text" class="gate-lead"></p>
@@ -65,7 +72,7 @@
     <div class="dash-body">
       <!-- The rail: the main places. Classrooms opens the list of classrooms (and the first one); only there is the list beside the page. -->
       <nav id="rail" class="rail" aria-label="Places">
-        <img class="rail-logo" src="Logo%20and%20Color%20Pallet/Logo-shape.png" alt="Roaming the Numerals" width="400" height="437">
+        <img class="rail-logo" src="assets/brand/logo-shape.png" alt="Roaming the Numerals" width="400" height="437">
         <button id="rail-home" type="button" class="rail-btn" data-go="home" aria-label="Home" title="Home"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg></button>
         <button type="button" id="rail-class" class="rail-btn" aria-label="Classrooms" title="Classrooms"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.5"/><path d="M15.5 14.2A5 5 0 0 1 21 19"/></svg></button>
         <button type="button" id="rail-lessons" class="rail-btn" aria-label="Lessons" title="Lessons: whiteboards for planning a lesson"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20l4-4 4 4M7 8.5h6M7 11.5h9"/></svg></button>
@@ -111,7 +118,7 @@
           </div>
           <div class="home-cols">
             <div class="home-col">
-              <!-- Drawn by teach-hw.js: students' questions about their homework, not answered yet -->
+              <!-- Drawn by js/homework/teacher.js: students' questions about their homework, not answered yet -->
               <section id="hw-home" class="card home-card" aria-labelledby="hw-home-h" hidden>
                 <div class="card-top"><h2 id="hw-home-h">Questions from students</h2><span id="hw-home-n" class="count-badge" hidden></span></div>
                 <div id="hw-home-body"></div>
@@ -150,7 +157,7 @@
                 <ul class="idea-list home-ideas"></ul>
                 <p id="home-ideas-none" class="muted" hidden>No ideas yet.</p>
               </section>
-              <!-- Drawn by teach.js: skill checks in any classroom with no tag yet -->
+              <!-- Drawn by js/teach: skill checks in any classroom with no tag yet -->
               <section id="untagged" class="card home-card" aria-labelledby="untagged-h" hidden>
                 <div class="card-top"><h2 id="untagged-h">Skills to tag</h2><span id="untagged-n" class="count-badge"></span></div>
                 <p id="untagged-note" class="muted card-note">Skill checks from every classroom with no tags yet. Click one to tag it, then press Submit.</p>
@@ -336,7 +343,7 @@
             </section>
           </div>
 
-          <!-- Make a question: drawn by questions.js -->
+          <!-- Make a question: drawn by js/questions -->
           <section id="qmaker" class="card qmaker" aria-labelledby="qm-h">
             <div class="card-top"><h2 id="qm-h">Make a question</h2><span id="qm-n" class="count-badge"></span></div>
             <div id="qm" class="qm"></div>
@@ -368,7 +375,7 @@
               <ul id="tg-list" class="tg-chips"></ul>
               <p id="tg-none" class="muted" hidden></p>
             </section>
-            <!-- Drawn by teach.js: everything with a tag that's turned on, a row for each kind, scrolling sideways -->
+            <!-- Drawn by js/teach: everything with a tag that's turned on, a row for each kind, scrolling sideways -->
             <section id="tg-hits" class="card tg-hits" aria-labelledby="tg-hits-h" hidden>
               <div class="card-top"><h2 id="tg-hits-h">Tagged</h2><div id="tg-on" class="tg-on"></div>
                 <button id="tg-clear" type="button" class="chip">Turn all off</button>
@@ -471,7 +478,7 @@
             </section>
             </div>
             <div class="cv-col">
-            <!-- Drawn by teach.js: the same Skills panel as on a canvas's page -->
+            <!-- Drawn by js/teach: the same Skills panel as on a canvas's page -->
             <section id="sk-class" class="card sk-card-main sk-panel"></section>
             </div>
           </div>
@@ -509,7 +516,7 @@
           </div>
         </article>
 
-        <!-- A classroom's homework (teach-hw.js): a page of its own, apart from the classroom's -->
+        <!-- A classroom's homework (js/homework/teacher.js): a page of its own, apart from the classroom's -->
         <article id="hw-view" hidden>
           <button id="hw-back" type="button" class="link-btn">← Back to the classroom</button>
           <div id="hw-body"></div>
@@ -528,7 +535,7 @@
             <ul id="cz-pages" class="pages"></ul>
             <p id="cz-no-pages" class="muted" hidden>Page previews appear once the whiteboard has been opened and saved.</p>
           </section>
-          <!-- Drawn by teach.js: the same Skills panel as on a classroom's page -->
+          <!-- Drawn by js/teach: the same Skills panel as on a classroom's page -->
           <section id="sk-canvas" class="card sk-panel"></section>
           <section class="card">
             <div class="card-head">
@@ -547,7 +554,7 @@
     </div>
   </div>
 
-  <!-- THE BOARD: filled in by classroom.js when a canvas opens -->
+  <!-- THE BOARD: filled in by js/board when a canvas opens -->
   <div id="app" hidden></div>
 
   <div id="home-drop" class="home-drop" hidden><span><span id="home-drop-text">Drop pictures or PDFs to add them to your resources.</span><br><small>Drop on a folder to put them straight in it.</small></span></div>
@@ -707,19 +714,19 @@
   </div>
 
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-  <script src="ask.js?v=50"></script>
-  <script src="debug-log.js?v=50"></script>
-  <script src="mathkit.js?v=50"></script>
-  <script src="mathedit.js?v=50"></script>
-  <script src="widgets.js?v=50"></script>
-  <script src="questions.js?v=50"></script>
-  <script src="classroom.js?v=50"></script>
-  <script src="tags.js?v=50"></script>
-  <script src="math-days.js?v=50"></script>
-  <script src="hw-config.js?v=50"></script>
-  <script src="hwdb.js?v=50"></script>
-  <script src="hwui.js?v=50"></script>
-  <script src="teach-hw.js?v=50"></script>
-  <script src="teach.js?v=50"></script>
+  <script type="module" src="js/shared/ask.js?v=50"></script>
+  <script type="module" src="js/shared/debug-log.js?v=50"></script>
+  <script type="module" src="js/math/mathkit.js?v=50"></script>
+  <script type="module" src="js/math/mathedit.js?v=50"></script>
+  <script type="module" src="js/widgets/main.js?v=50"></script>
+  <script type="module" src="js/questions/main.js?v=50"></script>
+  <script type="module" src="js/board/main.js?v=50"></script>
+  <script type="module" src="js/data/tags.js?v=50"></script>
+  <script type="module" src="js/data/math-days.js?v=50"></script>
+  <script type="module" src="js/homework/config.js?v=50"></script>
+  <script type="module" src="js/homework/db.js?v=50"></script>
+  <script type="module" src="js/homework/ui.js?v=50"></script>
+  <script type="module" src="js/homework/teacher.js?v=50"></script>
+  <script type="module" src="js/teach/main.js?v=50"></script>
 </body>
 </html>

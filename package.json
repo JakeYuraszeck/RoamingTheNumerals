@@ -1,0 +1,11 @@
+{
+  "name": "roaming-the-numerals",
+  "private": true,
+  "description": "The Roaming the Numerals website: the public pages, and the teacher's and students' classroom (a static site, no build step).",
+  "type": "module",
+  "scripts": {
+    "test": "node tests/graph.test.js",
+    "serve": "node tools/math-background/server.cjs",
+    "set-build": "node tools/set-build.mjs"
+  }
+}

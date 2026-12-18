@@ -1,0 +1,126 @@
+/* The teacher's pages, part 2 of 8: Home's layout, Settings, dark colors, and the quote of the day */
+
+/* ---------- Home: the recent canvases across the top, then two columns ---------- */
+.detail>#home{max-width:1480px}
+.home-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px;align-items:start}
+.home-col{display:flex;flex-direction:column;gap:28px;min-width:0}
+.home-sec{display:flex;flex-direction:column;gap:16px;min-width:0}
+@media(max-width:1180px){.home-cols{grid-template-columns:minmax(0,1fr)}}
+#home>div.home-head:first-of-type{padding-right:0}
+
+
+/* Settings: light or dark */
+.set-theme{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 6px}
+.set-theme button{padding:7px 14px;border:1px solid var(--line);border-radius:999px;background:var(--card);font-size:14px;font-weight:600;cursor:pointer}
+.set-theme button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#fff}
+
+/* The graphs: a title that says what's shown, and the range of days or problems */
+.sk-graph-title{margin:0 0 4px;font-size:14px;font-weight:700;color:var(--ink)}
+.sk-dates{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px}
+.sk-dates label{display:flex;align-items:center;gap:6px}
+.sk-dates input{padding:4px 6px;border:1px solid var(--line);border-radius:6px;font:inherit;font-size:14px;background:var(--card);color:var(--ink)}
+.sk-num{width:64px}
+.sk-xrange{margin:6px 0 4px}
+.sk-axis button{padding:4px 11px;font-size:13px}
+
+/* ---------- Dark ---------- */
+html[data-theme=dark] .dash-top,html[data-theme=dark] .dash-list{background:var(--card)}
+html[data-theme=dark] .import-bar{background:#3a3220;border-color:#5a4c2a}
+html[data-theme=dark] .sk-grid{stroke:#34324a}
+html[data-theme=dark] .sk-axis{stroke:#6b6880}
+html[data-theme=dark] .sk-lab{fill:#aeabc0}
+html[data-theme=dark] .rp-peek,html[data-theme=dark] .thumb-tag{background:rgba(32,31,43,.92)}
+html[data-theme=dark] .k-ok{--k-soft:#1d3527}
+html[data-theme=dark] .k-fix{--k-soft:#3a3218}
+html[data-theme=dark] .k-miss{--k-soft:#3d2228}
+html[data-theme=dark] :is(#skill-panel,#cls-panel) .k-miss{--k-soft:#302f3a}
+#sk-canvas .sk-graph{max-width:760px}
+
+
+/* The sidebar: each classroom its own card, in the classroom color; it scrolls on its own */
+.dash{height:100vh;height:100dvh;min-height:0}
+.dash-body{overflow:hidden}
+.dash-list{overflow-y:auto;overscroll-behavior:contain;background:color-mix(in srgb,var(--c-class-soft) 55%,var(--card))}
+.detail{overflow-y:auto;overscroll-behavior:contain}
+.class-list{gap:8px}
+.class-row{background:var(--card);border:1px solid var(--line);border-left:5px solid var(--c-class);border-radius:10px;box-shadow:0 1px 3px rgba(29,27,46,.06);transition:border-color .15s,box-shadow .15s}
+.class-row:hover{border-color:var(--c-class);box-shadow:0 3px 10px rgba(152,4,83,.12)}
+.class-row .class-item:hover{background:none}
+.class-row.on{background:var(--c-class-soft);border-color:var(--c-class);box-shadow:0 0 0 1px var(--c-class)}
+.class-row.on .ci-name{color:var(--c-class)}
+.class-row:has(.archived){border-left-color:var(--line)}
+.home-item{background:var(--card);border:1px solid var(--line);border-left:5px solid var(--c-lists);border-radius:10px}
+.home-item:hover{border-color:var(--c-lists);background:var(--card)}
+.home-item.on{background:var(--c-lists-soft);border-color:var(--c-lists);box-shadow:0 0 0 1px var(--c-lists)}
+.home-item.on .ci-name{color:var(--c-lists)}
+@media(max-width:760px){.dash{height:auto;min-height:100vh}.dash-body{overflow:visible}}
+html[data-theme=dark] .class-row:hover{box-shadow:0 3px 10px rgba(0,0,0,.35)}
+
+/* Settings: a label on the left, its choices on the right */
+.set-grid{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:12px 18px;align-items:center;margin:4px 0 8px}
+.set-l{font-size:14px;font-weight:700}
+.set-ink{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.set-seg{display:flex;flex-wrap:wrap;gap:6px}
+.set-seg button{padding:6px 13px;border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--ink);font-size:14px;font-weight:600;cursor:pointer}
+.set-seg button:hover{border-color:var(--accent)}
+.set-seg button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#fff}
+.set-num{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.set-num input{width:80px}
+.set-num .muted{margin:0;font-size:13px}
+.set-log-row{display:flex;align-items:center;gap:14px;margin-top:4px}
+.set-select{padding:6px 10px;border:1px solid var(--line);border-radius:8px;font:inherit;font-size:14px;background:var(--card);color:var(--ink)}
+@media(max-width:620px){.set-grid{grid-template-columns:minmax(0,1fr)}}
+
+
+
+/* A file: its name and tags on one line, then where it's from, Tags, Rename and its folder on the next */
+.res-main{gap:4px}
+.res-top{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;min-width:0}
+.res-top .res-name{overflow-wrap:normal;word-break:normal}
+.res-top .res-tags{flex-wrap:wrap}
+.res-acts{display:flex;align-items:center;gap:10px;flex-wrap:nowrap;min-width:0}
+.res-acts>*{flex:none}
+.res-acts .file-size{font-size:13px;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.res-acts .res-move{flex:0 1 auto;min-width:70px;max-width:160px;font-size:13px}
+.res-acts .link-btn{font-size:14px}
+.res-row>.small-x{align-self:flex-start}
+
+/* A classroom's canvases first, across the whole page */
+.cv-canvases-card{margin-bottom:16px}
+
+/* Settings › A new student: the switches stacked, like a student's card on a canvas */
+.set-checks{display:flex;flex-direction:column;gap:6px}
+.set-checks .toggle{margin:0}
+.set-stu{align-items:start}
+.set-stu .set-l{padding-top:6px}
+
+/* ---------- Quote of the day (header) and This day in mathematics (Home) ---------- */
+.dash-quote{flex:1 1 340px;min-width:0;max-width:780px;margin:0 auto;padding:0 8px;text-align:center;font-size:14px;line-height:1.45;color:var(--muted)}
+.dash-quote blockquote{margin:0;font-family:Georgia,Gelasio,"Times New Roman",serif;font-style:italic;font-size:15px;color:var(--ink);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;cursor:pointer}
+.dash-quote blockquote::before{content:"\201C"}
+.dash-quote blockquote::after{content:"\201D"}
+.dash-quote.open blockquote{display:block;-webkit-line-clamp:unset;line-clamp:none}
+.dash-quote figcaption{margin-top:2px;font-size:13px}
+.dash-quote a{color:var(--accent);text-decoration:none}
+.dash-quote a:hover,.dash-quote a:focus-visible{text-decoration:underline}
+@media(max-width:900px){.dash-quote{display:none}}
+.home-col>.recent{margin:0;min-width:0}
+/* One column: Recent canvases, then This day, then everything else */
+@media(max-width:1180px){.home-cols .home-col{display:contents}.home-col>.recent{order:-2}.home-col>.mday{order:-1}}
+.mday-top{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap}
+.mday-nav{display:flex;align-items:center;gap:2px;margin-left:auto}
+.mday-step{display:grid;place-items:center;width:28px;height:28px;padding:0 0 2px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--muted);font-size:20px;line-height:1;cursor:pointer}
+.mday-step:hover,.mday-step:focus-visible{color:var(--accent);border-color:var(--accent)}
+.mday-date{min-width:7em;padding:3px 6px;border:0;border-radius:8px;background:none;color:var(--ink);font:inherit;font-size:14px;font-weight:600;cursor:pointer}
+.mday-date:hover,.mday-date:focus-visible{color:var(--accent)}
+.mday-date.away{color:var(--accent);text-decoration:underline dotted}
+.mday-card{display:flex;flex-direction:column;gap:6px}
+.mday-when{margin:0;font-size:12.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--kicker)}
+.mday-title{margin:0;font:400 23px/1.2 Georgia,Gelasio,"Times New Roman",serif}
+.mday-title a{color:var(--ink);text-decoration:none}
+.mday-title a:hover,.mday-title a:focus-visible{color:var(--accent);text-decoration:underline}
+.mday-desc{margin:0;font-size:16px;line-height:1.55}
+.mday-more,.mday-also{margin:4px 0 0;font-size:14px;color:var(--muted)}
+.mday-also{padding-top:8px;border-top:1px solid var(--line)}
+.mday-more a,.mday-also a{color:var(--accent);text-decoration:none}
+.mday-more a:hover,.mday-also a:hover{text-decoration:underline}

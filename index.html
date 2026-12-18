@@ -6,14 +6,14 @@
   <meta name="description" content="Online college, high school, and middle school math tutoring, including calculus, linear algebra, AP Calculus, AP Statistics, and SAT prep, with Jake Yuraszeck, a Philadelphia-based tutor and former classroom teacher.">
   <title>Roaming the Numerals | Personalized Math Tutoring</title>
   <link rel="icon" href="favicon.ico" sizes="any">
-  <link rel="icon" type="image/png" sizes="32x32" href="Images/favicon-32.png">
-  <link rel="icon" type="image/png" sizes="192x192" href="Images/favicon-192.png">
-  <link rel="apple-touch-icon" href="Images/apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="assets/icons/favicon-192.png">
+  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <!-- Gelasio matches Georgia's letter widths; it is only used on devices without Georgia (e.g. Android) -->
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gelasio&display=swap">
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="css/site.css">
 </head>
 <body>
   <a class="skip" href="#main">Skip to main content</a>
@@ -21,7 +21,7 @@
   <header class="site-header">
     <div class="wrap nav-row">
       <a class="brand" href="#top" aria-label="Roaming the Numerals, back to top">
-        <img src="Logo%20and%20Color%20Pallet/Logo-shape.png" alt="" width="400" height="437">
+        <img src="assets/brand/logo-shape.png" alt="" width="400" height="437">
         <span>Roaming the Numerals</span>
       </a>
       <nav aria-label="Site navigation">
@@ -60,7 +60,7 @@
           <div class="flip-inner">
             <div class="face front">
               <button type="button" class="photo-btn" id="flip-open" aria-expanded="false" aria-controls="about-back">
-                <img src="Images/Normal Photo.jpg" alt="Jake, your math tutor. Press to flip this card and read about me." width="480" height="600">
+                <img src="assets/images/photo-normal.jpg" alt="Jake, your math tutor. Press to flip this card and read about me." width="480" height="600">
                 <span class="hint" aria-hidden="true">Click to learn about me ↻</span>
               </button>
             </div>
@@ -133,7 +133,7 @@
     <section class="section alt" id="online">
       <div class="wrap split sessions">
         <div class="s-left">
-          <img class="shot" src="Images/zoom-session.jpg" alt="A Zoom tutoring session with Jake on video, a digital whiteboard with notes on exponential functions, and a Desmos graph." loading="lazy">
+          <img class="shot" src="assets/images/zoom-session.jpg" alt="A Zoom tutoring session with Jake on video, a digital whiteboard with notes on exponential functions, and a Desmos graph." loading="lazy">
           <div class="s-parents">
             <h3>For parents</h3>
             <p>After each lesson, I text parents a quick update on their student's progress. You're always welcome to sit in on a session.</p>
@@ -415,8 +415,8 @@
       relayout();
     })();
   </script>
-  <script src="math-equations.js" defer></script>
-  <script src="math-background.js" defer></script>
-  <script src="nav-scroll.js" defer></script>
+  <script src="js/data/math-equations.js" defer></script>
+  <script src="js/site/math-background.js" defer></script>
+  <script src="js/site/nav-scroll.js" defer></script>
 </body>
 </html>

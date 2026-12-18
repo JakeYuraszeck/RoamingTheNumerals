@@ -1,0 +1,366 @@
+:root{--bg:#fff;--soft:#f5f6fb;--ink:#1d1b2e;--muted:#545267;--line:#dcdeea;--accent:#313b88;--accent-d:#232b6b;--pink:#f4a8cd;color-scheme:light}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:80px}
+body{margin:0;background:transparent;color:var(--ink);font:20px/1.65 system-ui,-apple-system,"Segoe UI",Arial,sans-serif}
+h1,h2,h3{line-height:1.15;margin:0 0 14px;color:var(--ink)}
+h1,h2{font-family:Georgia,Gelasio,"Times New Roman",serif;font-weight:400}
+h1{font-size:clamp(24px,7.4vw,68px);letter-spacing:-1px;line-height:1.1}
+h1 span{display:block;white-space:nowrap}
+h2{font-size:clamp(31px,3.5vw,42px)}
+h3{font-size:22px}
+p{margin:0 0 16px;max-width:65ch}
+a{color:var(--accent)}
+a:focus-visible,.btn:focus-visible{outline:3px solid var(--pink);outline-offset:3px}
+.wrap{max-width:1080px;margin:0 auto;padding:0 24px}
+.skip{position:absolute;left:12px;top:-60px;background:var(--accent);color:#fff;padding:10px 16px;z-index:100}
+.skip:focus{top:12px}
+
+.site-header{position:sticky;top:0;z-index:50;background:rgba(255,255,255,.96);border-bottom:1px solid var(--line)}
+.nav-row{display:flex;align-items:center;gap:24px;min-height:72px}
+.brand{display:flex;align-items:center;gap:12px;flex:none;text-decoration:none;color:var(--ink)}
+.brand img{display:block;height:44px;width:auto}
+.brand span{font-family:"Times New Roman",Times,serif;font-size:26px;font-weight:700;line-height:1;white-space:nowrap}
+.nav-row nav{display:flex;gap:20px;margin-left:auto}
+.nav-row nav a{color:var(--ink);text-decoration:none;font-size:15px;font-weight:600;white-space:nowrap}
+.nav-row nav a:hover{color:var(--accent)}
+
+.btn{display:inline-block;padding:14px 26px;border-radius:8px;background:var(--accent);border:2px solid var(--accent);color:#fff;font-weight:700;font-size:19px;text-decoration:none;text-align:center}
+.btn:hover{background:var(--accent-d);border-color:var(--accent-d)}
+.btn-outline{background:#fff;color:var(--accent)}
+.btn-outline:hover{background:var(--soft);color:var(--accent-d)}
+.btn-small{padding:8px 16px;font-size:14px;white-space:nowrap}
+.btn-block{display:block;margin-top:auto}
+.btn-wide{display:block;margin:0 0 18px}
+.btn-sub{display:block}
+.btn-sub strong,.btn-code strong{font-weight:900;letter-spacing:.04em}
+.btn-small{white-space:nowrap}
+@media(max-width:560px){.btn-small .btn-code{display:block;font-size:.85em;line-height:1.15}.site-header .btn-small{line-height:1.15;padding-top:6px;padding-bottom:6px;text-align:center}}
+.btn-row{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:24px 0 14px}
+
+.hero{padding:56px 0}
+.hero-grid{display:grid;grid-template-columns:1.3fr 1fr;gap:20px 48px;align-items:center}
+.hero-head h1{margin-bottom:0}
+@media(min-width:861px){
+  .hero-grid{grid-template-columns:1fr 1.3fr;grid-template-rows:auto 1fr auto}
+  .hero-grid>.hero-quote{grid-column:1/-1;grid-row:3;margin-top:8px}
+  .hero-head{grid-column:2;grid-row:1;align-self:start}
+  .hero-grid>div:nth-child(2){grid-column:2;grid-row:2;align-self:start}
+  /* Left column: photo, then credentials, lined up with the top of the hero */
+  .hero-side{grid-column:1;grid-row:1/span 2;align-self:start;display:flex;flex-direction:column}
+  .hero-side>.flip{margin:0 auto}
+  .hero-side>.proof{margin:20px 0 0}
+  .hero-head h1{font-size:clamp(40px,calc((100vw - 150px)*.062),62px)}
+}
+/* Flip card: photo on the front, About Me on the back */
+.flip{width:100%;max-width:500px;justify-self:center;perspective:1400px;container-type:inline-size}
+.flip.is-turning{animation:flip-lift .8s ease-in-out}
+@keyframes flip-lift{0%,100%{transform:scale(1)}50%{transform:scale(1.06)}}
+.flip-inner{position:relative;transform-style:preserve-3d;will-change:transform;transition:transform .8s cubic-bezier(.4,.1,.2,1),height .8s cubic-bezier(.4,.1,.2,1)}
+.flip.is-flipped .flip-inner{transform:rotateY(180deg)}
+.face{border-radius:16px;box-shadow:0 12px 32px rgba(49,59,136,.18);-webkit-backface-visibility:hidden;backface-visibility:hidden;overflow:hidden}
+.front{display:block}
+.photo-btn{position:relative;display:block;width:100%;padding:0;border:0;background:none;cursor:pointer;border-radius:16px;font:inherit}
+.photo-btn img{display:block;width:100%;height:auto;aspect-ratio:4/5;object-fit:cover;object-position:center top}
+.hint{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);background:rgba(255,255,255,.95);color:var(--accent);font-size:15px;font-weight:700;padding:8px 16px;border-radius:999px;white-space:nowrap;box-shadow:0 2px 10px rgba(0,0,0,.18)}
+.photo-btn:hover .hint{background:var(--accent);color:#fff}
+.back{position:absolute;top:0;left:0;right:0;min-height:100%;transform:rotateY(180deg);display:flex;flex-direction:column;justify-content:center;background:#fff;border:1px solid var(--line);padding:clamp(16px,5.3cqw,26px) clamp(18px,5.7cqw,28px);font-size:clamp(15px,3.8cqw,19px);line-height:1.45;cursor:pointer}
+.back h2{font-size:clamp(28px,7.4cqw,38px);margin-bottom:clamp(6px,2.4cqw,12px)}
+.stats{list-style:none;margin:0 0 16px;padding:0}
+.stats li{padding:clamp(6px,2.2cqw,11px) 0;border-bottom:1px solid var(--line)}
+.stats strong{display:block;color:var(--accent);font-size:clamp(17px,4.2cqw,21px)}
+.how{background:var(--soft);border-radius:10px;padding:clamp(9px,2.8cqw,14px) clamp(11px,3.2cqw,16px);margin:0 0 clamp(10px,3.6cqw,18px);font-size:clamp(14.5px,3.6cqw,18px)}
+.flip-back{display:block;margin:0 auto}
+.eyebrow{color:var(--accent);font-size:16px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;margin-bottom:10px}
+.label{color:var(--accent);font-size:14px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;margin:0 0 8px}
+.lead{font-size:23px;color:var(--muted)}
+.lead-points{margin-top:-4px;padding-left:1.1em}
+.lead-points li{margin-bottom:8px}
+.lead-points li::marker{color:var(--accent)}
+.fine{font-size:17px;color:var(--muted)}
+.proof{font-size:18px;font-weight:600;color:var(--accent);margin:-4px 0 0}
+.proof{display:flex;flex-direction:column;gap:10px;line-height:1.35}
+.proof span{position:relative;padding-left:1.1em}
+.proof span::before{content:"\2022";position:absolute;left:.1em;top:0}
+@media(min-width:561px){.proof span{white-space:nowrap}}
+.hero-quote{margin:18px 0 0;padding:12px 16px;border-left:4px solid var(--pink);background:#fff8fc;border-radius:0 10px 10px 0;max-width:none}
+.hero-quote blockquote{margin:0;font-size:19px;line-height:1.55;font-style:italic}
+.hero-quote figcaption,.card-quote figcaption{font-size:15px;color:var(--muted);margin-top:4px}
+
+.section{padding:64px 0}
+.alt{background:transparent}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:40px;align-items:center}
+.mt{margin-top:32px}
+
+.cards{display:grid;gap:18px;margin:24px 0 18px}
+.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:24px;margin:0;display:flex;flex-direction:column}
+.card p{margin:0 0 14px}
+.review blockquote{margin:0 0 14px;font-size:18px}
+.review figcaption{margin-top:auto;color:var(--muted);font-size:15px}
+.review.wide{grid-column:1/-1;background:#fff8fc;border-color:var(--pink)}
+.review.wide blockquote{font-size:20px}
+
+.ticks,.chips,.plain{list-style:none;margin:0 0 20px;padding:0}
+.ticks li{position:relative;padding-left:28px;margin-bottom:8px}
+.ticks li::before{content:"✓";position:absolute;left:0;color:var(--accent);font-weight:700}
+.chips{display:flex;flex-wrap:wrap;gap:10px;margin:20px 0}
+.chip-group{margin-top:22px}
+.chip-group h3{font-size:15px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--accent);margin:0 0 -6px}
+.chips li{padding:8px 16px;border:1px solid var(--line);border-radius:999px;background:var(--soft);font-weight:600;font-size:17px}
+.plain li{padding:6px 0;border-bottom:1px solid var(--line)}
+.plain{margin-bottom:20px}
+.steps{counter-reset:step}
+.steps li{counter-increment:step;display:flex;align-items:center;gap:10px;font-weight:700}
+.steps li::before{content:counter(step);flex:none;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--accent);color:#fff;font-size:14px}
+.price p.code-note{margin:0 0 20px;padding:10px 12px;border:2px dashed var(--magenta,#980453);border-radius:8px;background:var(--pink-50,#fdeef4);color:var(--magenta,#980453);text-align:center;font-weight:600}
+.code-note strong{font-weight:900;letter-spacing:.06em}
+
+.shot{width:100%;height:auto;border-radius:12px;border:1px solid var(--line);box-shadow:0 8px 24px rgba(0,0,0,.08)}
+.video{aspect-ratio:16/9;border-radius:12px;overflow:hidden;background:#000}
+.video iframe{width:100%;height:100%;border:0;display:block}
+
+.price{position:relative}
+.price .amount{font:400 34px Georgia,Gelasio,serif;margin-bottom:12px}
+.price .amount span{font:15px system-ui,sans-serif;color:var(--muted)}
+.price p:not(.amount):not(.badge){margin-bottom:20px;color:var(--muted)}
+.featured{border:2px solid var(--accent)}
+.price:not(.featured){border:2px solid var(--blue-100)}
+.badge{position:absolute;top:-13px;left:20px;background:var(--accent);color:#fff!important;font-size:13px;font-weight:700;padding:3px 12px;border-radius:999px;margin:0}
+
+.packages{display:grid;gap:8px;margin:0 0 16px}
+.packages a{display:grid;grid-template-columns:1fr auto;grid-template-areas:"t p" "c p";align-items:center;column-gap:12px;padding:10px 14px;border:1px solid var(--line);border-radius:10px;background:var(--soft);color:var(--ink);text-decoration:none}
+.packages a:hover{border-color:var(--accent);background:#fff}
+.packages span{grid-area:t;font-weight:700}
+.packages strong{grid-area:p;font:400 22px Georgia,Gelasio,serif}
+.packages em{grid-area:c;font-style:normal;font-size:14px;color:var(--muted)}
+.packages .best{border-color:var(--accent)}
+.card-quote{margin:auto 0 0;padding-top:14px;border-top:1px solid var(--line)}
+.card-quote blockquote{margin:0;font-size:17px;font-style:italic}
+footer{border-top:1px solid var(--line);padding:24px 0;font-size:15px;color:var(--muted)}
+
+@media(max-width:1040px){
+  html{scroll-padding-top:116px}
+  .nav-row{flex-wrap:wrap;gap:6px 12px;min-height:0;padding-top:10px;padding-bottom:8px}
+  .nav-row nav{order:3;flex:0 0 100%;margin-left:0;justify-content:space-between;gap:6px 14px;padding-top:6px;border-top:1px solid var(--line);flex-wrap:wrap}
+  .nav-row nav a{font-size:14px;padding:4px 0}
+  .brand img{height:34px}
+  .brand span{font-size:20px}
+  .btn-small{margin-left:auto}
+}
+@media(max-width:860px){
+  .split,.three{grid-template-columns:minmax(0,1fr)}
+  /* Phones/tablets: eyebrow + headline full width on top; then the photo on the left with the credentials and
+     buttons to its right; then the intro, bullets, fine print and testimonial full width.
+     The wrappers dissolve so each piece can be placed on the grid. */
+  .hero-grid{grid-template-columns:minmax(140px,45%) minmax(0,1fr);gap:0 16px}
+  .hero-grid>div:nth-child(2),.hero-side{display:contents}
+  .hero-head{grid-column:1/-1;grid-row:1;margin-bottom:16px}
+  .hero-head h1 span{white-space:normal}
+  /* Sized from the card's width so each sentence stays on one line */
+  .hero-head{container-type:inline-size}
+  .hero-head h1{font-size:min(calc(9cqi + 1px),42px)}
+  .hero-head .eyebrow{font-size:min(4.5cqi,16px);letter-spacing:.04em}
+  .lead{font-size:20px}
+  .hero-side>.flip{grid-column:1;grid-row:2/span 2;align-self:center;justify-self:start;position:relative;z-index:2}
+  .hero-grid .proof{grid-column:2;grid-row:2;align-self:end;font-size:14px;margin:0}
+  .hero-grid .btn-row{grid-column:2;grid-row:3;align-self:start;flex-direction:column;align-items:stretch;gap:8px;margin:14px 0 0}
+  .hero-grid .btn-row .btn{font-size:14px;padding:9px 12px}
+  .hero-grid p.lead{grid-column:1/-1;grid-row:4;margin:20px 0 0}
+  .hero-grid .lead-points{grid-column:1/-1;grid-row:5;margin-top:12px}
+  .hero-grid .fine{grid-column:1/-1;grid-row:6}
+  .hero-grid>.hero-quote{grid-column:1/-1;grid-row:7}
+  .hint{font-size:min(6cqi,15px);padding:.4em .8em;bottom:6cqi}
+  /* Open: the About Me side needs room, so the card moves under the headline at full width (script animates the move) */
+  .hero-side>.flip.is-open{grid-column:1/-1;grid-row:2;justify-self:center;max-width:420px;margin:0 0 20px}
+  .hero-grid:has(.flip.is-open) .proof{grid-column:1/-1;grid-row:3}
+  .hero-grid:has(.flip.is-open) .btn-row{grid-column:1/-1;grid-row:4;flex-direction:row;align-items:center}
+  .hero-grid:has(.flip.is-open) p.lead{grid-row:5}
+  .hero-grid:has(.flip.is-open) .lead-points{grid-row:6}
+  .hero-grid:has(.flip.is-open) .fine{grid-row:7}
+  .hero-grid:has(.flip.is-open) .hero-quote{grid-row:8}
+  /* Buttons below the photo + credentials, side by side (script adds .btns-below when the column beside the photo would be taller than the photo) */
+  .hero-grid.btns-below .proof{grid-row:2/span 2;align-self:center}
+  .hero-grid.btns-below .btn-row{grid-column:1/-1;grid-row:4;flex-direction:row;align-items:center;margin:16px 0 0}
+  .hero-grid.btns-below .btn-row .btn{flex:1 1 0}
+  .hero-grid.btns-below p.lead{grid-row:5}
+  .hero-grid.btns-below .lead-points{grid-row:6}
+  .hero-grid.btns-below .fine{grid-row:7}
+  .hero-grid.btns-below>.hero-quote{grid-row:8}
+  .section{padding:44px 0}
+}
+@media(max-width:420px){
+  .site-header .wrap{padding:0 14px}
+  .brand span{font-size:17px}
+  .brand{gap:8px}
+  .btn-small{padding:7px 12px;font-size:13px}
+  .nav-row nav{flex-wrap:nowrap;gap:6px}
+  .nav-row nav a{font-size:13px}
+}
+@media(max-width:380px){.brand span{font-size:16px}}
+@media(max-width:340px){.site-header .wrap{padding:0 10px}.nav-row{column-gap:8px}.brand{gap:6px}.brand img{height:30px}.brand span{font-size:15px}.btn-small{padding:6px 8px;font-size:12px}.nav-row nav a{font-size:12px}}
+@media(min-width:421px) and (max-width:560px){.brand span{font-size:18px}}
+/* The flip only plays when you click, so it stays on even with "reduce motion" set. */
+/* Sticky contact bar along the bottom, on every screen size. */
+body{padding-bottom:72px}
+.quick-bar{display:flex;justify-content:center;gap:8px;position:fixed;left:0;right:0;bottom:0;z-index:60;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:rgba(255,255,255,.97);border-top:1px solid var(--line);box-shadow:0 -4px 16px rgba(0,0,0,.08)}
+.quick-bar a{flex:1;display:flex;align-items:center;justify-content:center;min-height:46px;padding:0 8px;border-radius:8px;border:2px solid var(--accent);background:#fff;color:var(--accent);font-weight:700;font-size:14px;white-space:nowrap;text-decoration:none}
+.quick-bar a.qb-primary{background:var(--accent);color:#fff;flex:1.6}
+.qb-label{display:none}
+/* On laptops the buttons keep a comfortable width, centered, instead of stretching across the screen. */
+@media(min-width:861px){
+  .quick-bar{gap:12px}
+  .quick-bar a{flex:0 1 220px;font-size:15px}
+  .quick-bar a.qb-primary{flex:0 1 260px}
+}
+/* The "Ready to get started?" label only appears once there's room for it beside the buttons. */
+@media(min-width:1000px){
+  .qb-label{display:flex;align-items:center;margin-right:8px;font:400 24px Georgia,Gelasio,serif;color:var(--accent);white-space:nowrap}
+}
+@media(max-width:400px){
+  .quick-bar{gap:6px;padding-left:8px;padding-right:8px}
+  .quick-bar a{min-width:0;padding:0 4px;font-size:13px;white-space:normal;text-align:center;line-height:1.15}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+
+/* Plain white panel behind each section's content so the background symbols never sit under text */
+.hero>.wrap,.section>.wrap{width:calc(100% - 24px);max-width:1140px;background:#fff;border:1px solid var(--line);border-radius:18px;padding:40px 36px;box-shadow:0 2px 14px rgba(49,59,136,.06)}
+@media(max-width:560px){.hero>.wrap,.section>.wrap{padding:28px 18px;border-radius:14px}.lead{font-size:16px}.hero-head .eyebrow{font-size:min(4.2cqi,14px)}}
+
+/* How sessions work: screenshot, parents and rescheduling on the left; intro, first session and button on the right.
+   On phones it's one column in reading order: intro, screenshot, first session, parents, rescheduling, button. */
+.sessions.split{align-items:start}
+.sessions h3{margin:26px 0 8px}
+.sessions .ticks{margin-bottom:16px}
+.sessions .s-first h3{margin-top:22px}
+@media(max-width:860px){
+  .sessions.split{gap:0}
+  .sessions .s-left,.sessions .s-right{display:contents}
+  .sessions .s-intro{order:1}
+  .sessions .shot{order:2;margin-bottom:4px}
+  .sessions .s-first{order:3}
+  .sessions .s-parents{order:4}
+  .sessions .s-resched{order:5}
+  .sessions .s-cta{order:6;margin-top:4px;flex-wrap:nowrap;align-items:center}
+  /* Same side-by-side buttons as the hero on phones */
+  .sessions .s-cta .btn{flex:1 1 0;font-size:14px;padding:9px 12px}
+}
+
+/* Phones: compact approach cards, stacked full width */
+@media(max-width:860px){
+  .approach{margin-top:0}
+  .approach .cards{margin:0;gap:10px}
+  .approach .card{padding:12px 14px}
+  .approach .card h3{font-size:16px;margin-bottom:6px}
+  .approach .card p{font-size:14px;line-height:1.5;margin:0}
+}
+
+/* Phones: text sizes in line with the hero (18px body, 15px small text) */
+@media(max-width:560px){
+  body{font-size:16px}
+  h2{font-size:23px}
+  h3{font-size:17px}
+  .btn:not(.btn-small){font-size:16px;padding:11px 18px}
+  .fine{font-size:14px}
+  .chip-group h3{font-size:12px}
+  .chips{gap:8px}
+  .chips li{font-size:14px;padding:5px 11px}
+  .review blockquote{font-size:15px}
+  .review.wide blockquote{font-size:16px}
+  .review figcaption,.hero-quote figcaption,.card-quote figcaption{font-size:13px}
+  .hero-quote blockquote{font-size:15px}
+  .card-quote blockquote{font-size:15px}
+  .price .amount{font-size:28px}
+  .packages strong{font-size:18px}
+  .card{padding:18px}
+  footer{font-size:13px}
+}
+/* Math behind the page: js/site/math-background.js scatters LaTeX equations (rendered into js/data/math-equations.js by
+   tools/math-background/build.html) down the whole page as one seamless layer, getting harder from top to bottom. */
+html{background:var(--soft)}
+body{position:relative}
+#math-bg{position:absolute;inset:0;z-index:-1;overflow:hidden;pointer-events:none;color:#6f7cc0;opacity:.42}
+#math-bg svg{display:block}
+
+.card{min-width:0}
+.card p,.card a{overflow-wrap:anywhere}
+
+/* ---------- Brand color layer (the logo's colors) ----------
+   Navy #313B88 stays the main accent; magenta #980453 is the second accent; the palette's lightest
+   blue and pink tints add soft color without hurting readability. */
+:root{--magenta:#980453;--blue-50:#F3F5FC;--blue-100:#CDD3EA;--pink-50:#FFF4F8;--pink-100:#FFD5E2;--coral:#FA847D;--muted:#68545F}
+
+/* Thin brand stripe under the header */
+.site-header::after{content:"";display:block;height:3px;background:linear-gradient(90deg,var(--accent),var(--magenta) 65%,var(--coral))}
+
+/* Hero: second line of the headline and the eyebrow in magenta, magenta bullets */
+.hero-head h1 span:last-child{color:var(--magenta)}
+.eyebrow,.label,.chip-group h3{color:var(--magenta)}
+.lead-points li::marker{color:var(--magenta)}
+.proof span::before{color:var(--magenta)}
+.hero-quote{background:var(--pink-50)}
+
+/* Short navy-to-magenta bar above each section heading */
+.section h2::before{content:"";display:block;width:44px;height:4px;border-radius:2px;margin-bottom:14px;background:linear-gradient(90deg,var(--accent),var(--magenta))}
+
+/* Every other section gets a very light blue panel; cards stay white so they stand out */
+.section.alt>.wrap{background:var(--blue-50);border-color:var(--blue-100)}
+
+/* Checkmarks in magenta */
+.ticks li::before{color:var(--magenta)}
+
+/* Colored top edge on the three-card rows (approach and contact) */
+.approach .card,#contact .card{border-top:4px solid var(--accent)}
+.approach .card:nth-child(2),#contact .card:nth-child(2){border-top-color:var(--magenta)}
+.approach .card:nth-child(3),#contact .card:nth-child(3){border-top-color:var(--coral)}
+
+/* Subject chips: college in blue, middle/high school in pink */
+.chips li{background:var(--blue-50);border-color:var(--blue-100);color:var(--accent)}
+.chip-group+.chip-group .chips li{background:var(--pink-50);border-color:var(--pink-100);color:var(--magenta)}
+
+/* Reviews: magenta opening quote mark */
+.review blockquote::before{content:"\201C";color:var(--magenta);font:400 2.4em/0 Georgia,Gelasio,serif;vertical-align:-.38em;margin-right:4px}
+
+/* Booking: magenta badge, pricing in navy, best-value package tinted pink */
+.badge{background:var(--magenta)}
+.price .amount{color:var(--accent)}
+.packages .best{border-color:var(--magenta);background:var(--pink-50)}
+.packages .best:hover{background:#fff}
+
+/* Buttons: the trial code pops in light pink on navy buttons; links turn magenta on hover */
+.btn:not(.btn-outline) .btn-sub strong,.btn:not(.btn-outline) .btn-code strong{color:var(--pink-100)}
+.btn-outline:hover{background:var(--blue-50)}
+a:not(.btn):hover{color:var(--magenta)}
+.photo-btn:hover .hint{background:var(--magenta)}
+
+/* Teaching block (montage video + how I teach) above the approach cards */
+.teach{gap:32px;margin:8px 0 28px}
+.teach p:last-child{margin-bottom:0}
+@media(max-width:860px){.teach{gap:18px;margin-bottom:22px}}
+.teach .for-you h3{margin-top:0}
+.teach .ticks{margin-bottom:0}
+
+/* Contact: two side-by-side buttons in the "Text or email" card */
+.card-btns{display:flex;gap:10px;margin-top:auto}
+.card-btns .btn{flex:1 1 0;padding-left:10px;padding-right:10px}
+.contact-lines{line-height:1.8}
+/* The email address always stays on one line: it shrinks with its card when the card gets narrow. */
+#contact .card{container-type:inline-size;min-width:0}
+.contact-email{white-space:nowrap;font-size:min(1em,7.3cqi)}
+
+/* Contact options use one button style, each tinted with its card's color:
+   navy = text or email, magenta = free consultation, red-coral = submit a question.
+   The sticky phone bar uses the same colors in the same order. */
+:root{--red:#BD1A27;--red-50:#FFF8F7;--red-100:#FCC1BC}
+.quick-bar a,
+#contact .card .btn{border:2px solid var(--blue-100);background:var(--blue-50);color:var(--accent)}
+.quick-bar a.qb-primary,
+#contact .card:nth-child(2) .btn{border-color:var(--pink-100);background:var(--pink-50);color:var(--magenta)}
+.quick-bar a:nth-of-type(3),
+#contact .card:nth-child(3) .btn{border-color:var(--red-100);background:var(--red-50);color:var(--red)}
+.quick-bar a:hover,#contact .card .btn:hover{border-color:currentColor;background:#fff}
+#contact .card:nth-child(3){border-top-color:var(--red)}
+
+/* Header links: the link for the section you're on gets an underline whose color follows the stripe's gradient
+   as you scroll (set by nav-scroll.js). No fade: it switches straight to the new link. */
+.nav-row nav a.is-current{text-decoration:underline;text-decoration-color:var(--nav-bg,var(--accent));
+  text-decoration-thickness:3px;text-underline-offset:6px}

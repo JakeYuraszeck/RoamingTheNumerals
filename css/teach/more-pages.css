@@ -1,0 +1,233 @@
+/* The teacher's pages, part 6 of 8: tagging questions, your name, the Tags page, lessons, Insights, and a classroom's name */
+
+/* ---------- The preview: Tag questions ---------- */
+.pv-q-open{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;padding:12px 14px;border:0;border-radius:12px;background:linear-gradient(135deg,#232b6b,#980453);color:#fff;font:inherit;font-size:15.5px;font-weight:700;cursor:pointer;box-shadow:0 6px 16px rgba(152,4,83,.22)}
+.pv-q-open:hover{filter:brightness(1.08)}
+.pv-q-open[hidden]{display:none}
+.pv-q-count{padding:1px 9px;border-radius:999px;background:rgba(255,255,255,.2);font-size:12.5px}
+.pv-q-count[hidden]{display:none}
+.pv-q{display:flex;flex-direction:column;gap:10px}
+.pv-q[hidden]{display:none}
+.pv-q-top{display:flex;align-items:center;justify-content:space-between}
+.pv-q-top h3{margin:0}
+.pv-q .pv-select{display:flex}
+.pv-q .pv-select .seg{flex:1;padding:7px 10px}
+.pv-q-none{margin:0;color:var(--muted);font-size:13.5px}
+.pv-q-none[hidden]{display:none}
+.pv-tagbox{display:flex;flex-direction:column;gap:8px;min-height:0;flex:1}
+.pv-tagbox[hidden]{display:none}
+
+@media(max-width:1280px){
+  .stations{grid-template-columns:minmax(0,1fr)}
+  #dash .station{height:auto;max-height:560px}
+}
+.station .res-acts{flex-wrap:wrap;gap:4px 8px}
+.station .st-scroll{overflow-x:hidden}
+/* Resources and Tags use the whole width of the window */
+.detail>#res-view,.detail>#tags-view{max-width:none}
+.st-list{overflow-x:hidden}
+/* ---------- Tag questions: a bigger window, the questions in one column, their tags in the next ---------- */
+.preview.qmode{--pv-side:min(760px,52vw);width:min(1840px,98vw);height:min(94vh,1200px)}
+.preview.qmode .pv-tags{flex-direction:row;width:var(--pv-side);padding:0;gap:0;overflow:hidden}
+.preview.qmode .pv-q{flex:1;min-width:0;overflow-y:auto;padding:14px 16px}
+.pv-tagpane{flex:none;display:flex;flex-direction:column;width:280px;padding:12px;border-left:1px solid var(--line);background:var(--soft);overflow:hidden}
+.pv-tagpane[hidden]{display:none}
+.pv-tagpane .pv-tag-list{flex:1;min-height:0;overflow:auto;padding:6px;border-radius:12px;background:var(--card);box-shadow:0 0 0 1px var(--line),0 8px 20px rgba(40,30,90,.08)}
+.pv-pane-none{margin:4px 2px;color:var(--muted);font-size:13.5px}
+/* Page turning sits on the title's line, ending where the page meets the side */
+.pv-head{position:relative}
+.preview.qmode #pv-q-pages{position:absolute;right:calc(var(--pv-side) + 12px);top:50%;transform:translateY(-50%)}
+#pv-q-pages[hidden]{display:none}
+.pv-q-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px}
+.pv-q-item{display:flex;flex-direction:column;gap:8px;padding:10px 12px 12px;border-radius:14px;background:var(--soft)}
+.pv-q-item.on{background:var(--sel);box-shadow:inset 0 0 0 2px var(--rtn-magenta)}
+.pv-q-item.dragging{opacity:.45}
+.pv-q-item.drop-here{box-shadow:inset 0 3px 0 var(--rtn-magenta)}
+.pv-q-head{display:flex;align-items:center;gap:8px;cursor:pointer}
+.pv-q-head b{font:400 16px Georgia,Gelasio,"Times New Roman",serif;color:var(--head)}
+.pv-q-head .drag{color:var(--muted);cursor:grab}
+.pv-q-head .x{margin-left:auto}
+.pv-q-pic{display:block;width:100%;padding:8px;border:0;border-radius:10px;background:#fff;box-shadow:0 0 0 1px var(--line);cursor:pointer}
+.pv-q-pic:hover{box-shadow:0 0 0 2px var(--sel-line)}
+.pv-q-pic img{display:block;width:100%;height:auto;max-height:460px;object-fit:contain}
+.pv-q-tags{display:flex;flex-wrap:wrap;align-items:center;gap:5px}
+.pv-q-tags .tag-chips{display:flex;flex-wrap:wrap;gap:5px}
+.pv-q-tags .pv-no-tags,.pv-q-untagged{margin:0;font-size:12.5px;color:var(--muted);font-style:italic}
+.pv-q-item #pv-tag-q{width:100%}
+@media(max-width:760px){
+  .preview.qmode .pv-tags{width:auto;flex-direction:column}
+  .preview.qmode #pv-q-pages{position:static;transform:none}
+  .pv-tagpane{width:auto;border-left:0;border-top:1px solid var(--line)}
+}
+/* To-do: Show done is a button that stays lit while on. */
+.done-chip{position:relative;margin-left:auto;cursor:pointer;user-select:none}
+.done-chip input{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
+.done-chip:has(input:checked){background:var(--rtn-magenta);border-color:var(--rtn-magenta);color:#fff}
+.done-chip:has(input:focus-visible){outline:2px solid var(--rtn-magenta);outline-offset:2px}
+/* Only Classrooms has the list of classrooms beside the page. */
+.dash-body.no-list{grid-template-columns:62px minmax(0,1fr)}
+.dash-body.no-list>.dash-list{display:none}
+@media(max-width:760px){.dash-body.no-list{grid-template-columns:minmax(0,1fr)}}
+.class-none .page-h{margin-top:0}
+
+/* ---------- Home: This day in mathematics beside the greeting; Continue in Recent canvases ---------- */
+.hello{align-items:flex-start}
+.hello>.mday{flex:0 1 460px;min-width:300px;margin:0}
+.card-top>.hello-go{margin-left:auto;padding:7px 14px;font-size:14px}
+@media(max-width:900px){.hello>.mday{flex-basis:100%}}
+
+/* ---------- Your name: asked for on the first visit, changed from the round button under the gear ---------- */
+.gate-name{display:flex;flex-direction:column;align-items:stretch;gap:8px;margin:0 0 18px}
+.gate-name label{font-weight:600;font-size:15px}
+.gate-name-row,.me-row{display:flex;gap:8px;align-items:center}
+.gate-name input,.me-row input{min-width:0;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:inherit;font-size:16px}
+.gate-name input{flex:1;width:auto;height:46px}
+.gate .gate-name .btn{width:auto;flex:none;height:46px;margin:0;padding:0 26px;font-size:16px}
+.rail-me{display:grid;place-items:center;width:36px;height:36px;margin-top:8px;padding:0;border:2px solid rgba(255,255,255,.35);border-radius:50%;background:linear-gradient(135deg,#f25ea2,#980453);color:#fff;font:700 15px "Segoe UI",system-ui,sans-serif;cursor:pointer}
+.rail-me:hover,.rail-me:focus-visible,.rail-me[aria-expanded=true]{border-color:#fff}
+.me-pop{position:fixed;left:72px;bottom:14px;z-index:70;width:300px;padding:14px 16px;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:0 14px 40px rgba(29,27,46,.24);color:var(--ink);font-size:14px}
+.me-form label{display:block;margin:0 0 6px;font-weight:600}
+.me-row input{flex:1}
+#dash .me-row .btn{flex:none;padding:8px 16px;font-size:15px;border-width:0}
+.me-where{margin:12px 0 2px;font-size:13px;overflow-wrap:anywhere}
+@media(max-width:760px){.rail-me{margin:0 0 0 6px}.me-pop{left:12px;top:64px;bottom:auto}}
+
+/* ---------- Tags page: tags turned on, and a row for each kind of thing with them ---------- */
+.tg-right{display:flex;flex-direction:column;gap:18px;min-width:0}
+.tg-tip{margin:0 0 10px;font-size:13px}
+.tg-main.short #tg-list{max-height:min(320px,38vh);overflow:auto;padding:2px}
+.tg-chip .tg-name{padding:0;border:0;background:none;color:inherit;font:inherit;font-weight:600;cursor:pointer}
+.tg-chip.on{background:var(--rtn-magenta,#980453);color:#fff;box-shadow:none}
+.tg-chip.on .tg-n{background:rgba(255,255,255,.22);color:#fff}
+.tg-chip.on .more-btn{color:#fff}
+.tg-on{display:flex;flex-wrap:wrap;gap:6px;flex:1 1 auto;min-width:0}
+.tg-hits .card-top h2{flex:0 0 auto}
+.tgh-rows{display:flex;flex-direction:column;gap:14px}
+.tgh-row h3{display:flex;align-items:center;gap:8px;margin:0 0 6px;font-size:15px}
+.tgh-none{margin:0;font-size:13.5px}
+.tgh-strip{display:flex;gap:10px;list-style:none;margin:0;padding:2px 2px 10px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin}
+.tgh-strip>li{flex:0 0 172px;min-width:0}
+.tgh-card{display:flex;flex-direction:column;align-items:stretch;gap:3px;width:100%;height:100%;padding:8px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.tgh-card:hover,.tgh-card:focus-visible{border-color:var(--rtn-magenta,#980453)}
+.tgh-pic{display:block;height:104px;margin-bottom:4px;border-radius:8px;background:var(--soft) center/contain no-repeat;overflow:hidden;position:relative}
+.tgh-pic img{width:100%;height:100%;object-fit:contain}
+.tgh-name{font-weight:600;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tgh-meta{font-size:12.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tgh-tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:3px}
+.tgh-tag{padding:1px 7px;border-radius:999px;background:var(--sel);color:var(--muted);font-size:11.5px}
+.tgh-tag.on{background:var(--rtn-magenta,#980453);color:#fff}
+.tgh-trait{border-left-width:4px}
+.tgh-trait.t-str{border-left-color:#04b785}.tgh-trait.t-grow{border-left-color:#efab05}.tgh-trait.t-weak{border-left-color:#e44b5a}
+.pv-head .pv-to-board{flex:none;padding:7px 14px;font-size:14px;border-radius:10px}
+
+/* ---------- Canvases kept as resources; the classroom's Resources section ---------- */
+.cv-res .card-note{margin:0 0 10px}
+.cv-res-h{margin:14px 0 8px;font-size:15px}
+.cv-res-head{display:flex;align-items:center;gap:10px;margin:14px 0 8px}
+.cv-res-head .cv-res-h{margin:0 auto 0 0}
+.res-canvases{display:flex;gap:12px;list-style:none;margin:0;padding:2px 2px 10px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin}
+.res-canvases>li{position:relative;flex:0 0 172px;min-width:0}
+.res-cv-card{cursor:grab}
+.res-cv-card.dragging{opacity:.5}
+.res-cv{position:relative}
+.res-cv-more{position:absolute;top:12px;right:12px}
+.res-cv-more .more-btn{background:var(--card);border-radius:999px;box-shadow:0 1px 4px rgba(0,0,0,.18)}
+.res-cv-box{margin:0 0 10px}
+.res-cv-h{margin:0 0 6px;font-size:14px;color:var(--muted)}
+#class-view .card.drop-here{box-shadow:inset 0 0 0 2px var(--rtn-magenta),0 6px 18px rgba(152,4,83,.12)}
+.cz-head{flex-wrap:wrap}
+
+/* Lessons: canvases for planning */
+.page-note{margin:-8px 0 0;max-width:760px}
+.lv-body h4{margin:14px 0 6px;font-size:14px}
+.lv-classes,.lv-canvases{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.lv-class{display:flex;align-items:center;gap:10px;width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.lv-class:hover{border-color:var(--accent)}
+.lv-class .class-dot{flex:none;width:10px;height:10px;border-radius:3px;background:var(--dot)}
+.lv-class-name{flex:1;min-width:0;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lv-class-when{font-size:12px;color:var(--muted);white-space:nowrap}
+.lv-back{margin:0 0 4px}
+.lv-h{margin:2px 0 8px;font-size:18px}
+.lv-tabs{margin:0 0 10px}
+.lv-tip{font-size:13px;margin:0 0 6px}
+.lv-trait{margin:0 0 4px;font-size:14px}
+.lv-skills .in-skill{grid-template-columns:1fr auto;row-gap:2px}
+.lv-skills .in-bar{grid-column:1/-1}
+.lv-dlg{width:min(1100px,94vw);max-height:94vh;padding:0;border:0;border-radius:16px;background:var(--card);color:var(--ink);box-shadow:0 20px 60px rgba(20,18,40,.3)}
+.lv-dlg::backdrop{background:rgba(20,18,40,.45)}
+.lv-dlg .pv-head h2{flex:1;margin:0;font-size:20px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lv-stage{display:grid;place-items:center;padding:12px;background:var(--soft);min-height:200px}
+.lv-stage img{display:block;max-width:100%;max-height:calc(94vh - 150px);border-radius:6px;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.12)}
+.lv-foot{display:flex;align-items:center;gap:8px;padding:10px 14px}
+.lv-foot .chip{min-width:40px;font-size:18px}
+.lv-page{min-width:100px;text-align:center;font-weight:600;font-size:14px}
+.lv-foot .btn{margin-left:auto}
+
+/* Insights */
+.insights .card h4{margin:16px 0 8px;font-size:14px;color:var(--head)}
+.insights .card-top .set-select{margin-left:auto}
+.in-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:4px}
+.in-tile{display:flex;flex-direction:column;gap:2px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+.in-tile-n{font-size:30px;font-weight:700;line-height:1.1;color:var(--head)}
+.in-tile-l{font-size:14px;font-weight:600}
+.in-tile-s{font-size:12.5px}
+.in-cols{position:relative;padding-top:18px}
+.in-axis{position:absolute;top:0;left:0;font-size:11.5px;color:var(--muted)}
+.in-col-row{display:flex;gap:6px;height:172px}
+.in-col{flex:1;min-width:0;display:flex;flex-direction:column;align-items:stretch;cursor:default}
+.in-col-track{flex:1;display:flex;align-items:flex-end;padding:0 18%;border-top:1px dashed var(--line);border-bottom:1px solid var(--line)}
+.in-col-bar{width:100%;min-height:0;border-radius:4px 4px 0 0;background:var(--accent)}
+.in-col-bar.zero{min-height:0}
+.in-col:hover .in-col-bar{filter:brightness(1.15)}
+.in-col:hover .in-col-track{background:var(--soft)}
+.in-col-label{display:block;margin-top:4px;font-size:11px;color:var(--muted);text-align:center;white-space:nowrap;overflow:hidden}
+.in-hbars{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.in-hbars li{display:grid;grid-template-columns:minmax(90px,160px) 1fr auto;align-items:center;gap:10px;font-size:14px;cursor:default}
+.in-hlabel{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.in-htrack{display:block;height:12px}
+.in-hbar{display:block;height:100%;border-radius:0 4px 4px 0;background:var(--accent)}
+.in-hbars li:hover .in-hbar{filter:brightness(1.15)}
+.in-hval{font-size:13px;color:var(--muted);white-space:nowrap}
+.in-sk-opts{display:flex;align-items:center;flex-wrap:wrap;gap:8px 18px;margin:2px 0 6px}
+.in-opt{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600}
+.in-explain h4{margin-top:10px}
+.in-explain .in-skills{padding:8px 10px;border-radius:10px;background:var(--soft)}
+.in-skills{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.in-skill{display:grid;grid-template-columns:minmax(110px,190px) minmax(80px,1fr) auto auto auto;align-items:center;gap:6px 12px;font-size:14px}
+.in-tag{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.in-bar{height:10px;gap:2px;background:none}
+.in-bar span{border-radius:2px}
+.in-pc{font-weight:600;white-space:nowrap}
+.in-n{font-size:12.5px;white-space:nowrap;margin:0}
+.in-trend{min-width:64px;font-size:13px;font-weight:700;white-space:nowrap;text-align:right}
+.in-trend.muted{font-weight:400;margin:0}
+.in-key{display:inline-block;padding:0 6px;border-radius:4px;background:var(--k-soft);color:inherit;font-weight:600}
+#in-time-range{margin-left:auto}
+@media(max-width:700px){.in-skill{grid-template-columns:1fr auto;row-gap:2px}.in-skill .in-bar{grid-column:1/-1}.in-skill .in-n{display:none}}
+/* ---------- a classroom's name, its math class, and its ⚙ ---------- */
+.cv-titles{flex:1;min-width:220px;display:flex;flex-direction:column}
+.cv-titles .cv-name{flex:none;width:100%}
+.cv-sub{width:100%;padding:2px 10px;border:1px solid transparent;border-radius:8px;background:none;font:italic 17px/1.4 Georgia,Gelasio,"Times New Roman",serif;color:var(--muted)}
+.cv-sub:hover{border-color:var(--line)}
+.cv-sub:focus{border-color:var(--accent);background:var(--card);outline:none;color:var(--ink)}
+.cv-sub::placeholder{color:var(--muted);opacity:.6}
+.ci-sub{font-style:italic;font-size:13px;color:var(--muted);margin-top:-2px}
+.cv-gear{white-space:nowrap}
+.gear-chip{font-size:17px;line-height:1;padding-inline:10px}
+.cg-dlg{width:min(640px,96vw)}
+.cg-body{padding:6px 22px 18px;overflow:auto;max-height:calc(90vh - 60px)}
+.cg-sec{padding:12px 0 14px;border-bottom:1px solid var(--line)}
+.cg-sec h3{margin:0 0 6px;font-size:17px}
+.cg-sec .toggle{display:flex;margin:8px 0 2px}
+.cg-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:14px}
+/* ---------- tagging a problem and its steps, in the yellow box ---------- */
+.untagged-done{margin:4px 0 0;font-weight:600;color:#2a9d55}
+.rp-del{position:absolute;top:10px;left:10px;padding:1px 8px;border:1px solid var(--line);border-radius:999px;background:rgba(255,255,255,.95);font-size:12px;font-weight:600;color:var(--danger);cursor:pointer;opacity:0;transition:opacity .15s}
+.rp-items li:hover .rp-del,.rp-del:focus-visible{opacity:1}
+@media(hover:none){.rp-del{opacity:1}}
+html[data-theme=dark] .rp-del{background:rgba(32,31,43,.92)}
+/* In a narrow card the review box stacks: each picture full width, its tag box under it. */
+/* notes on mistakes */
+.sk-note{width:100%;min-height:44px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font:inherit;font-size:13px;resize:vertical}
+.sk-note::placeholder{color:var(--muted)}
+.big-pic-note{max-width:min(640px,90vw);margin:8px 4px 2px;font-size:15px;white-space:pre-wrap;cursor:auto}

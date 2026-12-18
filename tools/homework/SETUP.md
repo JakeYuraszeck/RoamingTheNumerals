@@ -25,7 +25,7 @@ than one tutor uses.
 ## 4. Connect the website
 1. Click the gear beside **Project Overview**, then **Project settings**.
 2. Under **Your apps**, click the web button (`</>`). Give it a nickname, leave Hosting off, **Register app**.
-3. Copy the values out of `firebaseConfig` (`apiKey`, `authDomain`, `projectId`, `appId`) into `hw-config.js`,
+3. Copy the values out of `firebaseConfig` (`apiKey`, `authDomain`, `projectId`, `appId`) into `js/homework/config.js`,
    in the shape shown there. They're meant to be public: the rules decide who can do what.
 4. Publish the website. (Or send the values to Claude, and it'll paste them in.)
 
